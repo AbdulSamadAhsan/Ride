@@ -1,3 +1,8 @@
+import {appendProgress,describeProgress,nextProgress,progressKey,readProgress,storeProgress,syncProgress} from './trip-sync.mjs'
+import NoShow from './NoShow.jsx'
+import DriverRewards from './DriverRewards.jsx'
+import DriverShifts from './DriverShifts.jsx'
+import Incidents from './Incidents.jsx'
 import {BusDriver} from './BusDriver.jsx'
 import {PoolStatus} from './Carpool.jsx'
 import {NextRide} from './NextRide.jsx'
@@ -76,7 +81,27 @@ function Deadline({until,compact=false}) {
   </span>
 }
 
-function RequestCard({ ride:bookedRide, pending, act, chat, auth, refresh, plate, asNext }) {
+function PendingUpdates({queue,ride,save,discard,retry,busy}) {
+  const panel=useRef(null)
+  useEffect(()=>{
+    if(ride && !document.hidden)panel.current?.scrollIntoView({block:'nearest'})
+  },[queue.steps.length])
+  const next=nextProgress(ride,queue)
+  const nextLabel=next==='start'?'Save ride start':typeof next==='number'?'Save stop '+next+' · '+ride.plan.stops[next-1].name:null
+  return <section ref={panel} className="dr-sync" aria-label="Saved trip updates">
+    <strong>{busy?'Syncing trip updates…':'Saved on this device · waiting to sync'}</strong>
+    <p role="status">#{queue.id.slice(0,8).toUpperCase()} · {describeProgress(queue)}</p>
+    <p>Updates sync automatically when you reconnect. Roam uses the time it confirms each step.
+      {!nextLabel && ' Reconnect before the next step.'}</p>
+    {nextLabel && <button className="secondary" disabled={busy} onClick={()=>save(next)}>{nextLabel}</button>}
+    <div>
+      <button className="text-link" disabled={busy} onClick={retry}>Sync now</button>
+      <button className="text-link" disabled={busy} onClick={discard}>Discard unsent updates</button>
+    </div>
+  </section>
+}
+
+function RequestCard({ ride:bookedRide, savedUpdates, pending, act, chat, auth, refresh, plate, asNext }) {
   const [confirm, setConfirm] = useState()
   const {ride,notice:waitingNotice} = usePickupWaiting(bookedRide,true)
   const { status, plan } = ride
@@ -148,6 +173,7 @@ function RequestCard({ ride:bookedRide, pending, act, chat, auth, refresh, plate
       href={directions(plan,status === 'riding',reached)}>
       <Navigation size={17}/>{nextStop ? 'Directions via stops' : 'Directions to ' + (status === 'riding' ? 'destination' : 'pickup')}
     </a>}
+    {savedUpdates || <>
     {nextStop && <>
       <strong className="next-destination">Next stop · {nextStop.name}</strong>
       <button className="secondary" disabled={pending} onClick={()=>act('stopReached',ride.id)}>
@@ -170,7 +196,9 @@ function RequestCard({ ride:bookedRide, pending, act, chat, auth, refresh, plate
       : <button className="primary" disabled={pending} onClick={() => act(steps[status].command, ride.id)}>
       {pending ? 'Updating…' : <>{tr(steps[status].label)} <ArrowRight size={19}/></>}
     </button>}
+    {status==='arrived' && <NoShow key={ride.id} ride={bookedRide} pending={pending} act={act}/>}
     {!open && status !== 'riding' && <button className="dr-cancel" disabled={pending} onClick={() => setConfirm('cancelDriver')}>{tr('Cancel ride')}</button>}
+    </>}
     {open && !ride.renewing && confirm === 'reject' && <Modal title="Reject this ride?" close={()=>setConfirm(undefined)}>
       <p>{ride.manualOfferId ? 'Decline this offer from Roam admin?' : tr('You won’t see this request again. Other available drivers can still accept it.')}</p>
       <button className="primary" onClick={()=>setConfirm(undefined)}>{tr('Keep request')}</button>
@@ -187,6 +215,8 @@ function RequestCard({ ride:bookedRide, pending, act, chat, auth, refresh, plate
 export function useDriver(driverMode, riderRide, onChange) {
   const [session, setSession] = useState(restoreAccount)
   const busOnly=session?.driver.busOnly===true
+  const [progress,setProgress]=useState(()=>readProgress(session?.token))
+  const [syncing,setSyncing]=useState(false)
   const [busDuty,setBusDuty]=useState(false)
   const [offline,setOffline]=useState(()=>!!session && !busOnly && isOffline(session.token))
   const [checkAssignment,setCheckAssignment]=useState(offline)
@@ -263,6 +293,8 @@ export function useDriver(driverMode, riderRide, onChange) {
   function clearSession(reason='') {
     setAvailabilityError('')
     ++sequence.current
+    if(session)storeProgress(session.token)
+    setProgress(undefined)
     try {signOut(session?.key)} catch { /* A private browser may disable storage. */ }
     setOffers([])
     setBusDuty(false)
@@ -295,6 +327,11 @@ export function useDriver(driverMode, riderRide, onChange) {
   useEffect(()=>{
     if (!session || busOnly) return
     const sync = (event) => {
+      if (event.key===progressKey(session.token)) {
+        setProgress(readProgress(session.token))
+        setAttempt(a=>a+1)
+        return
+      }
       if (event.key===offlineKey(session.token)) {
         const next=isOffline(session.token)
         if (next && tripId) {
@@ -324,6 +361,7 @@ export function useDriver(driverMode, riderRide, onChange) {
       setLoading(false)
       return
     }
+    setSyncing(false)
     const account=session
     const { key, token, driver } = session
     const version = ++sequence.current
@@ -340,6 +378,24 @@ export function useDriver(driverMode, riderRide, onChange) {
           tripOnly:offline || undefined, countOnly:!driverMode || undefined,
           sessionAvailability:true,includeScore:!!tripId,expectedPlate:driver.plate })
         if (version !== sequence.current) return
+        let syncNotice=''
+        const saved=readProgress(token)
+        if(saved) {
+          const valid=()=>version===sequence.current && JSON.stringify(readProgress(token))===JSON.stringify(saved)
+          setSyncing(true)
+          try {
+            const outcome=await syncProgress(result.ride,saved,fields=>dispatch({...fields,key,token}),valid)
+            if(outcome.interrupted || !valid())return
+            storeProgress(token)
+            setProgress(undefined)
+            result.ride=outcome.ride
+            if(outcome.conflict)syncNotice='Saved updates stopped because this trip changed. Check the latest ride.'
+            else {
+              syncNotice='Trip updates synced.'
+              onChange(outcome.ride)
+            }
+          } finally {if(version===sequence.current)setSyncing(false)}
+        }
         setBusDuty(result.busDuty===true)
         const serverOffline=result.online===false
         if (!result.ride && !tripId && result.online!=null && offline!==serverOffline) {
@@ -385,6 +441,7 @@ export function useDriver(driverMode, riderRide, onChange) {
             setNotice('Ride completed.')
           } else setNotice(result.reassigned ? 'Roam admin reassigned this pickup to another driver.' : 'This trip is no longer active.')
         }
+        if(syncNotice && !result.completedRide && !result.reassigned)setNotice(syncNotice)
         setTrip(result.ride)
       } catch (reason) {
         if (version !== sequence.current) return
@@ -452,6 +509,23 @@ export function useDriver(driverMode, riderRide, onChange) {
     setAttempt(a=>a+1)
   }
 
+  function saveProgress(step) {
+    if(!session || !trip || sessionRef.current?.key!==session.key)return false
+    const queue=appendProgress(trip,readProgress(session.token),step)
+    if(!queue || !storeProgress(session.token,queue))return false
+    setProgress(queue)
+    setNotice('')
+    setAttempt(a=>a+1)
+    return true
+  }
+  function discardProgress() {
+    if(!session || syncing)return
+    if(!storeProgress(session.token))return setNotice('Could not remove saved updates. Check your browser storage.')
+    setProgress(undefined)
+    setNotice('Removed unsent updates. Confirmed actions still apply.')
+    refresh()
+  }
+
   async function act(command, id, code) {
     if (!session || pending || (offline && !tripId)) return
     const offer=offers.find(r=>r.id===id)
@@ -491,6 +565,7 @@ export function useDriver(driverMode, riderRide, onChange) {
       }
       const { ride, rematching } = await dispatch(command === 'accept'
         ? { action: command, id, key, token, driver:publicDriver(driver), expectedPlate:driver.plate, manualOfferId:offer.manualOfferId,poolRevision:offer.pool?.revision, matchRound:offer.matchRound ?? 0, offerRound:offer.offerRound ?? 0 }
+        : command==='reportNoShow' ? {action:command,id,key,token,expectedChargeCents:code}
         : command === 'stopReached'
           ? {action:command,id,key,token,routeVersion:trip?.routeVersion,stopNumber:(trip?.reachedStops ?? 0)+1}
           : command === 'finish'
@@ -503,7 +578,7 @@ export function useDriver(driverMode, riderRide, onChange) {
         setTrip(undefined)
         if (ride.status === 'completed' && ride.fare) setCheckout(ride)
         setNotice(rematching ? 'You’re off this ride. Roam is looking for another driver.'
-          : ride.status === 'completed' ? 'Ride completed.' : 'Ride closed.')
+          : ride.status === 'completed' ? 'Ride completed.' : ride.noShow ? 'Passenger no-show reported.' : 'Ride closed.')
       } else {
         // A different tab may have chosen offline while acceptance was pending.
         rememberAvailability(session.token,false)
@@ -511,6 +586,14 @@ export function useDriver(driverMode, riderRide, onChange) {
         setTrip(ride)
       }
     } catch (reason) {
+      if((reason.status===0||reason.status===503) && trip?.id===id &&
+         ['arrive','start','stopReached'].includes(command)) {
+        const step=command==='stopReached'?(trip.reachedStops??0)+1:command
+        if(saveProgress(step))return
+        if(command==='start'&&code)return 'Reconnect to verify the PIN. No code was saved.'
+        setNotice('Reconnect and check your ride before continuing. This step could not be saved offline.')
+        return
+      }
       if (command==='acceptNext' || command==='releaseNext') {
         setOffers([])
         return message(reason)
@@ -569,6 +652,7 @@ export function useDriver(driverMode, riderRide, onChange) {
     setCheckAssignment(historyOnly && !current.driver.busOnly)
     setLoading(!current.driver.busOnly)
     if (!rememberAccount(current,true)) setNotice('Browser storage is unavailable. Sign in again after a refresh.')
+    setProgress(readProgress(current.token))
     setSession(current)
   }
 
@@ -635,7 +719,7 @@ export function useDriver(driverMode, riderRide, onChange) {
     setCheckout(current=>current?.id===ride.id ? ride : current)
     onChange(ride)
   }
-  return {profile,trip,busDuty,otherBooking,selectCompanion,queuedRide,nextOpen,toggleNext,tools,offers:sortedOffers(offers,tools.data.destination),badgeCount:session && !offline ? badgeCount : 0,rideBell,loading,pending,notice,connectionError,signInError,email:session?.email,act,offline,toggleAvailability,logout,signingOut,connect,changeCategory,updateProfile,refresh,signal,share,chat:{send,onOpenChange:setChatOpen},
+  return {profile,trip,progress,syncing,saveProgress,discardProgress,busDuty,otherBooking,selectCompanion,queuedRide,nextOpen,toggleNext,tools,offers:sortedOffers(offers,tools.data.destination),badgeCount:session && !offline ? badgeCount : 0,rideBell,loading,pending,notice,connectionError,signInError,email:session?.email,act,offline,toggleAvailability,logout,signingOut,connect,changeCategory,updateProfile,refresh,signal,share,chat:{send,onOpenChange:setChatOpen},
     auth:session && {token:session.token,key:session.key},availabilityError,checkout,dismiss:()=>setCheckout(undefined),onPaid,vehicleRequest}
 }
 
@@ -646,6 +730,10 @@ export function Driver({account, riding, suggested}) {
   const [showVehicles,setShowVehicles] = useState(false)
   const [helpOpen,setHelpOpen] = useState(false)
   const [editing,setEditing] = useState()
+  const feed=useRef(null)
+  const savedUpdates=account.progress && <PendingUpdates queue={account.progress} ride={trip} save={step=>{
+    if(!account.saveProgress(step))refresh()
+  }} retry={refresh} discard={account.discardProgress} busy={pending||account.syncing}/>
   const suspended = /account is suspended/i.test(connectionError)
   const vehicle = vehicleFor(trip?.plan.vehicle ?? profile?.vehicle ?? 0, trip?.category)
   useEffect(()=>{if (trip) {setEditing(undefined);setShowVehicles(false)}},[trip])
@@ -682,8 +770,17 @@ export function Driver({account, riding, suggested}) {
       {account.availabilityError && <p className="dr-warning dr-shift-error" role="alert">{account.availabilityError}</p>}
       {profile.busOnly ? <>
         {notice && <p className="dr-message" role="status">{notice}</p>}
+        <div className="bd-work">
+          <DriverShifts key={'shifts-'+auth.token} auth={auth}/>
+          <Incidents key={'reports-'+auth.token} auth={auth}/>
+        </div>
         <BusDriver key={auth.token} auth={auth} dedicated initialHistory={history} onChange={refresh}/>
       </> : <div className="dr-grid">
+        {(trip || offers.length>0) && <button className="dr-jump" type="button"
+          onClick={()=>feed.current?.scrollIntoView({block:'start'})}>
+          {trip?'View current ride':offers.length===1?'View ride request':'View '+offers.length+' ride requests'}
+          <ArrowRight size={17} aria-hidden/>
+        </button>}
         <aside className="dr-profile">
           <div className="dr-preview" style={{background:vehicle.color}}><Car index={profile.vehicle} template={vehicle.template}/></div>
           <div className="dr-identity">
@@ -707,13 +804,16 @@ export function Driver({account, riding, suggested}) {
           </div>
           {trip && <p className="dr-profile-locked">Finish this ride before switching vehicles, editing your profile, going offline or signing out.</p>}
           {auth && <BusDriver key={'bus-'+auth.token} auth={auth} active={busDuty} onChange={refresh}/>}
+          {auth && <DriverShifts key={'shifts-'+auth.token} auth={auth}/>}
+          {auth && <DriverRewards key={'rewards-'+auth.token} auth={auth}/>}
+          {auth && <Incidents key={'reports-'+auth.token} auth={auth} rideId={trip?.id}/>}
           {auth && <DriverTools key={'tools-'+auth.token} auth={auth} trip={trip} tools={account.tools}/>}
           {auth && !trip && !offline && !busDuty && <DriverMatching key={'matching-'+auth.token} auth={auth} driver={profile}/>}
           {auth && <DriverCases key={'cases-'+auth.token} auth={auth}/>}
           {auth && <DriverFunds key={'funds-'+auth.token} auth={auth} refreshKey={[trip?.id,checkout?.id,checkout?.fare?.paidAt,history].join('/')}/>}
           {editing && !trip && <ProfileEditor driver loginEmail={account.email} value={editing} save={next=>updateProfile(next,editing)} close={()=>setEditing(undefined)}/>}
         </aside>
-        <section className="dr-feed" aria-label="Ride requests">
+        <section className="dr-feed" ref={feed} aria-label="Ride requests">
           {!offline && !trip && !busDuty && <div className="dr-inbox">
             <h2>{tr('Requests')} <span>{offers.length}</span></h2>
             <select aria-label={tr('Ride type')} value={profile.vehicle} disabled={pending || loading}
@@ -735,6 +835,7 @@ export function Driver({account, riding, suggested}) {
           {notice && <p role="status" className="dr-message">{notice}
             {notice==='Ride completed.' && <> <button className="text-link" onClick={()=>setHistory(true)}>View fares in Ride history</button></>}
           </p>}
+          {!trip && savedUpdates}
           {account.otherBooking&&<section aria-label="Other carpool booking" className="pool-switch-booking">
             <strong>Carpool · {trip.riderName||'Rider'} · #{trip.id.slice(0,8).toUpperCase()}</strong>
             <p>{trip.status==='riding'?'Use each booking’s own OTP and collect its fare separately.':
@@ -747,7 +848,7 @@ export function Driver({account, riding, suggested}) {
           {trip?.status==='riding' && !trip.pool && <NextRide key={trip.id} account={account} render={(ride,asNext,decide)=>
             <RequestCard key={offerKey(ride)} ride={ride} asNext={asNext} pending={pending} act={decide}/>}/>}
           <div className="dr-feed" aria-live="polite">
-            {trip ? <RequestCard key={offerKey(trip)} ride={trip} pending={pending} act={act} chat={account.chat} auth={auth ?? undefined} refresh={refresh}/>
+            {trip ? <RequestCard key={offerKey(trip)} ride={trip} savedUpdates={savedUpdates} pending={pending || !!account.progress} act={act} chat={account.chat} auth={auth ?? undefined} refresh={refresh}/>
             : busDuty ? <div className="dr-empty">
               <span><MapPinned size={30}/></span>
               <h3>On bus duty</h3>

@@ -133,3 +133,12 @@ dialog:has(.bd-panel) .modal-header h2{font-size:clamp(21px,5.2vw,26px)}
   .bd-desk h2{font-size:19px}
   .bd-dashboard .dr-heading{gap:10px 6px}
 }
+
+.bd-work{margin:0 0 14px;display:grid;gap:10px}
+.bd-pay{background:#f0faf4;border-radius:14px;padding:14px;color:#184d38;font-size:14px}
+.bd-pay summary{cursor:pointer;font-weight:700}
+.bd-pay strong{display:block;margin:4px 0 0 17px;font-size:18px}
+.bd-pay dl{margin:14px 0 8px;border-top:1px solid #c2e3cf}
+.bd-pay dl div{display:flex;justify-content:space-between;gap:10px;margin:8px 0}
+.bd-pay dd{margin:0;text-align:right;font-weight:650;white-space:nowrap}
+.bd-pay p{font-size:13px;line-height:1.55;margin:0;color:#41594e}

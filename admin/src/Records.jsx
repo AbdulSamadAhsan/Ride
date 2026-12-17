@@ -30,7 +30,7 @@ export function RideList({rides,drivers,select,empty}) {
     {rides.map(r=><button key={r.id} className="row" onClick={()=>select({kind:'ride',item:r})}>
       <span><b>{ref(r.id)}</b><small>{shortDay(r.createdAt)} · {time(r.createdAt)}</small></span>
       <span className="route"><b dir="auto">{r.pickup}</b><small dir="auto">{r.dropoff}</small></span>
-      <Identity driver={driverFor(drivers,r)}/><b>{money(r.totalCents)}</b><Status value={r.status}/><ChevronRight size={16}/>
+      <Identity driver={driverFor(drivers,r)}/><b>{money(r.totalCents)}</b><Status value={r.noShow?'noShow':r.status}/><ChevronRight size={16}/>
     </button>)}
   </Rows>
 }
@@ -103,7 +103,7 @@ function DriverReviews({rows,select,documents}) {
 }
 
 const filters={
-  Rides:['active','searching','accepted','arrived','riding','completed','cancelled','expired','unpaid'],
+  Rides:['active','searching','accepted','arrived','riding','completed','cancelled','noShow','expired','unpaid'],
   Drivers:['due','pending','settled','owed'],
   Riders:['active','completed'],
   Payments:['pending','confirmed','rejected'],
@@ -138,7 +138,7 @@ export function Records({page,data,drivers,select,filter,day,rider,navigate,docu
   let rows
   if(isRide) rows=data.rides.filter(r=>{
     const d=driverFor(drivers,r)
-    return (!status || r.status===status || (status==='active'&&active(r)) || (status==='unpaid'&&r.status==='completed'&&!paid(r))) &&
+    return (!status || r.status===status || (status==='noShow'&&r.noShow) || (status==='active'&&active(r)) || (status==='unpaid'&&r.status==='completed'&&!paid(r))) &&
       (date===undefined||dayStart(r.createdAt)===date) && (!riderId||r.riderId===riderId) && vehicle(r.vehicle) &&
       matches(query,r.id,ref(r.id),r.rider,r.pickup,r.dropoff,...r.stops,d?.name,d?.plate,r.categoryTitle,categories[r.vehicle]?.title)
   })
@@ -225,7 +225,7 @@ export function Details({selection,data,drivers,close,select,track}) {
       <p className="footnote">Balances include pending payments until the fleet confirms receipt.</p>
       <h3 className="recent-title">Latest assignments</h3>
       {rides.slice(0,6).map(r=><button key={r.id} className="assignment" onClick={()=>select({kind:'ride',item:r})}>
-        <b>{ref(r.id)}</b>{shortDay(r.createdAt)}<Status value={r.status}/><ChevronRight size={16}/>
+        <b>{ref(r.id)}</b>{shortDay(r.createdAt)}<Status value={r.noShow?'noShow':r.status}/><ChevronRight size={16}/>
       </button>)}
     </Dialog>
   }
@@ -236,10 +236,15 @@ export function Details({selection,data,drivers,close,select,track}) {
   const reports=data.cases.filter(c=>c.rideId===r.id)
   const driverReports=data.driverReports?.filter(report=>report.rideId===r.id)
   return <Dialog title={'Ride '+ref(r.id)} close={close}>
-    <div className="vehicle"><b dir="auto">{r.categoryTitle||data.catalog.categories[r.vehicle]?.title}</b><Status value={r.status}/></div>
+    <div className="vehicle"><b dir="auto">{r.categoryTitle||data.catalog.categories[r.vehicle]?.title}</b><Status value={r.noShow?'noShow':r.status}/></div>
     <ol className="stops">{[r.pickup,...r.stops,r.dropoff].map((s,i)=><li key={i} dir="auto">{s}</li>)}</ol>
     <Facts items={[
       ['Requested',stamp(r.createdAt)],['Rider',r.rider],['Driver',driver?driver.name+' · '+driver.plate:'Unassigned'],
+      ...(r.noShow?[
+        ['Driver arrived',stamp(r.noShow.arrivedAt)],['Eligible to report',stamp(r.noShow.eligibleAt)],
+        ['No-show reported',stamp(r.noShow.reportedAt)],['Cancellation fee',money(r.noShowChargeCents)],
+        ['Paid from wallet',money(r.noShowWalletCents)],['Carried forward',money(r.noShowDeferredCents)],
+      ]:[]),
       ...(r.km!=null?[['Trip distance',r.km+' km']]:[]),
       [r.bookingTipCents?'Booked total including tip':'Booked fare',money(r.totalCents-(r.waitingCents??0))],
       ...(r.bookingTipCents?[['Tip included',money(r.bookingTipCents)],['Driver share · '+r.driverTipPercent+'%',money(r.driverTipCents)]]:[]),

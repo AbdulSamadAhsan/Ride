@@ -246,3 +246,13 @@ export async function busTrips(key,change={action:'adminBusTrips'}) {
   }
   return {...result,buses:result.buses??[]}
 }
+
+export function busPayroll(key,fields={}) {
+  return request({action:'adminBusPayroll',...fields,key})
+}
+export function driverRewards(key,fields={}) {
+  return request({action:'adminRewards',...fields,key})
+}
+export function incidents(key,fields={}) {
+  return request({action:'adminIncidents',...fields,key})
+}

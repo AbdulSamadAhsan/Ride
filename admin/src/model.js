@@ -1,4 +1,4 @@
-export const sections = ['Overview','Insights','Live rides','Rides','Bus routes','Buses','Bus drivers','Drivers','Leaderboard','Riders','Accounts','Ride categories','Payments','Wallet top-ups','Driver documents','Driver reports','Disputes','Lost items']
+export const sections = ['Overview','Insights','Live rides','Rides','Bus routes','Buses','Bus drivers','Bus payroll','Drivers','Leaderboard','Driver rewards','Riders','Accounts','Ride categories','Payments','Wallet top-ups','Driver documents','Driver reports','Accident reports','Disputes','Lost items']
 export const documentKinds = {cnic:'CNIC',licence:'Driving licence',vehicle:'Vehicle registration'}
 export const reportTopics = {safety:'Safety',conduct:'Conduct',vehicle:'Vehicle',payment:'Payment',other:'Other'}
 export const caseTitle = (item)=>({
@@ -27,7 +27,7 @@ export const time=dateFormat({hour:'2-digit',minute:'2-digit',hour12:true}).form
 const dateTime=dateFormat({day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:true})
 export const stamp = (n)=>dateTime.format(n)+' PKT'
 export const labels={
-  searching:'Searching',accepted:'Accepted',arrived:'Arrived',riding:'In progress',completed:'Completed',cancelled:'Cancelled',expired:'Expired',
+  searching:'Searching',accepted:'Accepted',arrived:'Arrived',riding:'In progress',completed:'Completed',cancelled:'Cancelled',noShow:'No-show',expired:'Expired',
   pending:'Pending',confirmed:'Confirmed',rejected:'Rejected',open:'Open',closed:'Closed',supported:'Supported',
   approved:'Approved',resolved:'Resolved',dismissed:'Dismissed',
   false:'False claim',inconclusive:'Inconclusive',returned:'Returned',cash:'Cash',transfer:'Bank transfer',wallet:'Wallet',

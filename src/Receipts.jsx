@@ -71,7 +71,7 @@ export function CancellationSummary({ride}) {
   if (!ride.cancellation) return null
   const {by,chargeCents,walletPaidCents,deferredCents,releasedCents} = ride.cancellation
   return <section className="cancellation-summary" aria-label="Cancellation details">
-    <strong>{by==='expiry' ? 'Request expired' : by==='driver' ? 'Your driver cancelled' : 'You cancelled'}</strong>
+    <strong>{by==='noShow' ? 'Your driver reported a passenger no-show' : by==='expiry' ? 'Request expired' : by==='driver' ? 'Your driver cancelled' : 'You cancelled'}</strong>
     <dl className="fare-lines">
       <div><dt>Cancellation fee</dt><dd>{money(chargeCents)}</dd></div>
       {walletPaidCents>0 && <div><dt>{tr('Paid from wallet')}</dt><dd>{money(walletPaidCents)}</dd></div>}
@@ -261,7 +261,7 @@ export function ReceiptDialog({ride,driver,close,back,onUpdate,rebook,riderAcces
   return <Modal key={title} title={title} close={()=>{if(!busy)close()}} back={busy ? undefined : previous}>
     <div className="receipt">
       {fare ? <Total fare={fare} driver={!!driver} split={ride.splitFare}/> : !driver && ride.cancellation ? <CancellationSummary ride={ride}/>
-        : <b>{ride.status === 'expired' ? 'Expired' : ride.status === 'cancelled' ? 'Cancelled' : 'Completed'}</b>}
+        : <b>{ride.noShow ? 'Passenger no-show reported' : ride.status === 'expired' ? 'Expired' : ride.status === 'cancelled' ? 'Cancelled' : 'Completed'}</b>}
       {ride.split && <SplitReceipt ride={ride} driver={driver} onUpdate={updateSplit}/>}
       {ride.service && <ServiceDetails ride={ride} driver={!!driver}/>}
       {!driver && <WalletTip ride={ride}/>}
@@ -326,7 +326,7 @@ function HistoryItem({ride,select,walletOnly,driver}) {
   return <button className="history-item" onClick={select}>
     <span className="history-date">{stamp(walletOnly && fare?.paidAt ? fare.tippedAt ?? fare.paidAt : ride.expiresAt)} · {reference(ride)}</span>
     {fare ? <PaymentStatus fare={fare}/> : <span className="history-state">{
-      ride.status === 'cancelled' ? 'Cancelled' : ride.status === 'expired' ? 'Expired' : 'Completed'
+      ride.noShow ? 'No-show reported' : ride.status === 'cancelled' ? 'Cancelled' : ride.status === 'expired' ? 'Expired' : 'Completed'
     }</span>}
     <span className="history-route">
       <span className="pickup"><span className="point"/>{plan.pickup.name}</span>

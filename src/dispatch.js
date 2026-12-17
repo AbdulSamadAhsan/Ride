@@ -33,7 +33,7 @@ export async function dispatch(body) {
       method: 'POST', headers: { 'Content-Type':'application/json' },
       keepalive: ('op' in body && body.op === 'end') || body.action.startsWith('logout') || body.action==='setDriverAvailability',
       cache:'no-store',redirect:'error',credentials:'same-origin',
-      body: JSON.stringify(payload), signal: AbortSignal.timeout(body.action==='uploadDocument' ? 90000 : 'password' in body ? 25000 : 12000),
+      body: JSON.stringify(payload), signal: AbortSignal.timeout(['uploadDocument','reportIncident'].includes(body.action) ? 90000 : 'password' in body ? 25000 : 12000),
     })
     const result = await response.json()
     if (!response.ok) {

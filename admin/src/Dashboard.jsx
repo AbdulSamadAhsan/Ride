@@ -1,6 +1,9 @@
+import BusPayroll from './BusPayroll.jsx'
+import DriverRewards from './DriverRewards.jsx'
+import Incidents from './Incidents.jsx'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ArrowUpRight, Bus, BusFront, CircleAlert, ContactRound, CreditCard, FileQuestion, Flag, IdCard, LayoutDashboard, LogOut, Menu, PackageSearch,
+  ArrowUpRight, BadgeDollarSign, Award, Siren, Bus, BusFront, CircleAlert, ContactRound, CreditCard, FileQuestion, Flag, IdCard, LayoutDashboard, LogOut, Menu, PackageSearch,
   RefreshCw, Route, ShieldCheck, SquareCheck, Tags, Users, CarFront, Wallet, X, ChartColumn, Radio, Trophy,
 } from 'lucide-react'
 import { Brand } from './Brand.jsx'
@@ -27,9 +30,10 @@ import { TopUpAccountEditor, TopUpDestinations } from './TopUpAccounts.jsx'
 import { Accounts } from './Accounts.jsx'
 import { DriverDocuments, DriverReview } from './DriverReview.jsx'
 
-const icons=[LayoutDashboard,ChartColumn,Radio,Route,BusFront,Bus,ContactRound,CarFront,Trophy,Users,ShieldCheck,Tags,CreditCard,Wallet,IdCard,Flag,FileQuestion,PackageSearch]
-const usesOwnFeed=page=>['Live rides','Bus routes','Buses'].includes(page)
-const busPages={'#buses':'Buses','#bus-drivers':'Bus drivers','#bus-routes':'Bus routes'}
+const icons=[LayoutDashboard,ChartColumn,Radio,Route,BusFront,Bus,ContactRound,BadgeDollarSign,CarFront,Trophy,Award,Users,ShieldCheck,Tags,CreditCard,Wallet,IdCard,Flag,Siren,FileQuestion,PackageSearch]
+const usesOwnFeed=page=>['Live rides','Bus routes','Buses','Bus payroll','Driver rewards','Accident reports'].includes(page)
+const pageLinks={'#bus-payroll':'Bus payroll','#driver-rewards':'Driver rewards','#accident-reports':'Accident reports',
+  '#buses':'Buses','#bus-drivers':'Bus drivers','#bus-routes':'Bus routes'}
 const info={
   'Bus drivers':'Register dedicated drivers, manage account access and schedule a departure.',
   Overview:'Monitor bookings, collected fares and outstanding reviews.',
@@ -50,7 +54,7 @@ const info={
 export function Dashboard({access,initial,logout}) {
   const [data,setData]=useState(initial)
   const [receivedAt,setReceivedAt]=useState(Date.now)
-  const [route,setRoute]=useState(()=>({page:busPages[location.hash]??'Overview'}))
+  const [route,setRoute]=useState(()=>({page:pageLinks[location.hash]??'Overview'}))
   const [selected,setSelected]=useState()
   const [error,setError]=useState('')
   const [success,setSuccess]=useState('')
@@ -72,15 +76,15 @@ export function Dashboard({access,initial,logout}) {
     setRoute({page,filter,day,rider})
     window.scrollTo(0,0)
   }
-  // Allow a direct link to each bus section after sign-in. Never put a
+  // Allow a direct link to these sections after sign-in. Never put a
   // driver ID, form contents or session information in the URL.
   useEffect(()=>{
-    const hash=Object.keys(busPages).find(key=>busPages[key]===page)
-    if(hash || busPages[location.hash])history.replaceState(history.state,'',location.pathname+location.search+(hash??''))
+    const hash=Object.keys(pageLinks).find(key=>pageLinks[key]===page)
+    if(hash || pageLinks[location.hash])history.replaceState(history.state,'',location.pathname+location.search+(hash??''))
   },[page])
   useEffect(()=>{
     const change=()=>{
-      const target=busPages[location.hash]
+      const target=pageLinks[location.hash]
       if(target && target!==page)navigate(target)
     }
     window.addEventListener('hashchange',change)
@@ -257,6 +261,12 @@ export function Dashboard({access,initial,logout}) {
       </>}
       {page==='Live rides'?
         <LiveRides key={route.filter} access={access} initialId={route.filter} logout={logout}/>:
+        page==='Bus payroll'?
+        <BusPayroll access={access} logout={logout} showDrivers={()=>navigate('Bus drivers')}/>:
+        page==='Driver rewards'?
+        <DriverRewards access={access} logout={logout}/>:
+        page==='Accident reports'?
+        <Incidents access={access} logout={logout}/>:
         page==='Buses'?
         <Buses key={route.filter} access={access} logout={logout} initialDriverId={route.filter}
           onSchedule={busId=>navigate('Bus routes',{busId})} showDrivers={()=>navigate('Bus drivers')}/>:

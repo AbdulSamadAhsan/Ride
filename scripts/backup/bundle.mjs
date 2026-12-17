@@ -5,7 +5,7 @@ import {list,get} from '@vercel/blob'
 import {capture,readSnapshot,saveSnapshot} from '../postgres/snapshot.mjs'
 
 const prefix='driver-documents/pk/'
-const validPath=/^driver-documents\/pk\/[0-9a-f]{32}\.bin$/
+const validPath=/^driver-documents\/pk\/(?:incidents\/)?[0-9a-f]{32}\.bin$/
 const limit=2_621_440+28 // Upload limit plus IV + authentication tag.
 const digest=data=>createHash('sha256').update(data).digest('hex')
 const filename=index=>'object-'+index+'.enc'
@@ -56,12 +56,17 @@ function documentOwners(docs) {
   const account=docs.find(d=>d.path==='dispatch/pk/accounts-v1.json')
   const {users}=JSON.parse(account.body)
   const owners=new Map()
-  for(const user of users) for(const doc of Object.values(user.documents??{})) {
-    const path=prefix+doc.id+'.bin'
-    requireValid(validPath.test(path) && !owners.has(path) && Buffer.from(doc.key,'base64').length===32 &&
+  function add(doc,folder='') {
+    const path=prefix+folder+doc.id+'.bin'
+    requireValid(typeof doc.id==='string' && /^[0-9a-f]{32}$/.test(doc.id) && validPath.test(path) && !owners.has(path) && Buffer.from(doc.key,'base64').length===32 &&
       Array.isArray(doc.files) && doc.files.length>=1 && doc.files.length<=2 &&
       doc.files.every(f=>Number.isSafeInteger(f.size) && f.size>0),'Invalid private document record')
     owners.set(path,doc)
+  }
+  for(const user of users) for(const doc of Object.values(user.documents??{})) add(doc)
+  const active=docs.find(d=>d.path==='dispatch/pk/active-v1.json')
+  for(const report of JSON.parse(active.body).office?.incidents??[]) {
+    if(report.evidence)add(report.evidence,'incidents/')
   }
   return owners
 }

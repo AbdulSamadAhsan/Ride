@@ -15,6 +15,25 @@ const seats=ticket=>(ticket.seats.length===1 ? 'Seat ' : 'Seats ')+ticket.seats.
 const reference=ticket=>'#'+ticket.id.slice(0,8).toUpperCase()
 const ended=trip=>trip.status==='completed'||trip.status==='cancelled'
 
+function BusPay({pay}) {
+  const month=new Intl.DateTimeFormat('en-PK',{month:'long',year:'numeric',timeZone:'Asia/Karachi'})
+    .format(new Date(pay.period+'-01T00:00:00+05:00'))
+  return <details className="bd-pay">
+    <summary>Bus pay · {month}<strong>{money(pay.dueCents+pay.priorDueCents)} due</strong></summary>
+    <dl>
+      <div><dt>Monthly salary</dt><dd>{money(pay.salaryCents)}</dd></div>
+      <div><dt>Bus fares collected</dt><dd>{money(pay.collectedCents)}</dd></div>
+      <div><dt>Commission earned</dt><dd>{money(pay.commissionCents)}</dd></div>
+      <div><dt>Paid for period</dt><dd>{money(pay.paidCents)}</dd></div>
+      <div><dt>Due this month</dt><dd>{money(pay.dueCents)}</dd></div>
+      {pay.priorDueCents>0 && <div><dt>Earlier months due</dt><dd>{money(pay.priorDueCents)}</dd></div>}
+    </dl>
+    <p>Commission on new ticket collections is {pay.commissionBps/100}%.
+      {pay.nextSalaryCents!==pay.salaryCents && <> Next month’s salary is {money(pay.nextSalaryCents)}.</>}
+      {' '}Roam pays you separately.</p>
+  </details>
+}
+
 function AssignedBuses({buses=[]}) {
   return <section className="bd-buses" aria-label="Assigned buses">
     <h3>Assigned buses</h3>
@@ -305,6 +324,7 @@ function DriverSchedule({auth,close,onChange,location,dedicated,initialHistory=f
       {loadError && <p role="alert" className="bd-warning">{loadError} Refresh to check the latest schedule.</p>}
       {error && <p role="alert" className="bd-warning">{error}</p>}
       {message && <p role="status" className="bd-success">{message}</p>}
+      {data?.payroll && !selected && <BusPay pay={data.payroll}/>}
       {dedicated && data && !selected && <AssignedBuses buses={data.buses}/>}
       {!data ? !loadError && !error && <p role="status">Loading departures…</p>
         : !selected ? <Schedule trips={data.trips} select={setSelected} history={history} setHistory={setHistory}/>

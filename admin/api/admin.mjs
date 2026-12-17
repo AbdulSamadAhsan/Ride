@@ -4,6 +4,13 @@ const url = 'https://roam-city-rides.vercel.app/api/dispatch'
 const headers = {'Content-Type':'application/json','Cache-Control':'private, no-store'}
 const fail=(error,status)=>Response.json({error},{status,headers})
 const busActions=['adminBusTrips','saveBus','saveBusTrip','cancelBusTrip','advanceBusTrip']
+const operations={
+  adminBusPayroll:[],saveBusPay:['driverId','revision','period','salaryCents','commissionBps'],
+  recordBusPay:['driverId','revision','period','amountCents','reference'],
+  adminRewards:[],saveWeeklyChallenge:['weekStart','revision','enabled','target','minRating','amountCents'],
+  reviewDriverExpense:['id','decision','amountCents','note'],payDriverReward:['id','amountCents','reference'],
+  adminIncidents:[],viewIncidentPhoto:['id','index'],reviewIncident:['id','decision','note'],
+}
 const securityActions=['adminTeam','createStaff','revokeStaff','staffQueue','adminSecurity','startAdminTotp','confirmAdminTotp','disableAdminTotp','changeAdminPassword']
 const categoryFields=[
   'id','template','title','description','story','seats','airportEligible','riderCounterSeconds','driverOfferSeconds',
@@ -23,7 +30,7 @@ export function adminGateway(send) {
       if (text.length>5500) return fail('Request is too large.',413)
       body=JSON.parse(text)
     } catch {return fail('Invalid request.',400)}
-    if (![...busActions,...securityActions,'loginAdmin','logoutAdmin','adminOverview','adminLiveRides','adminAssignDriver','adminWithdrawOffer','adminDocuments','viewDocument','reviewDocument','reviewDriverReport','reviewCase','adminRefundRide','reviewPayment','reviewDriverPass','reviewPayout','adminEndOtp','adminFinish','saveRules','saveCategoryPrograms','saveCategory','reviewTopUp','reviewCashTopUp','saveTopUpAccounts','adminAccounts','adminRegisterDriver','setSuspension','adminWallet','adminCreditWallet','publishBulletin','clearBulletin'].includes(body?.action)) return fail('Invalid action.',400)
+    if (![...Object.keys(operations),...busActions,...securityActions,'loginAdmin','logoutAdmin','adminOverview','adminLiveRides','adminAssignDriver','adminWithdrawOffer','adminDocuments','viewDocument','reviewDocument','reviewDriverReport','reviewCase','adminRefundRide','reviewPayment','reviewDriverPass','reviewPayout','adminEndOtp','adminFinish','saveRules','saveCategoryPrograms','saveCategory','reviewTopUp','reviewCashTopUp','saveTopUpAccounts','adminAccounts','adminRegisterDriver','setSuspension','adminWallet','adminCreditWallet','publishBulletin','clearBulletin'].includes(body?.action)) return fail('Invalid action.',400)
     const {action,key,id,decision,resolution,replyAt,otp,email,password}=body
     let payload
     if (action==='loginAdmin') {
@@ -33,6 +40,7 @@ export function adminGateway(send) {
     } else {
       if (typeof key!=='string'||!key.trim()||key.length>256) return fail('Sign in to Roam Admin.',401)
       payload={action,key}
+      if (Object.hasOwn(operations,action)) for (const field of operations[action]) payload[field]=body[field]
       if (['startAdminTotp','disableAdminTotp','changeAdminPassword'].includes(action)) payload.password=password
       if (['confirmAdminTotp','disableAdminTotp','changeAdminPassword'].includes(action)) payload.code=body.code
       if (action==='changeAdminPassword') payload.newPassword=body.newPassword

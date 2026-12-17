@@ -23,6 +23,14 @@ function guide(role,question) {
   const rideAlerts = role==='driver' && /\b(?:rides?|requests?|offers?|bookings?|push)\b/i.test(question)
     && !/\b(?:calls?|calling|ringtone|ringback)\b/i.test(question)
   const choices = [
+    [/no[ -]?show|passenger (?:never arrived|did(n’t|n't| not) show)/i,/passenger no-show/],
+    ...(role==='driver'?[
+      [/\b(?:tolls?|parking|reimbursement)\b/i,/claim tolls and parking/],
+      [/weekly (?:challenge|reward|target)|performance reward/i,/weekly challenges/],
+      [/\bshifts?\b/i,/plan driver shifts/],
+      [/bus (?:driver )?(?:salary|commission|pay)|salary/i,/my bus pay/],
+      [/offline (?:sync|trip|ride)|sync.*(?:ride|trip)|trip.*offline|lost connection/i,/trip goes offline/],
+    ]:[]),
     [/^(?=.*\b(?:bus|buses|shuttle)\b)(?=.*(?:arriv|track|location|gps|estimate|\beta\b|where|pickup time|map))/i,
       role==='driver'?/share my bus location/:/track my bus/],
     [/\b(?:bus|buses|shuttle|boarding code|bus tickets?)\b/i,role==='driver'?/drivers check bus tickets/:/book a bus seat/],
@@ -113,7 +121,7 @@ export function makeSupport({env=process.env,fetchImpl=fetch,now=Date.now}={}) {
         'پاکستان میں فوری خطرے کی صورت میں پولیس کو 15 پر یا جہاں ریسکیو 1122 دستیاب ہو وہاں 1122 پر فوراً کال کریں۔ پاکستان سے باہر مقامی ایمرجنسی نمبر پر کال کریں۔ روم خود مدد نہیں بھیج سکتا۔' :
         'In Pakistan, call Police 15 or Rescue 1122 where available. If anyone is in immediate danger, contact local emergency services now. Roam cannot send emergency assistance. '+
         (role==='rider' ? 'Find Emergency SOS on the active ride screen or under Safety to open your dialler.' :
-          'When safe, contact your fleet operator.')})
+          'When safe, contact your fleet operator. To document a crash, open Report accident on your driver dashboard and attach up to two photos.')})
     }
     const key = env.GEMINI_API_KEY?.trim()
     // Payment and carpool invitations are private, even in support chat.

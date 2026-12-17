@@ -254,3 +254,13 @@ test('bus tracking guidance covers pickup estimates and driver consent separatel
   assert.match(passenger.data.answer,/My rides → Bus tickets.*GPS pickup estimate.*scheduled pickup/)
   assert.match(captain.data.answer,/Share bus location.*Stop bus location/)
 })
+
+test('the guide directs drivers to the new dashboard controls and explains rider no-show charges',async()=>{
+  const {send}=fixture({env:{}})
+  for(const [question,answer] of [
+    ['What is my bus salary?',/Bus pay/],['Can I plan shifts?',/My shifts/],
+    ['How do I submit parking fees?',/Tolls & parking/],['Weekly challenges?',/paid ride target/],
+    ['Offline sync for my trip?',/Saved on this device/],['How to report an accident?',/emergency services.*Report accident/],
+  ])assert.match((await send({...driver,question})).data.answer,answer)
+  assert.match((await send({...rider,question:'Why do I owe a no-show fee?'})).data.answer,/cancellation fee.*wallet/)
+})

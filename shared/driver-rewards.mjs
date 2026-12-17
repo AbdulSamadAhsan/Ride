@@ -1,0 +1,167 @@
+import {randomBytes} from 'node:crypto'
+import {pakistanOffset} from './pakistan-time.mjs'
+import {fleetDriverId,label} from './driver-safety.mjs'
+import {asciiDigits} from './phone.mjs'
+import {bankReferenceUsed,cashReferenceUsed} from './top-ups.mjs'
+
+export const driverRewardActions=['driverRewards','submitDriverExpense','claimWeeklyReward']
+export const adminRewardActions=['adminRewards','saveWeeklyChallenge','reviewDriverExpense','payDriverReward']
+const day=86400000, week=7*day
+const disabled={enabled:false,target:0,minRating:0,amountCents:0}
+const validAmount=n=>Number.isSafeInteger(n) && n>0 && n<=10_000_000
+const invalid=error=>({error,status:400})
+const conflict=error=>({error,status:409})
+const refKey=s=>s.replace(/[._/-]/g,'').toLowerCase()
+const validReference=s=>typeof s==='string' && /^[a-z0-9._/-]{3,48}$/i.test(s) && refKey(s).length>=3 &&
+  !/pk\d{2}[a-z]{4}\w{16}|\d{13,}|^(?:0?3\d{9}|923\d{9})$/i.test(refKey(s))
+const validNote=s=>typeof s==='string' && s.length<=240 &&
+  !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f<>@\u2028-\u202e]|https?:\/\/|(?:\d[\s().+-]*){7,}|[\w-]{32,}/i.test(asciiDigits(s))
+
+function monday(time) {
+  const date=new Date(time+pakistanOffset)
+  return date.setUTCHours(0,0,0,0) - (date.getUTCDay()+6)%7*day - pakistanOffset
+}
+
+// Keep historical terms for eligible drivers returning after a week has closed.
+// The launch week counts only fares paid since activation. Subsequent weeks
+// repeat until a new policy takes effect at midnight on Monday in Pakistan.
+function terms(book,weekStart) {
+  const rule=book.weeklyChallenges?.find(r=>r.weekStart<=weekStart)??disabled
+  return {weekStart,weekEnd:weekStart+week,startsAt:Math.max(weekStart,rule.startsAt??0),
+    enabled:rule.enabled,target:rule.target,minRating:rule.minRating,amountCents:rule.amountCents}
+}
+function saveChallenge(book,body,time) {
+  const {revision,enabled,target,minRating,amountCents}=body
+  const start=monday(time)
+  if (revision!==(book.challengeRevision??0) || (body.weekStart!==undefined && body.weekStart!==start))
+    return conflict('The weekly challenge changed. Refresh and review the terms.')
+  if (typeof enabled!=='boolean' || (enabled && (
+    !Number.isInteger(target) || target<1 || target>1000 || !validAmount(amountCents) ||
+    typeof minRating!=='number' || !Number.isInteger(minRating*10) || (minRating!==0 && (minRating<1 || minRating>5))
+  )))return invalid('Check the ride target, minimum rating and weekly reward.')
+  const weekStart=terms(book,start).enabled || terms(book,start+week).enabled ? start+week : start
+  const rule={weekStart,startsAt:Math.max(weekStart,time),...(enabled?{enabled,target,minRating,amountCents}:disabled)}
+  book.weeklyChallenges=[rule,...(book.weeklyChallenges??[]).filter(r=>r.weekStart<weekStart)]
+  book.challengeRevision=revision+1
+}
+
+function progress(book,rides,items,time) {
+  const current=monday(time)
+  const groups=new Map([[current,[]]])
+  for (const ride of rides) {
+    const paidAt=ride.fare?.paidAt
+    if (!Number.isSafeInteger(paidAt) || paidAt<=0 || paidAt>time)continue
+    const start=monday(paidAt)
+    if (!groups.has(start))groups.set(start,[])
+    groups.get(start).push(ride)
+  }
+  const claimedWeeks=new Set(items.filter(i=>i.kind==='weekly').map(i=>i.weekStart))
+  const challenges=[]
+  for (const [start,group] of groups) {
+    const plan=terms(book,start)
+    if (!plan.enabled)continue
+    let count=0, stars=0, ratedCount=0
+    for (const ride of group) {
+      if (ride.fare.paidAt<plan.startsAt)continue
+      count++
+      if (Number.isInteger(ride.rating) && ride.rating>=1 && ride.rating<=5) {
+        stars+=ride.rating
+        ratedCount++
+      }
+    }
+    const claimed=claimedWeeks.has(start)
+    // Compare exact totals. Rounding a displayed average cannot qualify a driver.
+    const eligible=!claimed && count>=plan.target &&
+      (plan.minRating===0 || (ratedCount>0 && 10*stars>=plan.minRating*10*ratedCount))
+    if (start===current || eligible)challenges.push({...plan,count,ratedCount,
+      avgRating:ratedCount?stars/ratedCount:null,claimed,eligible})
+  }
+  return challenges.sort((a,b)=>b.weekStart-a.weekStart)
+}
+
+function submit(book,body,identity,rides,items,time) {
+  const {kind,rideId,amountCents,reference,note=''}=body
+  const item={id:randomBytes(16).toString('hex'),driverHash:identity.owner,createdAt:time}
+  let driver=identity.driver
+  if (body.action==='claimWeeklyReward') {
+    const plan=progress(book,rides,items,time).find(row=>row.weekStart===body.weekStart)
+    if (!plan?.eligible)return conflict('This reward is unavailable or already claimed. Refresh your progress.')
+    // A later rating edit or policy change cannot alter an approved award.
+    const {weekStart,target,minRating,amountCents,count,avgRating,ratedCount}=plan
+    Object.assign(item,{kind:'weekly',status:'approved',weekStart,target,minRating,amountCents,count,avgRating,ratedCount})
+  } else {
+    if (!['toll','parking'].includes(kind) || !validAmount(amountCents))return invalid('Choose toll or parking and enter an amount up to Rs 100,000.')
+    if (!validReference(reference))return invalid('Enter a receipt reference of 3–48 characters without personal or bank details.')
+    if (!validNote(note))return invalid('Use a short note without links or contact details.')
+    const ride=rides.find(r=>r.id===rideId)
+    if (!ride)return {error:'Choose one of your completed rides.',status:404}
+    if (items.some(i=>i.rideId===rideId && i.kind===kind && i.status!=='rejected'))
+      return conflict('This expense type has already been submitted for that ride.')
+    if (items.some(i=>i.reference && i.status!=='rejected' && refKey(i.reference)===refKey(reference)))
+      return conflict('A claim already uses this receipt reference.')
+    driver=ride.driver??driver
+    Object.assign(item,{kind,rideId,amountCents,reference,note:note.trim(),status:'pending'})
+  }
+  item.driverName=label(driver?.name,'Driver')
+  item.plate=label(driver?.plate,'Unknown')
+  const entries=book.driverRewardItems??=[]
+  entries.unshift(item)
+}
+
+function review(book,body,time) {
+  const {id,amountCents,decision,note='',reference}=body
+  const item=book.driverRewardItems?.find(i=>i.id===id)
+  if (!item)return {error:'This record is unavailable.',status:404}
+  if (amountCents!==item.amountCents)return conflict('Refresh and review the amount.')
+  if (body.action==='reviewDriverExpense') {
+    if (item.status!=='pending' || item.kind==='weekly')return conflict('This claim has already been reviewed.')
+    if (!['approved','rejected'].includes(decision) || !validNote(note) || (decision==='rejected' && note.trim().length<5))
+      return invalid('Choose a decision. For a rejection, give a reason in 5–240 characters without personal details.')
+    Object.assign(item,{status:decision,reviewNote:note.trim(),reviewedAt:time})
+  } else {
+    if (item.status!=='approved')return conflict('Only an approved, unpaid item can be settled.')
+    if (!validReference(reference))return invalid('Enter a payment reference of 3–48 characters without personal or bank details.')
+    if (bankReferenceUsed(book,reference) || cashReferenceUsed(book,reference))
+      return conflict('This payment reference is already recorded.')
+    Object.assign(item,{status:'paid',paymentReference:reference,paidAt:time})
+  }
+}
+
+function receipt({id,driverHash,driverName,plate,createdAt,kind,status,amountCents,rideId,reference,note,
+  reviewNote,reviewedAt,paymentReference,paidAt,weekStart,count,target,minRating,avgRating,ratedCount}) {
+  return {id,driverId:fleetDriverId(driverHash),driverName,plate,createdAt,kind,status,amountCents,rideId,reference,note,
+    reviewNote,reviewedAt,paymentReference,paidAt,weekStart,count,target,minRating,avgRating,ratedCount}
+}
+
+// External settlements have their own ledger. They never change a ride's
+// net fare, customer payment, wallet or the driver's cash balance with Roam.
+export async function handleDriverRewards({body,identity,read,write,now,reply,fail}) {
+  const {action}=body
+  const admin=adminRewardActions.includes(action)
+  const writing=action!=='driverRewards' && action!=='adminRewards'
+  if (!identity || identity.staffRole || (admin ? identity.owner : !identity.owner || !driverRewardActions.includes(action)))
+    return fail('Access denied.',403)
+  if (identity.driver?.busOnly || (identity.suspended && writing))return fail('This account cannot submit claims.',403)
+  for (let attempt=0;attempt<6;attempt++) {
+    const snapshot=await read(writing,{action:'list'})
+    const book=snapshot.office??={cases:[],payments:[]}
+    const history=!admin && snapshot.archives?.length ? await read(false,{action:'driverHistory',owner:identity.owner}) : snapshot
+    const rides=admin ? [] : history.rides.filter(r=>r.status==='completed' && r.driverHash===identity.owner)
+    const visible=()=>(book.driverRewardItems??[]).filter(i=>admin || i.driverHash===identity.owner)
+    const time=now()
+    if (writing) {
+      const result=action==='saveWeeklyChallenge'?saveChallenge(book,body,time)
+        :admin?review(book,body,time):submit(book,body,identity,rides,visible(),time)
+      if (result?.error)return fail(result.error,result.status)
+      if (!await write(snapshot.rides,snapshot.version,snapshot))continue
+    }
+    const start=monday(time)
+    const items=visible()
+    return reply({now:time,revision:book.challengeRevision??0,current:terms(book,start),next:terms(book,start+week),
+      items:items.map(receipt),...(!admin && {challenges:progress(book,rides,items,time),
+        rides:rides.sort((a,b)=>b.createdAt-a.createdAt).map(r=>({id:r.id,createdAt:r.createdAt,
+          pickup:label(r.plan?.pickup?.name,'Pickup'),dropoff:label(r.plan?.dropoff?.name,'Drop-off'),
+          plate:label(r.driver?.plate,'Unknown')}))})})
+  }
+  return fail('The record changed. Refresh before trying again.',409)
+}

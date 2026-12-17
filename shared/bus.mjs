@@ -1,4 +1,5 @@
 import {randomBytes,randomInt} from 'node:crypto'
+import {applyBusCommission,changePayroll,driverPayroll,payrollActions,payrollView} from './bus-payroll.mjs'
 import {freshFix} from './arrival.mjs'
 import {pickupEstimate,revokeLocation,trackingSession,updateLocation} from './bus-tracking.mjs'
 import {isPakistanPoint} from './region.mjs'
@@ -10,10 +11,10 @@ import {pauseOffers} from './live-dispatch.mjs'
 import {reservedNext} from './next-ride.mjs'
 
 const minute=60000
-const admin=['adminBusTrips','saveBus','saveBusTrip','cancelBusTrip','advanceBusTrip']
+const admin=[...payrollActions,'adminBusTrips','saveBus','saveBusTrip','cancelBusTrip','advanceBusTrip']
 const driver=['driverBusTrips','busLocation','startBusTrip','boardBus','nextBusStop']
 const rider=['busTickets','bookBus','cancelBusTicket']
-const reads=['busSchedule','busTickets','driverBusTrips','adminBusTrips']
+const reads=['adminBusPayroll','busSchedule','busTickets','driverBusTrips','adminBusTrips']
 export const busActions=[...admin,...driver,...rider,'busSchedule']
 const validId=value=>typeof value==='string' && /^[a-f0-9]{24}$/.test(value)
 const validToken=value=>typeof value==='string' && /^[a-f0-9]{64}$/.test(value)
@@ -67,7 +68,7 @@ function manifest(trip,owner,time,session) {
     tickets:trip.tickets.map(manifestTicket),
     collectedCents:trip.tickets.reduce((sum,t)=>sum+(t.paidAt?t.totalCents:0),0)}
 }
-function overview(trips,buses,role,identity,time) {
+function overview(trips,buses,role,identity,time,office) {
   if(role==='admin') {
     const active=new Set(identity.map(driver=>driver.id))
     return {now:time,trips:trips.map(t=>manifest(t,true)).sort(order),
@@ -79,7 +80,7 @@ function overview(trips,buses,role,identity,time) {
   }
   if(role==='driver') {
     const session=trackingSession(identity.sessionHash)
-    return {now:time,trips:trips.filter(t=>t.status!=='draft' && t.driverHash===identity.owner)
+    return {now:time,...driverPayroll(office,identity,time),trips:trips.filter(t=>t.status!=='draft' && t.driverHash===identity.owner)
       .map(t=>manifest(t,false,time,session)).sort(order),
       buses:buses.filter(b=>b.driverHash===identity.owner).map(({plate,capacity})=>({plate,capacity}))}
   }
@@ -205,7 +206,7 @@ function book(trip,body,identity,office,time) {
   return {changed:true,ticket:myTicket(trip,ticket)}
 }
 
-function board(trip,body,time) {
+function board(trip,body,time,office) {
   const ticket=trip.tickets.find(t=>t.id===body.ticketId)
   if(!ticket)return {error:'Ticket not found on this bus.',status:404}
   if(ticket.totalCents!==body.cashCents)return invalid('Confirm the exact cash fare shown on the ticket.')
@@ -222,6 +223,7 @@ function board(trip,body,time) {
   }
   ticket.status='boarded'
   ticket.paidAt=time
+  applyBusCommission(office,trip,ticket)
   delete ticket.code
   delete ticket.attempts
   return {changed:true}
@@ -299,7 +301,7 @@ function change(snapshot,trips,buses,body,role,identity,time) {
     trip.stopReportedAt=time
     return {changed:true}
   }
-  if(action==='boardBus')return board(trip,body,time)
+  if(action==='boardBus')return board(trip,body,time,snapshot.office)
   if(action==='nextBusStop')return advance(trip,body,time)
   return invalid('Unknown bus action.')
 }
@@ -336,22 +338,24 @@ export async function handleBus({body,request,accounts,read,write,now,fail,reply
       trip.revision++
       for(const ticket of trip.tickets)if(ticket.status==='booked')cancel(ticket,trip.departsAt+120*minute)
     }
-    if(!writing)return reply(overview(trips,buses,role,identity,time))
+    const payroll=payrollActions.includes(action)
+    const view=()=>payroll?payrollView(snapshot.office,identity,time):overview(trips,buses,role,identity,time,snapshot.office)
+    if(!writing)return reply(view())
     if(action==='bookBus') {
       const trip=trips.find(t=>t.id===body.id && published(t))
       if(trip && !await accounts.busDriverActive(trip.driverHash))return fail('This driver is unavailable. Choose another departure.',409)
     }
-    const result=change(snapshot,trips,buses,body,role,identity,time)
+    const result=payroll?changePayroll(snapshot,identity,body,time):change(snapshot,trips,buses,body,role,identity,time)
     if(result.changed) {
       const office=snapshot.office??={cases:[],payments:[]}
       office.busTrips=trips
       if(action==='saveBus')office.buses=buses
-      if(role==='admin')audit(office,{action,id:action==='saveBus'?body.bus.id:body.trip?.id??body.id},time)
+      if(role==='admin')audit(office,{action,id:payroll?body.driverId:action==='saveBus'?body.bus.id:body.trip?.id??body.id},time)
       if(!await write(snapshot.rides,snapshot.version,snapshot))continue
     }
     if(result.error)return fail(result.error,result.status)
     if(result.location)return reply(result.location)
-    return reply(result.ticket?{now:time,ticket:result.ticket}:overview(trips,buses,role,identity,time))
+    return reply(result.ticket?{now:time,ticket:result.ticket}:view())
   }
   return fail('The departure changed. Refresh and try again.',409)
 }

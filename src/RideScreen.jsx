@@ -283,7 +283,7 @@ export function RideScreen({kind='ride',changeKind,invitation,signIn,plan, reque
         {ride && <WalletHold ride={ride}/>}
         {request.error && <div className="error" role="alert">{tr(request.error)} {tracking && request.active &&
           <button className="text-link" onClick={request.retry}>{tr('Reconnect')}</button>}</div>}
-        {estimate && !request.active && <CancellationTerms category={vehicle}/>}
+        {estimate && !request.active && <CancellationTerms category={vehicle} parcel={sending}/>}
         {!!reviewedFare?.bookingTipCents && <div className="tip-total" aria-live="polite"
           lang={currentLanguage()} dir={currentLanguage()==='ur'?'rtl':'ltr'}>
           {tr('Total including tip')} <strong><bdi>{money(reviewedFare.totalCents)}</bdi></strong>

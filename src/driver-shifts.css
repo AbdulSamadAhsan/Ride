@@ -1,0 +1,54 @@
+.shift-launch,.shift-head,.shift-row>div,.shift-row button{display:flex;align-items:center;gap:8px}
+.shift-launch{
+  text-align:left;width:100%;min-height:46px;padding:10px 13px;margin-top:9px;
+  background:#f0f3f7;color:#27384b;border-radius:13px;font-size:14px;font-weight:700
+}
+.shift-launch:hover{background:#e4ebf1}
+.shift-launch[data-alert=true]{background:#fff2cb;color:#6b4a00}
+.shift-launch small{display:block;font-size:13px;font-weight:550;line-height:1.5}
+.shift-launch svg{flex:none}
+.shift-launch svg:last-child{margin-left:auto}
+.bd-dashboard .shift-launch{margin:0;border:1px solid var(--line)}
+.bd-dashboard .shift-launch[data-alert=false]{background:white}
+dialog:has(.shift-panel) .modal-wrap{padding-top:0}
+dialog:has(.shift-panel) .modal-header{
+  position:sticky;top:0;background:white;z-index:1;margin:0;padding:15px 0 12px
+}
+dialog:has(.shift-panel) .modal-header h2{font-size:clamp(21px,5vw,26px)}
+dialog:has(.shift-panel) .circle{height:44px;width:44px;flex:none}
+.shift-panel{font-size:15px;overflow-wrap:anywhere}
+.modal-wrap .shift-panel p:not(.error),.shift-panel small{font-size:14px;line-height:1.5;color:var(--muted)}
+.shift-panel .primary{margin-top:14px;min-height:48px;height:auto;padding:12px}
+.shift-head{justify-content:space-between;margin:15px 0 6px}
+.shift-head h3{margin:0}
+.shift-empty,.shift-summary,.shift-editor label{display:grid;gap:6px}
+.shift-empty{justify-items:center;text-align:center;background:var(--surface);padding:24px 14px;border-radius:16px}
+.shift-empty span{color:var(--muted);font-size:14px}
+.shift-feedback,.shift-summary{color:#13533b;background:#e6f6ee;border-radius:14px;padding:13px 15px;margin-bottom:12px}
+.shift-summary{margin-top:15px;gap:3px}
+.shift-row{border-top:1px solid var(--line);padding-top:14px}
+.shift-row>div{flex-wrap:wrap;margin-bottom:6px}
+.shift-row>div:first-child{justify-content:space-between}
+.shift-row strong{font-size:17px}
+.shift-row span{padding:4px 9px;border-radius:24px;font-weight:650;background:#eef4fa;color:#294c68;font-size:13px}
+.shift-row button{font-size:14px;min-height:44px;font-weight:650;padding-inline:6px}
+.shift-row button:hover{text-decoration:underline}
+.shift-row button:last-child{color:#9c3027;margin-left:auto}
+.shift-editor label{font-weight:650;font-size:14px;min-width:0;margin-top:13px;grid-template-columns:minmax(0,1fr)}
+.shift-editor input,.shift-editor select{
+  width:100%;min-width:0;padding:0 9px;background:white;color:inherit;font:inherit;font-size:16px;
+  font-weight:500;border:1px solid #c7cdd1;border-radius:11px;height:48px
+}
+.shift-times{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+@media(max-width:760px){.dr-profile .shift-launch{margin-top:0}}
+@media(max-width:600px),(max-height:520px){
+  dialog:has(.shift-panel){width:100%;margin:auto auto 0;border-radius:22px 22px 0 0;max-height:calc(100dvh - 12px)}
+  dialog:has(.shift-panel) .modal-wrap{padding:0 17px calc(18px + env(safe-area-inset-bottom))}
+}
+@media(max-width:374px){
+  .shift-times{grid-template-columns:minmax(0,1fr);gap:0}
+  .shift-editor label{margin-top:8px;gap:4px}
+  .shift-editor input,.shift-editor select{height:44px}
+  .shift-editor .shift-summary{padding:9px 12px;margin:10px 0 7px}
+  .shift-editor .primary{margin-top:9px}
+}

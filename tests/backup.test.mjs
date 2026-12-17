@@ -121,3 +121,37 @@ test('no bundle is published after missing or invalid private documents or chang
   await assert.rejects(createBundle(target,key,io),/Invalid document inventory/)
   assert.deepEqual(await readdir(target),[])
 })
+
+test('accident photo envelopes are backed up privately with the correct dispatch key and restored byte for byte',async t=>{
+  const {handleIncidents}=await import('../shared/incidents.mjs')
+  const {privateDocuments}=await import('../shared/documents.mjs')
+  const {dir,key,target,io,files}=await fixture(t)
+  const snapshot=JSON.parse(files.get(active))
+  const read=async()=>structuredClone(snapshot)
+  const archive=privateDocuments({async put(path,data,opts){
+    assert.equal(opts.access,'private')
+    assert.equal(opts.allowOverwrite,false)
+    files.set(path,data)
+  }},'incidents')
+  const photo={type:'image/png',data:'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACAQAAAABazTCJAAAADElEQVQI12NgYGAAAAAEAAEnNCcKAAAAAElFTkSuQmCC'}
+  const body={action:'reportIncident',id:randomBytes(16).toString('hex'),location:'Test area',description:'Vehicle damage',
+    occurredAt:Date.now(),files:[photo]}
+  const result=await handleIncidents({identity:{driver:{name:'Alice'},owner:hash('driver')},body,read,archive,now:Date.now,
+    write:async(_,__,next)=>{Object.assign(snapshot,next);return true}})
+  assert.equal(result.status,200)
+  files.set(active,Buffer.from(JSON.stringify(snapshot)))
+  const evidence=snapshot.office.incidents[0].evidence
+  const path='driver-documents/pk/incidents/'+evidence.id+'.bin'
+  const {directory,referencedDocuments}=await createBundle(target,key,io)
+  assert.equal(referencedDocuments,2)
+  const copy=join(dir,'recovered')
+  await restoreLocal(directory,key,copy)
+  assert.deepEqual(await readFile(join(copy,path)),files.get(path))
+  const view=await handleIncidents({identity:{},archive:{load:()=>readFile(join(copy,path))},now:Date.now,
+    body:{action:'viewIncidentPhoto',id:body.id,index:0},read:async()=>JSON.parse(await readFile(join(copy,active)))})
+  assert.deepEqual(await view.json(),photo)
+  files.set(path,randomBytes(files.get(path).length))
+  await assert.rejects(createBundle(target,key,io))
+  files.delete(path)
+  await assert.rejects(createBundle(target,key,io),/referenced private document/)
+})

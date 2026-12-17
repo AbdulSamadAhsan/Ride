@@ -1,0 +1,39 @@
+.drv-launch,.drv-between,.drv-refresh{display:flex;align-items:center;gap:8px}
+.drv-launch{width:100%;flex-basis:100%;margin-top:8px;background:#fff3ce;color:#644907;font-size:14px;font-weight:700;line-height:1.35;text-align:left;padding:12px;min-height:46px;border-radius:13px}
+.drv-launch small{display:block;margin-top:2px;font-size:12px;font-weight:500}
+.drv-launch:hover{background:#ffe99f}
+.drv-launch svg{flex-shrink:0}
+.drv-launch svg:last-child{margin-left:auto}
+.drv-rewards{min-width:0;overflow-wrap:anywhere;font-size:15px;line-height:1.45;font-variant-numeric:tabular-nums}
+.drv-tabs,.drv-charges{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;border-radius:14px;padding:4px;background:var(--surface)}
+.drv-charges{margin-top:14px}
+.drv-rewards button{font-size:14px;font-weight:700;min-height:42px;border-radius:10px}
+.drv-rewards button:disabled{opacity:.6;cursor:default}
+.drv-rewards button[aria-pressed=true]{background:white;box-shadow:0 1px 5px #28343a1a}
+.drv-rewards .primary{font-size:16px;margin-top:14px;min-height:46px;height:auto;padding:11px}
+.modal-wrap .drv-rewards p:not(.error),.drv-rewards small{font-size:13.5px;color:#555f65;margin-top:10px}
+.drv-rewards small{display:block;margin-top:5px}
+.drv-rewards label{display:block;font-size:14px;font-weight:650;margin-top:12px}
+.drv-rewards :is(input,select,textarea){display:block;min-height:45px;border:1px solid #c9d1d5;background:white;color:var(--ink);width:100%;min-width:0;border-radius:11px;font:500 16px/1.35 "DM Sans",sans-serif;margin-top:5px;padding:10px;resize:vertical;text-overflow:ellipsis}
+.drv-between{flex-wrap:wrap;justify-content:space-between;font-size:14px}
+.drv-goal,.drv-ok{margin:16px 0;background:#e8f7ef;border-radius:14px;padding:16px;font-size:14px;color:#104c36}
+.drv-goal strong{font:800 22px/1.2 var(--heading);letter-spacing:-.04em}
+.drv-goal progress{display:block;width:100%;height:12px;margin:10px 0 6px;accent-color:#147552}
+.drv-goal small{color:#38624e}
+.drv-goal>b{display:block;margin-top:10px}
+.drv-ok{margin:12px 0 0;font-weight:600}
+.drv-refresh{margin:8px auto 0;color:#27654d}
+.drv-record{padding:12px 0;border-top:1px solid var(--line)}
+.drv-state{background:#fff3ce;color:#855a00;border-radius:15px;padding:4px 9px;font-size:12px;font-weight:700}
+.drv-state.rejected{background:#ffeded;color:#9e362c}
+.drv-state.paid{background:#e8f7ef;color:#104c36}
+dialog:has(.drv-rewards){scroll-padding-top:80px}
+dialog:has(.drv-rewards) .modal-wrap{padding-top:0}
+dialog:has(.drv-rewards) .modal-header{position:sticky;top:0;background:white;margin:0;z-index:1;padding:18px 0}
+dialog:has(.drv-rewards) .modal-header h2{font-size:clamp(19px,5vw,26px)}
+@media(max-width:760px){.drv-launch{margin-top:0}}
+@media(max-width:600px),(max-height:520px){
+  dialog:has(.drv-rewards){width:100%;max-height:calc(100dvh - max(12px,env(safe-area-inset-top)));margin:auto auto 0;border-radius:22px 22px 0 0}
+  dialog:has(.drv-rewards) .modal-wrap{padding:0 max(16px,5vw) calc(18px + env(safe-area-inset-bottom))}
+  dialog:has(.drv-rewards) .modal-header{padding-block:12px}
+}

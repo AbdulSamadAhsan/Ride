@@ -10,18 +10,26 @@ export const cashEligible=ride=>ride?.status==='completed' && !!ride.fare?.paidA
 export const validCollector=value=>value==='driver' || value==='company'
 const refKey=value=>value.toLowerCase().replace(/[ ._/-]/g,'')
 
+// Salaries, weekly awards and reimbursements are settled externally. Their
+// references are consumed across both payment methods, even when no payment
+// method was supplied. Expense receipts themselves are not payment records.
+function settlementUsed(book,key) {
+  return book.driverRewardItems?.some(p=>p.status==='paid' && refKey(p.paymentReference)===key)
+    || book.busPayroll?.some(account=>account.payments?.some(p=>refKey(p.reference)===key))
+}
+
 // A bank transfer must reconcile either a driver's company balance or a
 // wallet deposit, never both. Re-run under the same version lock on approval.
 export function bankReferenceUsed(book,reference) {
   const key=refKey(reference)
-  return !!key && [book.topUps ?? [],book.payments??[],book.payouts ?? [],book.driverPasses??[]].some(entries=>entries.some(item=>
-    item.status==='confirmed' && ['bank','transfer'].includes(item.method) && refKey(item.reference)===key))
+  return !!key && (settlementUsed(book,key) || [book.topUps ?? [],book.payments??[],book.payouts ?? [],book.driverPasses??[]].some(entries=>entries.some(item=>
+    item.status==='confirmed' && ['bank','transfer'].includes(item.method) && refKey(item.reference)===key)))
 }
 
 export function cashReferenceUsed(book,reference) {
   const key=refKey(reference)
-  return !!key && [book.payments??[],book.driverPasses??[]].some(entries=>entries.some(item=>
-    item.status==='confirmed' && item.method==='cash' && refKey(item.reference)===key))
+  return !!key && (settlementUsed(book,key) || [book.payments??[],book.driverPasses??[]].some(entries=>entries.some(item=>
+    item.status==='confirmed' && item.method==='cash' && refKey(item.reference)===key)))
 }
 
 // A rider sees a receipt. Only the fleet can see the internal note. The

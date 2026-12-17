@@ -168,3 +168,16 @@
   .dr-decision{grid-template-columns:1fr 1.3fr;gap:8px}
   .dr-decision button{font-size:14px;gap:4px}
 }
+
+.dr-sync{display:grid;gap:9px;padding:16px;border:1px solid #ead399;border-radius:18px;background:#fff9e8;overflow-wrap:anywhere}
+.dr-sync p{margin:0;font-size:14px;color:#665633;line-height:1.5}
+.dr-sync>div{display:flex;flex-wrap:wrap;gap:5px 22px}
+.dr-sync .text-link{font-size:14px;min-height:42px}
+.dr-sync .secondary{white-space:normal;height:auto;min-height:46px}
+.dr-card .dr-sync{margin-top:15px}
+.dr-jump{display:none}
+.dr-feed[aria-label]{scroll-margin-top:12px}
+@media(max-width:760px){
+  .dr-jump{display:flex;align-items:center;justify-content:space-between;background:#171819;color:white;font-size:15px;font-weight:700;padding:13px 16px;border-radius:14px}
+  .dr-jump svg{transform:rotate(90deg);color:#ffc72f}
+}

@@ -27,7 +27,7 @@ function encode(blob) {
 
 // Only upload the visible pixels of photos. Re-encoding strips phone location
 // metadata, and budgeting half per side leaves room for a second camera shot.
-async function photo(file) {
+export async function photo(file) {
   if (!['image/jpeg','image/png','image/webp','image/heic','image/heif'].includes(file.type))
     throw new Error('Choose a JPG, PNG or PDF file.')
   const image=new Image()

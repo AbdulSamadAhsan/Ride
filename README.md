@@ -20,6 +20,12 @@ The default Standard fare starts at Rs 100 plus Rs 35 per kilometre and Rs 4 per
 
 Saving a plan, downloading a calendar reminder or opening Google Maps does not send a ride request. The map link shares route coordinates with Google.
 
+## Driver scheduling, safety and payments
+
+The [driver guide](FEATURES.md#drivers) covers **My shifts**, offline trip updates, no-show reporting, accident photos, weekly challenges and reimbursements. [Owner settings](FEATURES.md#admins) include [Driver rewards](https://roam-fleet-admin.vercel.app/#driver-rewards), [Accident reports](https://roam-fleet-admin.vercel.app/#accident-reports) and [Bus payroll](https://roam-fleet-admin.vercel.app/#bus-payroll). All new financial programs start unconfigured. The owner records payments made outside Roam. No new payment processor or data migration is required.
+
+Accident photos use encrypted objects under `driver-documents/pk/incidents/` and require the existing private Blob credentials even when the dispatch ledger uses PostgreSQL. Use the updated [backup procedure](scripts/backup/README.md) to include these photos. Limit access to both storage systems and their backups.
+
 ## Background ride alerts for drivers
 
 1. Use a browser that supports Web Push over HTTPS. On an iPhone or iPad with iOS or iPadOS 16.4 or later, open Roam in Safari, choose **Share → Add to Home Screen** and launch it from that icon before signing in.

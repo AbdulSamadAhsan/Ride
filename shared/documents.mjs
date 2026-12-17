@@ -10,12 +10,13 @@ const maxBytes=2621440
 export const maxDocumentBody=4*Math.ceil(maxBytes/3)+3000
 const response=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}})
 const fail=(error,status=400)=>response({error},status)
-const path=id=>'driver-documents/pk/'+id+'.bin'
 const bytes=(size)=>randomBytes(size).toString('hex')
 
 // Keep originals out of the shared account and ride payloads. Each private
-// object has a unique encryption key held only by the account service.
-export function privateDocuments(io={get,put,del}) {
+// object has a unique key in its private document or incident record.
+export function privateDocuments(io={get,put,del},scope) {
+  const prefix=scope==='incidents'?'driver-documents/pk/incidents/':'driver-documents/pk/'
+  const path=id=>prefix+id+'.bin'
   return {
     async save(id,data) {
       await io.put(path(id),data,{access:'private',contentType:'application/octet-stream',addRandomSuffix:false,allowOverwrite:false})
@@ -32,14 +33,14 @@ export function memoryDocuments() {
   const files=new Map()
   return {save:async(id,data)=>files.set(id,data),load:async id=>files.get(id),remove:async id=>files.delete(id)}
 }
-function seal(id,parts) {
+export function seal(id,parts) {
   const key=randomBytes(32),iv=randomBytes(12)
   const cipher=createCipheriv('aes-256-gcm',key,iv)
   cipher.setAAD(Buffer.from(id))
   const ciphertext=Buffer.concat([cipher.update(Buffer.concat(parts)),cipher.final()])
   return {key:key.toString('base64'),data:Buffer.concat([iv,cipher.getAuthTag(),ciphertext])}
 }
-function open(doc,file) {
+export function open(doc,file) {
   const cipher=createDecipheriv('aes-256-gcm',Buffer.from(doc.key,'base64'),file.subarray(0,12))
   cipher.setAAD(Buffer.from(doc.id))
   cipher.setAuthTag(file.subarray(12,28))
@@ -65,7 +66,7 @@ function signature(type,b) {
   }
   return false
 }
-function parseFiles(files) {
+export function parseFiles(files) {
   if (!Array.isArray(files) || files.length<1 || files.length>2) return
   let total=0
   const parts=[],metadata=[]

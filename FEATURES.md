@@ -49,6 +49,20 @@ Choose the service under **Where to?** or change it when reviewing a fare. Each 
 
 ## Drivers
 
+### Shifts and trip updates
+
+- **My shifts** on the regular or bus driver dashboard saves a private schedule in Pakistan time. Plan a shift under 24 hours, including overnight, and repeat weekly for up to 12 weeks. Each start must fall in the next 90 days. Edit or cancel individual dates or end an active plan early. The open dashboard reminds you 15 minutes before the start and end. Use the existing availability controls to go online or offline.
+- **Report passenger no-show** appears after arrival. Try to reach the passenger. The countdown starts at the later of scheduled pickup or arrival and runs for the longer of five minutes or the booked category’s free wait. Review the fee before confirming. Only the reported passenger booking ends. A carpool partner keeps their booking. Parcels are excluded. The rider’s wallet covers the usual cancellation fee first and any unpaid amount carries to the next completed ride. No cash is collected and no separate waiting charge is added. The owner can filter **Rides → No-show** for timestamps and the fee breakdown.
+- If connectivity drops on an assigned ride, Roam can save arrival, an eligible start and numbered stops. Use **Saved on this device** to check pending steps, record the next one, discard unsent changes or choose **Sync now**. Keep the dashboard open or return on the same device and account. Confirmed changes use dispatch time. If a route, assignment or required check changes, review the latest trip. Offline progress depends on browser storage. It excludes carpools and trips awaiting a route decision. Starts with a PIN, a waiting rate or an hourly rental require a connection. OTP verification, no-show reporting, payment, bus operations and accepting a request always require a connection.
+
+### Rewards, expenses and accidents
+
+- **Challenges & expenses → Weekly challenge** shows the paid ride goal, reward and optional minimum weekly rating. A rating requirement needs at least one real rating. Claim a qualifying week once, including after the week closes. The fleet records a separate payment with a reference.
+- **Challenges & expenses → Tolls & parking** lets drivers submit a claim with an amount and receipt reference for their own completed ride. Submit up to one toll claim and one parking claim per ride. Rejected claims show the reason and can be corrected. The company pays approved claims separately. These payments leave rider fares, wallet balances and the driver’s regular statement unchanged.
+- **Report accident** is available to both regular and bus drivers. Contact emergency services first if needed. Once safe, enter the time, location and a description. You can link a ride or bus departure and attach up to two JPG or PNG photos totalling 2.5 MiB after resizing. Avoid sensitive personal or medical details. Check **My reports** for the fleet’s reply. Reporting does not call anyone, cancel a booking or trigger payment.
+
+### Existing ride tools
+
 - While safely parked during an active trip, open **Find next ride**. Accept one eligible pickup. A rider can cancel free or the driver can release it while the current trip continues. Contact and the cancellation clock start when Roam promotes the reservation after completion.
 - On a shared ride, **Switch to** opens the other booking. Arrival and start apply to both. Check that everyone is ready before starting. Verify each booking’s end OTP and settle each receipt separately.
 
@@ -65,6 +79,10 @@ Choose the service under **Where to?** or change it when reviewing a fare. Each 
 - Where Roam owes the driver money, request a withdrawal and check its status. Admins use **Payments** to verify a payout after transferring the money separately. The existing **Due to Roam** flow handles money owed to the company.
 
 ## Admins
+
+- [**Driver rewards**](https://roam-fleet-admin.vercel.app/#driver-rewards) → **Set challenge** lets the owner set a recurring ride target, optional minimum rating and weekly reward. The first activation counts rides paid from activation onward. Changes to active rules apply from the following Monday at midnight PKT. The owner can also review toll and parking claims and record external payments with unique references. Weekly challenges start disabled.
+- [**Bus payroll**](https://roam-fleet-admin.vercel.app/#bus-payroll) → **Set pay** supports a monthly salary, a percentage of bus fares collected or both for each dedicated driver. Both start at zero. The first salary is credited in full for the current PKT month, even without departures. Changes to an existing salary, including stopping it, start next month. Commission changes apply to new cash collections. Each ticket retains its rate at boarding. Use **Statement** for monthly history and **Record payment** for partial or full payments made outside Roam. Drivers can see **Bus pay** above their departures once configured.
+- [**Accident reports**](https://roam-fleet-admin.vercel.app/#accident-reports) lets the owner view details, open private photos and send a response to the reporting driver. Photos are encrypted in private Blob storage. Protect the dispatch ledger containing the keys and update the [backup tools](scripts/backup/README.md) before the next capture.
 
 - **Leaderboard** ranks drivers by completed bookings, average rider rating or net earnings. Filter by ride category and choose today, this week, this month or all time. Weeks start on Monday in Pakistan. Equal scores share a place. Search preserves each driver's rank. Select a driver to see their all-time details.
 - **Ride categories → Operating rules → Edit rules → Offer timers** lets the owner change customer and driver response times independently. Enter 10–600 whole seconds, then select **Review rules → Save rules**. Customers get 60 seconds by default for each driver counteroffer. Drivers get 30 seconds by default for each ride request, renewal or exclusive admin offer. New bookings use the saved settings. Ongoing bookings and existing schedules keep their original timers.

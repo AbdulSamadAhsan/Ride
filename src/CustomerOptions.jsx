@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import { ChevronRight, CircleCheck, TicketPercent } from 'lucide-react'
 import { cancellationPercent, configuredOffers, promotionActive } from '../shared/customer.mjs'
+import { noShowMinutes } from '../shared/no-show.mjs'
 import { pakistanOffset } from '../shared/pakistan-time.mjs'
+import { dateStamp } from './time.js'
 import {programsFor,vehicleFor} from './rides.js'
 import { money } from './Earnings.jsx'
 import { Modal } from './Shared.jsx'
@@ -83,10 +85,11 @@ function cancellationFee(category) {
   return percent ? percent+'% of the fare after discounts' : ''
 }
 
-export function CancellationTerms({category}) {
+export function CancellationTerms({category,parcel}) {
   const fee = cancellationFee(category)
   return <p className="rs-disclaimer">{fee
-    ? <>You can cancel until the ride starts. Searching is free. A fee of {fee} applies when your driver marks arrival or 2 minutes after acceptance, whichever comes first. We use your wallet first and add any unpaid amount to your next completed ride.</>
+    ? <>You can cancel until the ride starts. Searching is free. A fee of {fee} applies when your driver marks arrival or 2 minutes after acceptance, whichever comes first.
+      {!parcel && <> The same fee applies if your driver reports a no-show after waiting {noShowMinutes(category)} minutes from arrival or the scheduled pickup, whichever is later.</>} We use your wallet first and add any unpaid amount to your next completed ride.</>
     : 'You can cancel for free until the ride starts.'}</p>
 }
 
@@ -106,7 +109,8 @@ export function CancellationLimit({ride}) {
   const remaining = deadline ? Math.max(0,Math.ceil((deadline-now)/1000)) : 0
   return <p className="rs-cancel-limit">{remaining
     ? <>Free cancellation for {Math.floor(remaining/60)}:{String(remaining%60).padStart(2,'0')} or until your driver marks arrival, whichever comes first. After that, cancellation costs {fee}.</>
-    : <>You can cancel until the ride starts. Cancellation costs {fee}. We use your wallet first and add any unpaid amount to your next completed ride.</>}</p>
+    : <>You can cancel until the ride starts. Cancellation costs {fee}.
+      {ride.noShowAt!==undefined && <> Your driver can report a no-show from {dateStamp(ride.noShowAt)}. The same fee applies.</>} We use your wallet first and add any unpaid amount to your next completed ride.</>}</p>
 }
 
 export function CancelDialog({request,searching,close}) {

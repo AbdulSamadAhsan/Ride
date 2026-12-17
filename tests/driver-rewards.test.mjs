@@ -1,0 +1,215 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {randomBytes} from 'node:crypto'
+import {makeDispatch} from '../api/dispatch.mjs'
+import {adminGateway} from '../admin/api/admin.mjs'
+import {bankReferenceUsed,cashReferenceUsed} from '../shared/top-ups.mjs'
+
+const hex=(size=32)=>randomBytes(size).toString('hex')
+const monday=Date.parse('2026-12-14T00:00:00+05:00')
+const week=7*86400000
+const request=body=>new Request('https://test.example/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+const plan={revision:0,enabled:true,target:2,minRating:4.5,amountCents:50_000}
+
+function setup() {
+  const key=hex(),adminKey=hex(),staffKey=hex()
+  const a=hex(),b=hex(),driverHash=hex(),otherHash=hex()
+  const driver={name:'Test Driver',plate:'ABC-000',vehicle:0}
+  let now=monday+3600000,version=0
+  const hot=[],archive=[]
+  const state={}
+  let office={payments:[],cases:[]}
+  const receipt=(at,rating,fields={},target=hot)=>{
+    const ride={id:hex(12),driver,driverHash,status:'completed',createdAt:at-900000,expiresAt:at-1,rating,
+      riderName:'Private rider',owner:hex(),historyOwner:hex(),plan:{pickup:{name:'Park'},dropoff:{name:'Clifton'}},
+      fare:{totalCents:12500,subtotalCents:10000,paidAt:at,method:'cash'},earnings:{netCents:6500},...fields}
+    target.push(ride)
+    return ride
+  }
+  const post=makeDispatch({
+    now:()=>now,
+    accounts:{async authorize(role,body) {
+      if(role==='admin' && body.key===adminKey)return {}
+      if(role==='admin' && body.key===staffKey)return {staffRole:'finance'}
+      if(role==='driver' && body.key===key && [a,b].includes(body.token))return {
+        owner:body.token===a?driverHash:otherHash,driver:{...driver,busOnly:!!state.busOnly},suspended:state.suspended}
+      return Response.json({error:'Denied.'},{status:401,headers:{'Cache-Control':'no-store'}})
+    }},
+    async read(writing,{action}) {
+      const history=['driverHistory','adminOverview'].includes(action)
+      assert.ok(!writing || !history)
+      return structuredClone({writing,version,office,rides:history?[...hot,...archive]:hot,archives:[{ids:archive.map(r=>r.id)}]})
+    },
+    async write(rides,expected,snapshot) {
+      assert.equal(snapshot.writing,true)
+      if(expected!==version)return false
+      assert.deepEqual(rides,hot)
+      office=structuredClone(snapshot.office)
+      version++
+      return true
+    },
+  })
+  const gateway=adminGateway((url,options)=>post(new Request(url,options)))
+  async function send(response) {
+    const res=await response
+    const data=await res.json()
+    if(res.ok)assert.match(res.headers.get('Cache-Control'),/no-store/)
+    assert.doesNotMatch(JSON.stringify(data),/Private rider|"(?:owner|historyOwner|driverHash|key|token|riderName|sessionHash|office|fare|earnings)":/)
+    return {status:res.status,data}
+  }
+  const admin=(action='adminRewards',body={})=>send(gateway(request({action,key:adminKey,...body})))
+  const dispatch=(action='driverRewards',body={})=>send(post(request({action,key,token:a,...body})))
+  return {a,b,key,adminKey,staffKey,otherHash,admin,dispatch,receipt,archive,state,office:()=>office,
+    time:t=>now=t,now:()=>now,save:fields=>admin('saveWeeklyChallenge',{...plan,...fields}),
+    claim:(weekStart=monday)=>dispatch('claimWeeklyReward',{weekStart,amountCents:9999999}),
+    submit:(ride,fields={})=>dispatch('submitDriverExpense',{rideId:ride.id,amountCents:28000,kind:'toll',reference:'T-784',...fields}),
+    review:({id,amountCents},fields={})=>admin('reviewDriverExpense',{id,amountCents,decision:'approved',...fields}),
+    pay:({id,amountCents},reference='OUT-007',fields={})=>admin('payDriverReward',{id,amountCents,reference,...fields})}
+}
+
+test('weekly challenges start off, require owner authorization and reject stale and invalid rules',async()=>{
+  const f=setup()
+  const {data}=await f.dispatch()
+  assert.equal(data.current.enabled,false)
+  assert.deepEqual(data.challenges,[])
+  assert.equal((await f.claim()).status,409)
+  assert.equal((await f.dispatch('adminRewards')).status,401)
+  assert.equal((await f.admin('adminRewards',{key:f.staffKey})).status,403)
+  assert.equal((await f.admin('claimWeeklyReward')).status,400)
+  assert.equal((await f.dispatch('driverRewards',{key:f.adminKey})).status,401)
+  for (const change of [{enabled:1},{target:0},{target:1.5},{target:1001},{amountCents:0},{amountCents:10_000_001},
+    {minRating:0.5},{minRating:4.89},{minRating:5.1},{minRating:'4'}])assert.equal((await f.save(change)).status,400)
+  const result=await Promise.all([f.save(),f.save()])
+  assert.deepEqual(result.map(r=>r.status).sort(),[200,409])
+  const {current,revision,next}=result.find(r=>r.status===200).data
+  assert.equal(current.startsAt,f.now())
+  assert.equal(current.weekStart,monday)
+  assert.equal(current.weekEnd,monday+week)
+  assert.equal(next.startsAt,monday+week)
+  assert.equal(revision,1)
+  assert.equal(f.office().audit.length,1)
+  assert.equal((await f.save({key:f.staffKey,revision})).status,403)
+  f.state.busOnly=true
+  assert.equal((await f.dispatch()).status,403)
+})
+
+test('paid rides, ownership, archived ratings and exact PKT periods govern a single fixed reward',async()=>{
+  const f=setup()
+  const at=f.now()
+  f.receipt(at-1,5)
+  assert.equal((await f.save()).status,200)
+  f.receipt(at,5,{driverHash:f.otherHash})
+  f.receipt(at,5,{status:'cancelled'})
+  f.receipt(at,5,{fare:{}})
+  const first=f.receipt(at,undefined,{},f.archive)
+  const second=f.receipt(at+1,undefined)
+  assert.equal((await f.dispatch()).data.challenges[0].count,1)
+  f.time(at+1)
+  const [unrated]=(await f.dispatch()).data.challenges
+  assert.equal(unrated.count,2)
+  assert.equal(unrated.avgRating,null)
+  assert.equal(unrated.eligible,false)
+  first.rating=3
+  second.rating=5
+  assert.equal((await f.claim()).status,409)
+  first.rating=4
+  assert.equal((await f.claim(monday-week)).status,409)
+  const both=await Promise.all([f.claim(),f.claim()])
+  assert.deepEqual(both.map(res=>res.status).sort(),[200,409])
+  const {items:[award],challenges:[progress]}=both.find(res=>res.status===200).data
+  assert.equal(progress.claimed,true)
+  assert.equal(progress.eligible,false)
+  assert.equal(award.amountCents,plan.amountCents)
+  assert.equal(award.kind,'weekly')
+  assert.equal(award.status,'approved')
+  assert.equal(award.avgRating,4.5)
+  assert.equal(award.count,2)
+  first.rating=1
+  assert.equal((await f.dispatch()).data.items[0].avgRating,4.5)
+  assert.equal((await f.review(award)).status,409)
+  assert.equal((await f.pay(award)).status,200)
+  assert.equal((await f.claim()).status,409)
+  assert.deepEqual((await f.dispatch('driverRewards',{token:f.b})).data.items,[])
+})
+
+test('weekly edits apply next Monday PKT, earlier unclaimed awards remain available, disabled terms stop new awards',async()=>{
+  const f=setup()
+  await f.save({target:1,minRating:0})
+  const at=monday+week
+  f.time(at-1)
+  f.receipt(at-1)
+  const {current,next}= (await f.save({revision:1,target:1,minRating:0,amountCents:40000})).data
+  assert.equal(current.amountCents,50000)
+  assert.equal(next.amountCents,40000)
+  f.time(at)
+  f.receipt(at)
+  const {challenges}=(await f.dispatch()).data
+  assert.deepEqual(challenges.map(c=>[c.weekStart,c.amountCents,c.count]),[[at,40000,1],[monday,50000,1]])
+  assert.equal((await f.save({revision:2,weekStart:monday,enabled:false})).status,409)
+  assert.equal((await f.save({revision:2,weekStart:at,enabled:false})).status,200)
+  f.time(at+week)
+  f.receipt(at+week,5)
+  assert.equal((await f.claim(at+week)).status,409)
+  assert.equal((await f.claim(monday)).data.items[0].amountCents,50000)
+  assert.equal((await f.claim(at)).data.items[0].amountCents,40000)
+  assert.equal((await f.dispatch()).data.challenges.length,0)
+})
+
+test('toll and parking require own completed rides, receipt references and an owner approval before settlement',async()=>{
+  const f=setup()
+  const archived=f.receipt(f.now(),4,{},f.archive)
+  const other=f.receipt(f.now(),4,{driverHash:f.otherHash})
+  const active=f.receipt(f.now(),4,{status:'riding'})
+  assert.deepEqual((await f.dispatch()).data.rides.map(r=>r.id),[archived.id])
+  assert.equal((await f.submit(other)).status,404)
+  assert.equal((await f.submit(active)).status,404)
+  f.state.suspended=true
+  assert.equal((await f.submit(archived)).status,403)
+  f.state.suspended=false
+  for(const fields of [{kind:'weekly'},{kind:'tax'},{amountCents:1.1},{amountCents:-1},{amountCents:'300'},
+    {reference:'ABC 02'},{reference:'03001234567'},{reference:'PK36SCBL0000001123456702'},{reference:'-/-'},{note:'x'.repeat(241)}])
+    assert.equal((await f.submit(archived,fields)).status,400)
+  const funds=(await f.dispatch('driverFunds')).data
+  const results=await Promise.all([f.submit(archived,{status:'paid'}),f.submit(archived)])
+  assert.deepEqual(results.map(r=>r.status).sort(),[200,409])
+  const [claim]=(await f.admin()).data.items
+  assert.equal(claim.status,'pending')
+  assert.equal((await f.submit(archived,{kind:'parking',reference:'t7/84'})).status,409)
+  assert.equal((await f.pay(claim)).status,409)
+  assert.equal((await f.review(claim,{amountCents:1})).status,409)
+  assert.equal((await f.review(claim,{decision:'rejected',note:'No'})).status,400)
+  assert.equal((await f.review(claim,{decision:'rejected',note:'Please check the amount.'})).status,200)
+  assert.equal((await f.review(claim)).status,409)
+  const corrected=(await f.submit(archived,{amountCents:15000})).data.items[0]
+  const parking=(await f.submit(archived,{kind:'parking',reference:'P-123'})).data.items[0]
+  assert.equal((await f.review(corrected,{key:f.staffKey})).status,403)
+  assert.equal((await f.review(corrected)).status,200)
+  assert.equal((await f.review(parking)).status,200)
+  assert.equal((await f.pay(corrected,'03001234567')).status,400)
+  assert.equal((await f.pay(corrected,'OUT-321',{amountCents:15100})).status,409)
+  const paid=await Promise.all([f.pay(corrected),f.pay(corrected)])
+  assert.deepEqual(paid.map(r=>r.status).sort(),[200,409])
+  assert.equal((await f.pay(parking,'out_007')).status,409)
+  assert.equal((await f.pay(parking,'PARK-PAY')).status,200)
+  const items=(await f.dispatch()).data.items
+  assert.deepEqual(items.map(i=>i.status),['paid','paid','rejected'])
+  assert.equal(items[1].paymentReference,'OUT-007')
+  assert.equal(items[1].paidAt,f.now())
+  assert.equal(items[2].reviewNote,'Please check the amount.')
+  assert.deepEqual((await f.dispatch('driverFunds')).data,funds)
+  assert.deepEqual((await f.dispatch('driverRewards',{token:f.b})).data.items,[])
+  assert.ok(bankReferenceUsed(f.office(),'park.pay'))
+  assert.ok(cashReferenceUsed(f.office(),'out/007'))
+})
+
+test('company payment references cannot also settle other payroll, transfer or cash records',async()=>{
+  const f=setup()
+  f.office().busPayroll=[{payments:[{reference:'BUS/PAY'}]}]
+  f.office().topUps=[{method:'bank',status:'confirmed',reference:'BANK.0101'}]
+  f.office().payments=[{method:'cash',status:'confirmed',reference:'CASH001'}]
+  const ride=f.receipt(f.now(),5)
+  const item=(await f.submit(ride)).data.items[0]
+  await f.review(item)
+  for (const ref of ['bus-pay','BANK_01/01','cash-001'])assert.equal((await f.pay(item,ref)).status,409)
+  assert.equal((await f.pay(item)).status,200)
+})
