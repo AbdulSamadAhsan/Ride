@@ -1,3 +1,4 @@
+import {accessStatus,isSuspended,suspensionDeadline} from './suspension.mjs'
 import {audit} from './audit.mjs'
 import {createHash, randomBytes, scrypt, timingSafeEqual} from 'node:crypto'
 import {handleDocuments,discardDocument,pendingDocuments,memoryDocuments,privateDocuments} from './documents.mjs'
@@ -213,20 +214,43 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
     const subject=role==='rider' ? user.profile : user.owner
     return digest('roam:admin:'+role+':'+subject).slice(0,16)
   }
+  // Internal dispatch lookup only. The owner hash is a server-side matching
+  // key, never a field in a dashboard response.
+  async function dispatchDrivers(body,request) {
+    const {data}=await storage.read(false)
+    const time=now()
+    const access=session(data,'admin',body,time,request)
+    if (!access || access.staffRole) return expired()
+    const signedIn=new Map()
+    for (const s of data.sessions) {
+      if (s.role!=='driver' || !(s.until>time) || !identifier(s.hash)) continue
+      if (!signedIn.has(s.id)) signedIn.set(s.id,[])
+      signedIn.get(s.id).push(s.hash)
+    }
+    return data.users.filter(user=>signedIn.has(user.id) && !isSuspended(user,time))
+      .map(user=>({driverId:fleetId('driver',user),owner:user.owner,driver:user.driver,sessions:signedIn.get(user.id)}))
+  }
   function directory(data) {
+    const time=now()
     const accounts=['rider','driver'].flatMap(role=>records(data,role).map(user=>({
       id:fleetId(role,user),role,name:user.driver?.name ?? user.name ?? '',
       email:user.email,plate:user.driver?.plate,createdAt:user.createdAt,
-      suspended:!!user.suspended,reason:user.suspended ? user.suspensionReason : undefined,
-      changedAt:user.suspensionChangedAt,
+      ...accessStatus(user,time),
     })))
-    return respond({accounts:accounts.sort((a,b)=>b.createdAt-a.createdAt)})
+    return respond({now:time,accounts:accounts.sort((a,b)=>b.createdAt-a.createdAt)})
   }
   // Resolve a public directory ID only inside a verified admin session.
   // Never take the wallet owner or a customer login token from the client.
-  async function activeRider(profile) {
+  async function repeatAccess(profile) {
     const {data}=await storage.read(false)
-    return data.riders.some(r=>r.profile===profile&&!r.suspended)
+    const rider=data.riders.find(r=>r.profile===profile)
+    if(!rider)return false
+    const access=accessStatus(rider,now())
+    if(access.suspendedUntil)return 'paused'
+    return !access.suspended
+  }
+  async function activeRider(profile) {
+    return await repeatAccess(profile)===true
   }
   async function walletRecipient(body,request) {
     const {data}=await storage.read(false)
@@ -237,7 +261,7 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
     const matched=records(data,'rider').filter(user=>fleetId('rider',user)===accountId)
     if (matched.length!==1) return fail('Rider account not found.',404)
     const [user]=matched
-    if (user.suspended) return fail('This rider is suspended. Restore access before adding wallet credit.',409)
+    if (isSuspended(user,now())) return fail('This rider is suspended. Restore access before adding wallet credit.',409)
     if (!identifier(user.profile) || !identifier(user.owner)) return fail('Couldn’t verify this wallet.',409)
     return {owner:user.owner,profile:user.profile}
   }
@@ -254,7 +278,7 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
       if (!auth) return expired()
       const {user}=auth
       if (!writing) return respond(vehicleList(user))
-      if (user.suspended) return suspendedAccount()
+      if (isSuspended(user,now())) return suspendedAccount()
       if (user.driver.plate!==expectedPlate) return fail(staleVehicle,409)
       if (await hasTrip(user.owner)) return fail('Finish your current ride before changing your vehicles.',409)
       let removed
@@ -314,9 +338,18 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
       }
       const user=records(data,role).find(u=>fleetId(role,u)===accountId)
       if (!user) return fail('Account not found.',404)
-      if (!!user.suspended===suspended) return fail('The account status changed. Refresh before trying again.',409)
+      const time=now()
+      const until=suspensionDeadline(body,time)
+      if (until===null) return fail('Choose a valid duration or a future date and time in Pakistan.')
+      const current=accessStatus(user,time)
+      if (current.suspended===suspended ||
+          (body.expectedChangedAt!==undefined && body.expectedChangedAt!==(current.changedAt??null))) {
+        return fail('The account status changed. Refresh before trying again.',409)
+      }
       user.suspended=suspended
-      user.suspensionChangedAt=now()
+      user.suspensionChangedAt=time
+      if (until!==undefined) user.suspendedUntil=until
+      else delete user.suspendedUntil
       if (suspended) user.suspensionReason=reason.trim()
       else delete user.suspensionReason
       audit(data,body,user.suspensionChangedAt)
@@ -331,9 +364,9 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
     if (!auth) return expired()
     if(auth.staffRole)return {staffRole:auth.staffRole,staffId:auth.staffId}
     if(role==='admin' && body.action==='adminOverview')return {pendingDocuments:pendingDocuments(data),accountActivity:data.audit}
-    const restriction=auth.user?.suspended ? {suspended:true} : {}
+    const restriction=isSuspended(auth.user,now()) ? {suspended:true} : {}
     if(role==='rider') return {...restriction,owner:auth.user.owner,profile:auth.user.profile,name:auth.user.name}
-    return auth.user ? {...restriction,owner:auth.user.owner,driver:auth.user.driver} : {}
+    return auth.user ? {...restriction,owner:auth.user.owner,driver:auth.user.driver,sessionHash:auth.hash} : {}
   }
   // A linked guest token no longer authorizes direct access to the account's
   // history. The raw token is never needed after registration.
@@ -521,13 +554,13 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
       if(resume||logout||update) {
         const auth=session(data,role,body,time,request)
         if(!auth) return expired()
-        if (update && auth.user.suspended) return suspendedAccount()
+        if (update && isSuspended(auth.user,time)) return suspendedAccount()
         if(resume) {
           const {record,user}=auth
           const fresh=record.cookieHash && record.until>time+rememberedLifetime-hour
           if(!fresh && !writable) continue
           const current=role==='rider' ? await findRide({profile:user.profile,owner:user.owner}) : undefined
-          if(user.suspended && !current && !(role==='driver' && await hasTrip(user.owner))) return suspendedAccount()
+          if(isSuspended(user,time) && !current && !(role==='driver' && await hasTrip(user.owner))) return suspendedAccount()
           if(record.cookieHash) {
             if(fresh) return details(role,user,body.key,time,record,current?.accountRequest)
             record.until=time+rememberedLifetime
@@ -596,7 +629,7 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
         } else {
           data.failures=data.failures.filter(f=>f.id!==id)
           const current=role==='rider' ? await findRide({profile:user.profile,owner:user.owner}) : undefined
-          if(user?.suspended && !current && !(role==='driver' && await hasTrip(user.owner))) return suspendedAccount()
+          if(isSuspended(user,time) && !current && !(role==='driver' && await hasTrip(user.owner))) return suspendedAccount()
           result=issue(data,role,user,time,current?.accountRequest,remember,request)
         }
       }
@@ -610,7 +643,7 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
   async function referrer(code) {
     const {data}=await storage.read(false)
     const matches=data.riders.filter(r=>identifier(r.profile) && referralCode(r.profile)===code)
-    if (matches.length===1 && !matches[0].suspended) return matches[0].profile
+    if (matches.length===1 && !isSuspended(matches[0],now())) return matches[0].profile
   }
-  return {handle,authorize,claimed,manage,activeRider,walletRecipient,documents,referrer}
+  return {handle,authorize,claimed,manage,dispatchDrivers,activeRider,repeatAccess,walletRecipient,documents,referrer}
 }

@@ -86,8 +86,18 @@ export async function advanceRepeats({snapshot,due,time,activeRider,history,book
     if(!when || when>time+lead || hasActive(rides,s.profile,time))continue
     if(checks>=5 || rides.filter(r=>isLiveRide(r,time)).length>=100)break
     checks++
-    if(!await activeRider(s.profile)) {
-      // Never resume dispatch automatically for a suspended account.
+    const access=await activeRider(s.profile)
+    if(access==='paused') {
+      // Leave future dates intact during a timed suspension. Early
+      // restoration can still dispatch a pickup that hasn't happened.
+      if(when<=time) {
+        s.dates.shift()
+        changed=true
+      }
+      continue
+    }
+    if(access!==true) {
+      // A permanent suspension or missing account retires the schedule.
       s.dates=[]
       changed=true
       continue

@@ -31,7 +31,7 @@ export async function dispatch(body) {
       : 'password' in body && body.action!=='loginAdmin' ? {...body,remember:true} : body
     const response = await fetch('/api/dispatch', {
       method: 'POST', headers: { 'Content-Type':'application/json' },
-      keepalive: ('op' in body && body.op === 'end') || body.action.startsWith('logout'),
+      keepalive: ('op' in body && body.op === 'end') || body.action.startsWith('logout') || body.action==='driverOffline',
       cache:'no-store',redirect:'error',credentials:'same-origin',
       body: JSON.stringify(payload), signal: AbortSignal.timeout(body.action==='uploadDocument' ? 90000 : 'password' in body ? 25000 : 12000),
     })
@@ -39,7 +39,7 @@ export async function dispatch(body) {
     if (!response.ok) {
       if (response.status===401 && session) endRiderSession(session.key)
       if (response.status===401 && 'key' in body && body.key.startsWith('ds_') &&
-          body.action!=='resumeDriver' && body.action!=='logoutDriver' && typeof window!=='undefined') {
+          body.action!=='resumeDriver' && body.action!=='logoutDriver' && body.action!=='driverOffline' && typeof window!=='undefined') {
         window.dispatchEvent(new CustomEvent('roam-driver-expired',{detail:body.key}))
       }
       const error=new DispatchError(result.error || 'Please retry your request.', response.status)

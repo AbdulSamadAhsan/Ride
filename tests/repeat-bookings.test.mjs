@@ -23,7 +23,7 @@ const credentials=r=>({riderKey:r.riderKey,riderId:r.riderId})
 
 // Serialize through the production store with optimistic writes, including
 // competing driver inboxes, changing wallet balances and application restarts.
-function fixture(balance=0) {
+function fixture(balance=0,repeatAccess) {
   const a=rider(),b=rider()
   const driver={token:id(),key:id()}
   const token=id()
@@ -43,6 +43,7 @@ function fixture(balance=0) {
     },
   })
   const accounts={
+    repeatAccess,
     activeRider:async profile=>profile===a.profile&&!suspended,
     authorize:async(role,body)=>{
       if(role==='driver' && body.key===driver.key && body.token===driver.token)
@@ -178,6 +179,24 @@ test('a repeat never overlaps an open ride and late pickups are skipped without 
   assert.equal((await f.drive()).rides.length,0)
   assert.equal(f.view().rides.length,2)
   assert.equal(f.view().office.repeatBookings,undefined)
+})
+
+test('temporary suspension skips a due pickup without deleting later dates or reserving credit',async()=>{
+  let access='paused'
+  const f=fixture(total,async()=>access)
+  await f.book()
+  await f.self('cancel')
+  f.at(plan.when+day-10*minute)
+  assert.equal((await f.drive()).rides.length,0)
+  assert.equal(f.view().office.repeatBookings[0].dates.length,3)
+  f.at(plan.when+day)
+  assert.equal((await f.drive()).rides.length,0)
+  assert.equal(f.view().rides.length,1)
+  assert.equal(f.view().office.repeatBookings[0].dates.length,2)
+  access=true
+  f.at(plan.when+2*day-10*minute)
+  const next=await f.profile()
+  assert.equal((await f.self('status',{token:next.activeToken})).ride.repeat.number,3)
 })
 
 test('a guest series keeps wallet opt-out, fresh PINs and the reviewed passenger details, and carries a late fee just once',async()=>{

@@ -11,7 +11,7 @@ async function request(body) {
     if (['adminSecurity','startAdminTotp','confirmAdminTotp','disableAdminTotp','changeAdminPassword'].includes(body.action)) {
       throw new Error('Couldn’t confirm security settings. Check your account before retrying.')
     }
-    throw new Error(['adminOverview','adminAccounts','adminWallet','loginAdmin','adminDocuments','viewDocument'].includes(body.action)?'Couldn’t reach Roam. Check your connection and try again.':'Couldn’t confirm the update. Refresh before trying again.')
+    throw new Error(['adminOverview','adminLiveRides','adminAccounts','adminWallet','loginAdmin','adminDocuments','viewDocument'].includes(body.action)?'Couldn’t reach Roam. Check your connection and try again.':'Couldn’t confirm the update. Refresh before trying again.')
   }
   if (response.status===403||response.status===401) {
     if (body.action==='loginAdmin') throw new Error(body.code ? 'Check your credentials and use a fresh authenticator code.' : 'Check your admin email and password and try again.')
@@ -27,7 +27,8 @@ async function request(body) {
 
 function accountList(result) {
   if(!Array.isArray(result?.accounts)) throw new Error('Couldn’t verify the account list. Refresh before trying again.')
-  return result.accounts
+  const clockOffset=Number.isSafeInteger(result.now)?result.now-Date.now():0
+  return result.accounts.map(row=>({...row,clockOffset}))
 }
 export async function adminAccounts(key) {
   return accountList(await request({action:'adminAccounts',key}))
@@ -212,4 +213,23 @@ export async function adminEndOtp(key,id) {
     throw new Error('Couldn’t get a valid admin OTP. Regenerate the code.')
   }
   return {otp:result.otp,deadline:started+(result.expiresAt-result.now)}
+}
+
+
+export async function liveRides(key) {
+  const result=await request({action:'adminLiveRides',key})
+  if(!Number.isSafeInteger(result?.now) || !Array.isArray(result.rides) || !Array.isArray(result.drivers)) {
+    throw new Error('Couldn’t load live rides. Refresh to try again.')
+  }
+  return result
+}
+export async function assignDriver(key,{id,driverId,expectedVersion,expectedPlate,mode}) {
+  const result=await request({action:'adminAssignDriver',key,id,driverId,expectedVersion,expectedPlate,mode})
+  if(result?.ok!==true)throw new Error('Check Live rides to confirm the assignment.')
+  return result
+}
+export async function withdrawDriverOffer(key,{id,expectedVersion}) {
+  const result=await request({action:'adminWithdrawOffer',key,id,expectedVersion})
+  if(result?.ok!==true)throw new Error('Check Live rides to confirm the withdrawal.')
+  return result
 }

@@ -19,10 +19,12 @@
 .access-summary>small{margin-top:10px}
 .access-form p{font-size:14px;margin-top:16px}
 .access-form label{display:block;font-size:14px;font-weight:700;margin-top:16px}
-.access-form textarea,.access-form input,.access-form.driver-registration select{
+.access-form textarea,.access-form input,.access-form select{
   width:100%;display:block;resize:vertical;margin-top:6px;font-size:16px;font-weight:450;
   padding:10px 12px;border:1px solid #d6d9d6;border-radius:11px
 }
+.access-form input[type=datetime-local],.access-form select{min-height:46px;min-width:0;max-width:100%;background:white;color:inherit}
+.access-list .access-until{font-weight:650;color:#913c25}
 .access-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:21px;flex-wrap:wrap}
 .access-actions .access-danger{background:#b2312d;color:white}
 .access-actions .access-danger:hover:not(:disabled){background:#922422}

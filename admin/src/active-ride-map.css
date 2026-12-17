@@ -1,0 +1,46 @@
+.arm{min-width:0;container-type:inline-size}
+.arm-map{position:relative;overflow:hidden;isolation:isolate;height:clamp(250px,58cqw,390px);background-color:#eef1ec;background-image:linear-gradient(#dbe3de 1px,transparent 1px),linear-gradient(90deg,#dbe3de 1px,transparent 1px);background-size:30px 30px;border-radius:14px;box-shadow:inset 0 0 0 1px #12141409;user-select:none}
+.arm-map>p{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);font-size:14px}
+.arm-map>a,.arm-unavailable{position:absolute;z-index:3;padding:2px 6px;background:#fffffff0;font-size:11px}
+.arm-map>a{right:0;bottom:0;color:#244e65;text-decoration:underline;border-radius:5px 0 0}
+.arm-unavailable{left:0;bottom:0;border-radius:0 5px 0 0}
+.arm-layer{position:absolute;inset:0;cursor:grab}
+.arm-layer:active{cursor:grabbing}
+.arm-layer>img,.arm-layer>svg{position:absolute;pointer-events:none}
+.arm-controls{position:absolute;right:10px;top:10px;display:grid;overflow:hidden;border-radius:11px;background:white;box-shadow:0 2px 8px #11221c2b,0 0 0 1px #14191712}
+.arm-controls button,.arm-chooser>div button{display:grid;place-items:center;width:40px;height:40px}
+.arm-controls button+button{border-top:1px solid var(--line)}
+.arm-controls button:hover:not(:disabled),.arm-chooser button:hover{background:#fff6d9}
+.arm-controls button:focus-visible,.arm-chooser button:focus-visible{outline-offset:-3px}
+.arm-point,.arm-driver,.arm-pin{position:absolute;display:grid;place-items:center;transform:translate(-50%,-50%);box-shadow:0 2px 5px #14231b40,0 0 0 1px #14231b19;font-size:14px;line-height:1;font-weight:800}
+.arm-pin{border:3px solid #fff;min-width:37px;height:37px;cursor:pointer;padding:0 5px}
+.arm-pin:focus-visible,.arm-pin:hover{z-index:1;outline:3px solid #1970ab;outline-offset:1px}
+.arm-gps,.arm-driver{background:#076c50;color:white;border-radius:50%}
+.arm-pickup{background:#212526;color:white;border-radius:10px}
+.arm-group{background:var(--yellow);color:var(--ink);border-radius:50%;box-shadow:0 0 0 5px #ffc52c61,0 2px 6px #14231b54}
+.arm-from,.arm-to{border-radius:50%;background:white;border:5px solid #191c1a}
+.arm-from.arm-point{width:21px;height:21px}
+.arm-to{border-radius:4px;border:2px solid white;background:#191c1a}
+.arm-to.arm-point{width:18px;height:18px}
+.arm-stop{border-radius:50%;background:var(--yellow);width:26px;height:26px;border:2px solid #fff;font-size:13px}
+.arm-reached{background:#565e5b;color:white}
+.arm-driver{transform:translate(-50%,calc(-100% - var(--lift)));width:35px;height:35px;border:2px solid #fff;pointer-events:none}
+.arm-driver:after{content:'';position:absolute;top:100%;height:calc(2px + var(--lift));width:4px;background:inherit;border-radius:0 0 2px 2px;box-shadow:0 1px 0 1px white}
+.arm-chooser{position:absolute;inset:10px 60px auto 10px;z-index:2;max-height:calc(100% - 36px);max-width:295px;overflow:auto;border-radius:12px;background:white;box-shadow:0 2px 16px #1212123b;cursor:default;touch-action:pan-y}
+.arm-chooser>div,.arm-chooser>button{display:flex;align-items:center;font-size:14px;font-weight:700;padding:0 12px;gap:9px;border-bottom:1px solid var(--line)}
+.arm-chooser>div{position:sticky;top:0;justify-content:space-between;padding-right:3px;background:white}
+.arm-chooser>button{padding-block:9px;text-align:left;width:100%;font-size:13px}
+.arm-chooser>button small{display:block;color:var(--muted);font-weight:450;font-size:12px;overflow-wrap:anywhere}
+.arm-chooser>button b{display:grid;place-items:center;flex:none;width:28px;height:28px}
+.arm-key,.arm-key>span{display:flex;align-items:center;gap:6px}
+.arm-key{flex-wrap:wrap;gap:6px 16px;margin-top:10px;font-size:12px;font-weight:550;color:#515753}
+.arm-key i{height:11px;width:11px}
+.arm-key .arm-pickup{border-radius:3px}
+.arm-key .arm-group{box-shadow:0 0 0 2px #ffc52c61}
+.arm-key .arm-from{border-width:3px}
+.arm-key .arm-to{border-radius:2px;border:none}
+.arm-key .arm-planned{height:0;width:18px;border-top:2px dashed #212526}
+@container (max-width:380px){
+  .arm-key{gap:5px 12px}
+  .arm-unavailable{bottom:22px}
+}

@@ -1,3 +1,4 @@
+import {liveActions,manageDispatch,updateOnline,pendingOffer,canReceiveOffer,startAssignment,proposedRide} from '../shared/live-dispatch.mjs'
 import {scheduleRepeat,repeatView,cancelRepeat,dueRepeats,advanceRepeats} from '../shared/repeat-bookings.mjs'
 import { editRoute, clearRouteRequest, routeView, riderRouteActions } from '../shared/route-change.mjs'
 import { audit } from '../shared/audit.mjs'
@@ -34,7 +35,7 @@ const day = 24 * hour
 const pageSize = 50
 const hash = text => createHash('sha256').update(text).digest('hex')
 const ongoing = status => ['accepted', 'arrived', 'riding'].includes(status)
-const driverActions = ['decideRoute','presence','stopReached', 'location', 'list', 'accept', 'reject', 'rateRider', 'arrive', 'start', 'finish', 'cancelDriver', 'driverHistory', 'collect', 'messageDriver', 'callDriver', 'contactDriver', 'alertsDriver']
+const driverActions = ['driverOffline','decideRoute','presence','stopReached', 'location', 'list', 'accept', 'reject', 'rateRider', 'arrive', 'start', 'finish', 'cancelDriver', 'driverHistory', 'collect', 'messageDriver', 'callDriver', 'contactDriver', 'alertsDriver']
 const readOnly = ['repeatBookings','quoteRoute','cashTopUpStatus','cancelQuote', 'list', 'status', 'wallet', 'riderHistory', 'driverHistory', 'followTrip', 'alertState']
 const riderProfileActions = ['repeatBookings','cancelRepeat','cashTopUpStatus','requestCashTopUp','wallet','riderHistory','rate',...riderOfficeActions]
 const validToken = s => typeof s === 'string' && /^[a-f0-9]{64}$/.test(s)
@@ -83,6 +84,7 @@ function endCodeResponse(ride, time) {
 }
 
 function clearCoordination(ride) {
+  delete ride.manualOffer
   delete ride.arrival
   delete ride.pickupNote
   delete ride.pinRequired
@@ -95,6 +97,9 @@ function clearCoordination(ride) {
   if (closed(ride)) {
     clearRouteRequest(ride)
     delete ride.routeOffer
+    delete ride.adminPositionAt
+    delete ride.assignedByAdmin
+    delete ride.adminOfferAccepted
     delete ride.driverPosition
     delete ride.locationVersion
     delete ride.accountRequest
@@ -164,14 +169,14 @@ function withPass(ride,book,owner,time) {
     earnings:bookedEarnings(ride.plan.vehicle,ride.fare,category)}
 }
 
-function reopenSearch(ride,time) {
+function reopenSearch(ride,time,reassigned=false) {
   clearRouteRequest(ride)
   if (ride.priorTerms) {
     Object.assign(ride,ride.priorTerms)
     delete ride.priorTerms
   }
   const {driverHash,driver,driverScore,arrivedAt}=ride
-  const previous={driverHash,driver,driverScore,arrivedAt,expiresAt:time}
+  const previous={driverHash,driver,driverScore,arrivedAt,expiresAt:time,...(reassigned && {reassigned:true})}
   ride.previousDrivers=[...(ride.previousDrivers??[]),previous]
   ride.rejectedBy=[...(ride.rejectedBy??[]),driverHash]
   delete ride.offerDeadlines
@@ -180,7 +185,7 @@ function reopenSearch(ride,time) {
     do { ride.pinNonce=':'+randomBytes(16).toString('hex') } while(startPin(ride)===oldPin)
   }
   // Never move a conversation, location, consent or fee clock to a new driver.
-  for(const field of ['driverHash','driver','driverScore','acceptedAt','arrivedAt','arrival','driverPosition','locationVersion',
+  for(const field of ['adminPositionAt','assignedByAdmin','adminOfferAccepted','manualOffer','driverHash','driver','driverScore','acceptedAt','arrivedAt','arrival','driverPosition','locationVersion',
       'feeStartsAt','messages','phones','call','callAttempts','pinFailures','pinLockedUntil']) delete ride[field]
   if(ride.alerts?.rider) ride.alerts={rider:ride.alerts.rider}
   else delete ride.alerts
@@ -285,6 +290,8 @@ function view(r, isRider = false, serverNow) {
     guest: r.guest && (isRider || driver) ? {name:r.guest.name,
       phone:!closed(r) && (isRider || ongoing(status)) ? r.guest.phone : undefined} : undefined,
     reachedStops:r.reachedStops,
+    ...(ongoing(status) && r.assignedByAdmin && {assignedByAdmin:true}),
+    ...(ongoing(status) && r.adminOfferAccepted && {adminOfferAccepted:true}),
     ...(isRider && r.repeat && {repeat:r.repeat}),
     ...(r.routeVersion && {routeVersion:r.routeVersion}),
     ...(ongoing(status) && r.routeDecision && {routeDecision:r.routeDecision}),
@@ -605,6 +612,26 @@ function signalCall(ride, role, {op, callId, sdp, token, key}, time) {
 // One small, private queue with compare-and-swap. A stale write has to re-read and
 // re-check all transitions, so two drivers cannot successfully claim the same trip.
 export function makeDispatch({read, write:commit, accounts, sourceSalt, reviewEnv, reviewFetch, now = Date.now, push, background = waitUntil}) {
+  // Every assignment path uses the same pass, earnings, rating, contact
+  // reset, PIN and cancellation rules, in the same queue write.
+  async function assign(snapshot,ride,owner,driver,time,mode) {
+    const score=await scoreFor(read,{action:'driverHistory',owner},snapshot)
+    if(ride.driverHash)reopenSearch(ride,time,true)
+    if(score)ride.driverScore=score
+    startAssignment(snapshot,ride,owner)
+    Object.assign(ride,withPass(ride,snapshot.office,owner,time))
+    ride.driverHash=owner
+    delete ride.offerDeadlines
+    delete ride.searchStartedAt
+    ride.driver={name:driver.name,car:driver.car,plate:driver.plate,vehicle:driver.vehicle}
+    ride.status='accepted'
+    ride.acceptedAt=time
+    if(mode==='direct')ride.assignedByAdmin=true
+    if(mode==='offer')ride.adminOfferAccepted=true
+    if(ride.cancellationTerms)ride.feeStartsAt=time+graceMs
+    ride.expiresAt=Math.max(ride.plan.when??time,time)+6*hour
+  }
+
   return async function dispatch(request) {
     if (request.method !== 'POST') return fail('Use POST.',405)
     if (!request.headers.get('content-type')?.startsWith('application/json')) return fail('Expected JSON.',415)
@@ -655,7 +682,8 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, reviewEn
     const management=action==='adminAccounts' || action==='setSuspension' || action==='adminRegisterDriver'
     const walletAdmin=action==='adminWallet' || action==='adminCreditWallet'
     const catalogEdit=['saveCategory','saveRules','saveCategoryPrograms'].includes(action)
-    const company=management || walletAdmin || adminRide || catalogEdit || companyActions.includes(action)
+    const liveAdmin=liveActions.includes(action)
+    const company=liveAdmin || management || walletAdmin || adminRide || catalogEdit || companyActions.includes(action)
     const officeAction=company || driverOfficeActions.includes(action) || riderOfficeActions.includes(action)
     const ip = request.headers.get('x-vercel-forwarded-for')?.split(',')[0]
     const isDriver = driverActions.includes(action) || driverOfficeActions.includes(action)
@@ -677,6 +705,10 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, reviewEn
       // the directory calls this only after verifying the owner's session.
       const driverCatalog=async()=>Number.isInteger(body.driver?.vehicle) && body.driver.vehicle>=defaultCatalog.categories.length
         ? (await read(false,{action:'list'})).catalog : undefined
+      if (liveAdmin) {
+        if(!accounts.dispatchDrivers)return fail('Sign in to Roam Admin.',401)
+        return await manageDispatch({body,request,accounts,read,write,now,assign,fail,reply})
+      }
       if (management) return await accounts.manage(body,request,driverCatalog)
       if (walletAdmin) return await adminWallet(body,()=>accounts.walletRecipient(body,request),read,write,now)
       if (accountAction) {
@@ -723,7 +755,7 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, reviewEn
     const profile = riderAccount ? identity.profile : hash('history:' + token)
     const inRiderHistory = r => r.historyOwner ? r.historyOwner === profile : r.owner === owner
     const targetId = ['create','cancel','cancelQuote','status'].includes(action) ? hash('trip:' + (riderAccount?owner:token)).slice(0,24)
-      : ['list','wallet','riderHistory','driverHistory','followTrip','repeatBookings','cancelRepeat'].includes(action) ? undefined : id
+      : ['driverOffline','list','wallet','riderHistory','driverHistory','followTrip','repeatBookings','cancelRepeat'].includes(action) ? undefined : id
     try {
       // Older clients may still offer a transfer on a receipt. A closed
       // trip is read-only for tipping, including retries from those clients.
@@ -751,7 +783,11 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, reviewEn
             r.status = 'expired'
           }
           if (r.status === 'expired') clearCoordination(r)
-          if (r.driverPosition && (!ongoing(r.status) || !freshFix(r.driverPosition,time))) delete r.driverPosition
+          if (r.driverPosition && (!ongoing(r.status) || !freshFix(r.driverPosition,time))) {
+            delete r.driverPosition
+            delete r.adminPositionAt
+          }
+          if(r.manualOffer && !pendingOffer(r,time))delete r.manualOffer
           if (r.tripShare?.expiresAt <= time) revokeShare(r)
           if (r.tripShare?.position && (!ongoing(r.status) || time - r.tripShare.position.at >= minute)) delete r.tripShare.position
           if (r.call?.expiresAt <= time) delete r.call
@@ -770,7 +806,7 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, reviewEn
               recordOffers=true
               continue
             }
-            const changed=await advanceRepeats({snapshot,due,time,activeRider:accounts.activeRider,bookedEarnings,ratingSummary,
+            const changed=await advanceRepeats({snapshot,due,time,activeRider:accounts.repeatAccess??accounts.activeRider,bookedEarnings,ratingSummary,
               history:(owner,profile)=>matchingRides(read,{action:'riderHistory',owner,profile},snapshot)})
             if(changed && !await write(rides,snapshot.version,snapshot))continue
             if(changed && action!=='repeatBookings') {
@@ -842,6 +878,11 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, reviewEn
             transfers)
         }
         const current = rides.find(r => r.driverHash === owner && ongoing(r.status))
+        if (action==='driverOffline') {
+          if(!updateOnline(snapshot,identity,body.onlineInstance,time,false))return reply({ok:true})
+          if(await write(rides,snapshot.version,snapshot))return reply({ok:true})
+          continue
+        }
         if (action==='presence') {
           const book=snapshot.office??={payments:[],cases:[]}
           if(!updatePresence(book,owner,driver,body,time))return fail('Check your matching preferences and location.')
@@ -853,15 +894,21 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, reviewEn
           if (!okVehicle(vehicle,catalog)) return fail('Choose a valid vehicle type.')
           const previous = !current && body.previousId ? rides.find(r=>r.id===body.previousId
             && r.driverHash===owner && r.status==='completed') : undefined
+          const reassigned=!current && body.previousId && rides.some(r=>r.id===body.previousId &&
+            r.previousDrivers?.some(d=>d.driverHash===owner && d.reassigned))
+          const heartbeat=!current && !body.tripOnly && !body.countOnly &&
+            (body.expectedPlate===undefined || body.expectedPlate===driver?.plate) &&
+            updateOnline(snapshot,identity,body.onlineInstance,time,true)
           const eligible = current || body.tripOnly===true ? [] : rides.filter(r =>
+            pendingOffer(r,time) ? canReceiveOffer(snapshot,r,owner,driver,time) :
             r.status === 'searching' && r.plan.vehicle === vehicle && !r.rejectedBy?.includes(owner)
             && !airportRestricted(r.plan,r.category) && canMatch(snapshot,r,owner,time)
             && (searchesContinuously(r) || (r.offerDeadlines?.[owner] ?? r.expiresAt)>time))
           // Rider mode shows only a badge. Start the clock on first delivery
           // to the driver's inbox, using the account across sessions and tabs.
           const inbox = body.countOnly===true ? [] : eligible
-          const fresh = inbox.filter(r=>r.offerDeadlines?.[owner]===undefined)
-          if (fresh.length) {
+          const fresh = inbox.filter(r=>!pendingOffer(r,time) && r.offerDeadlines?.[owner]===undefined)
+          if (fresh.length || heartbeat) {
             if (!recordOffers) {
               recordOffers = true
               continue
@@ -876,6 +923,12 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, reviewEn
           const sentAt = now()
           return reply({
             rides: inbox.flatMap(r=>{
+              const targeted=pendingOffer(r,time)
+              if(targeted) {
+                if(targeted.expiresAt<=sentAt)return []
+                const preview=withPass(proposedRide(r),snapshot.office,owner,sentAt)
+                return [offer(preview,{manualOfferId:targeted.id,offerRound:0,acceptBy:targeted.expiresAt})]
+              }
               const window=offerWindow(r,owner,sentAt)
               return window.acceptBy>sentAt ? [offer(withPass(r,snapshot.office,owner,sentAt),window)] : []
             }),
@@ -883,6 +936,7 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, reviewEn
             ...(body.countOnly===true && {offerCount:eligible.length}),
             ride: current && driverView(current,time),
             completedRide: previous && receiptView(previous),
+            ...(reassigned && {reassigned:true}),
             driver: identity.driver,
           })
         }
@@ -1036,6 +1090,7 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, reviewEn
               if (body.stop===true) {
                 // A delayed fix from a second tab cannot restart sharing.
                 ride.locationVersion=body.version+1
+                delete ride.adminPositionAt
                 delete ride.driverPosition
               } else {
                 if (ride.status==='accepted' && ride.plan.when>time+sharingLead)
@@ -1046,6 +1101,10 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, reviewEn
                 if (ride.driverPosition && time-ride.driverPosition.at<10000)
                   return fail('Please wait before sharing another location.',429)
                 ride.driverPosition=fix
+                // Only clients that disclose sharing with fleet dispatch
+                // can opt into the admin map. An ETA is never a GPS fix.
+                if(body.shareWithAdmin===true)ride.adminPositionAt=fix.at
+                else delete ride.adminPositionAt
               }
             } else if (ride.status !== 'accepted') return fail('ETA updates end at arrival.',409)
             else if (body.stop === true) {
@@ -1159,6 +1218,18 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, reviewEn
             ride.cancellation = amounts
             ride.status = 'cancelled'
             ride.expiresAt = time
+          } else if (['accept','reject'].includes(action) && (pendingOffer(ride,time) || body.manualOfferId!==undefined)) {
+            if(action==='accept' && current?.id===ride.id)return reply({ride:driverView(ride,time)})
+            const targeted=pendingOffer(ride,time)
+            if(current || !targeted || targeted.id!==body.manualOfferId || (body.offerRound??0)!==0 || !canReceiveOffer(snapshot,ride,owner,driver,time) ||
+                (body.expectedPlate!==undefined && driver.plate!==body.expectedPlate) ||
+                (body.matchRound??0)!==(ride.previousDrivers?.length??0)) {
+              return fail('This admin offer is no longer available. Check your requests.',409)
+            }
+            if(action==='reject') {
+              delete ride.manualOffer
+              ride.rejectedBy=[...(ride.rejectedBy??[]),owner]
+            } else await assign(snapshot,ride,owner,driver,time,'offer')
           } else if (action === 'reject') {
             if (current || ride.status !== 'searching' || !canMatch(snapshot,ride,owner,time) || !okVehicle(vehicle,catalog)
               || ride.plan.vehicle !== vehicle || airportRestricted(ride.plan,ride.category)) return fail('This request is no longer available.',409)
@@ -1174,18 +1245,7 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, reviewEn
             const car = clean(driver?.car,60)
             const plate = clean(driver?.plate,16)
             if (!name || !car || !plate || driver?.vehicle !== ride.plan.vehicle) return fail('Check your driver and vehicle details.')
-            const score = await scoreFor(read, {action:'driverHistory',owner}, snapshot)
-            if (score) ride.driverScore = score
-            if(snapshot.office?.available) snapshot.office.available=snapshot.office.available.filter(d=>d.driverHash!==owner)
-            Object.assign(ride,withPass(ride,snapshot.office,owner,time))
-            ride.driverHash = owner
-            delete ride.offerDeadlines
-            delete ride.searchStartedAt
-            ride.driver = {name,car,plate,vehicle:driver.vehicle}
-            ride.status = 'accepted'
-            ride.acceptedAt = time
-            if (ride.cancellationTerms) ride.feeStartsAt = time + graceMs
-            ride.expiresAt = Math.max(ride.plan.when ?? time,time) + 6*hour
+            await assign(snapshot,ride,owner,{name,car,plate,vehicle:driver.vehicle},time)
           } else if (action === 'cancelDriver') {
             if (ride.driverHash !== owner) return fail('You are not assigned to this ride.',403)
             if (!['accepted','arrived'].includes(ride.status)) return fail('The ride status changed. Please refresh.',409)

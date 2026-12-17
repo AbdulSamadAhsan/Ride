@@ -22,7 +22,7 @@ export function adminGateway(send) {
       if (text.length>5500) return fail('Request is too large.',413)
       body=JSON.parse(text)
     } catch {return fail('Invalid request.',400)}
-    if (![...securityActions,'loginAdmin','logoutAdmin','adminOverview','adminDocuments','viewDocument','reviewDocument','reviewDriverReport','reviewCase','adminRefundRide','reviewPayment','reviewDriverPass','reviewPayout','adminEndOtp','adminFinish','saveRules','saveCategoryPrograms','saveCategory','reviewTopUp','reviewCashTopUp','saveTopUpAccounts','adminAccounts','adminRegisterDriver','setSuspension','adminWallet','adminCreditWallet','publishBulletin','clearBulletin'].includes(body?.action)) return fail('Invalid action.',400)
+    if (![...securityActions,'loginAdmin','logoutAdmin','adminOverview','adminLiveRides','adminAssignDriver','adminWithdrawOffer','adminDocuments','viewDocument','reviewDocument','reviewDriverReport','reviewCase','adminRefundRide','reviewPayment','reviewDriverPass','reviewPayout','adminEndOtp','adminFinish','saveRules','saveCategoryPrograms','saveCategory','reviewTopUp','reviewCashTopUp','saveTopUpAccounts','adminAccounts','adminRegisterDriver','setSuspension','adminWallet','adminCreditWallet','publishBulletin','clearBulletin'].includes(body?.action)) return fail('Invalid action.',400)
     const {action,key,id,decision,resolution,replyAt,otp,email,password}=body
     let payload
     if (action==='loginAdmin') {
@@ -47,8 +47,8 @@ export function adminGateway(send) {
         Object.assign(payload,{email,password,gender:body.gender,driver:{name,car,plate,vehicle}})
       }
       if (action==='setSuspension') {
-        const {role,accountId,suspended,reason}=body
-        Object.assign(payload,{role,accountId,suspended,reason})
+        const {role,accountId,suspended,reason,durationMinutes,suspendedUntil,expectedChangedAt}=body
+        Object.assign(payload,{role,accountId,suspended,reason,durationMinutes,suspendedUntil,expectedChangedAt})
       }
       if (action==='saveTopUpAccounts') payload.accounts=body.accounts
       if (action==='publishBulletin') Object.assign(payload,{id,audience:body.audience,message:body.message,minutes:body.minutes})
@@ -63,6 +63,11 @@ export function adminGateway(send) {
       if (action==='reviewPayout') Object.assign(payload,{id,decision,amountCents:body.amountCents,
         verified:body.verified,transferReference:body.transferReference})
       if (action==='reviewCashTopUp') Object.assign(payload,{id,decision,amountCents:body.amountCents,collector:body.collector})
+      if (action==='adminAssignDriver') {
+        const {driverId,mode,expectedVersion,expectedPlate}=body
+        Object.assign(payload,{id,driverId,mode,expectedVersion,expectedPlate})
+      }
+      if (action==='adminWithdrawOffer')Object.assign(payload,{id,expectedVersion:body.expectedVersion})
       if (action==='adminEndOtp') payload.id=id
       if (action==='adminFinish') Object.assign(payload,{id,otp})
       if (action==='saveCategoryPrograms') Object.assign(payload,{revision:body.revision,vehicle:body.vehicle,programs:body.programs})
@@ -89,6 +94,8 @@ export function adminGateway(send) {
       return new Response(result.body,{status:result.status,headers})
     } catch {
       if (securityActions.includes(action)) return fail('Couldn’t confirm security settings. Check your account before retrying.',503)
+      if (action==='adminLiveRides')return fail('Couldn’t load live rides. Try again.',503)
+      if (action==='adminAssignDriver'||action==='adminWithdrawOffer')return fail('Couldn’t confirm the assignment update. Check Live rides before trying again.',503)
       if (action==='adminRegisterDriver') return fail('Couldn’t confirm registration. Refresh Accounts and check the email before trying again.',503)
       if (action==='adminWallet') return fail('Couldn’t load this wallet. Try again.',503)
       if (action==='adminCreditWallet') return fail('Couldn’t confirm the credit. Retry this same request or check Wallet top-ups before starting another.',503)

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { ArrowRight, CarFront, ChevronLeft, ChevronRight, Inbox, LoaderCircle, Search, Star, X, ShieldCheck } from 'lucide-react'
+import { ArrowRight, CarFront, ChevronLeft, ChevronRight, Inbox, LoaderCircle, Search, Star, X, ShieldCheck, Radio } from 'lucide-react'
 import { Dialog } from './Dialog.jsx'
 import {
   active,caseTitle,cashCollectors,dayStart,documentKinds,labels,matches,money,paid,ref,reportTopics,ridersFor,shortDay,stamp,sum,time,
@@ -159,6 +159,9 @@ export function Records({page,data,drivers,select,filter,day,rider,navigate,docu
   const visible=rows.slice(first,first+pageSize)
   const filtered=!!(query||status||date||category||riderId)
   return <section className="panel table-panel" aria-busy={loading}>
+    {isRide&&<div className="live-handoff">
+      <button className="link" onClick={()=>navigate('Live rides')}><Radio size={17} aria-hidden/>Live rides and driver assignments <ArrowRight size={15} aria-hidden/></button>
+    </div>}
     <div className="filters">
       <label className="search"><Search size={18}/><input aria-label={'Search '+page.toLowerCase()} type="search" value={query} placeholder={hints[page]}
         onChange={event=>{setQuery(event.target.value);setOffset(0)}}/></label>
@@ -203,7 +206,7 @@ function airportFee(role,cents,percent) {
   const label=role+' airport fee'+(percent!==undefined?' · '+percent+'%':'')
   return [[label,money(cents)]]
 }
-export function Details({selection,data,drivers,close,select}) {
+export function Details({selection,data,drivers,close,select,track}) {
   if(selection.kind==='driver') {
     const d=selection.item
     const rides=data.rides.filter(r=>r.driverId===d.id)
@@ -243,6 +246,9 @@ export function Details({selection,data,drivers,close,select}) {
       ]:[]),
       ['Payment',paid(r)?(labels[r.method||'']||'Collected'):r.status==='completed'?'Awaiting collection':'No fare collected'],
     ]}/>
+    {track&&active(r)&&<button className="secondary complete-trigger" onClick={()=>track(r.id)}>
+      <Radio size={18} aria-hidden/> {r.status==='riding'?'Track live ride':'Track ride and manage driver'}
+    </button>}
     {r.status==='riding'&&r.driverId&&<button className="primary complete-trigger" onClick={()=>select({kind:'complete',item:r})}>
       <ShieldCheck size={18}/> Complete ride with admin OTP
     </button>}

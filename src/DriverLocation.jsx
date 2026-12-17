@@ -53,7 +53,7 @@ export function ShareDriverLocation({ride,auth}) {
           const {latitude:lat,longitude:lon,accuracy}=coords
           if (!(accuracy>0 && accuracy<=maxAccuracy) || Math.abs(Date.now()-timestamp)>15_000) return fail()
           try {
-            await dispatch({action:'location',live:true,version,id,key,token,lat,lon,accuracy})
+            await dispatch({action:'location',live:true,shareWithAdmin:true,version,id,key,token,lat,lon,accuracy})
             if (available()) setNotice('Location shared at '+liveClock.format(Date.now())+' PKT.')
           } catch (e) {
             if (disposed) return
@@ -93,7 +93,7 @@ export function ShareDriverLocation({ride,auth}) {
   if (early) return null
   return <section className="eta-share driver-gps" aria-label="Live driver location">
     <div><MapPin size={17} aria-hidden/>Live location</div>
-    <p>Show your position to the rider who booked this trip on the way to pickup and during the ride. Trip links exclude your location. Keep this dashboard visible. Updates disappear after one minute.</p>
+    <p>The booking rider and Roam admins can see your location as you approach pickup and during this ride. It appears on the admin map and stays off trip links. Keep this dashboard visible. Updates expire after one minute.</p>
     {active && !enabled && !stopping && <p>A recent location is visible. This tab is not sending updates.</p>}
     {notice && <p role="status">{notice}</p>}
     <div className="eta-options">

@@ -21,6 +21,8 @@ ${help.map(([title,answer])=>title+' '+answer).join('\n')}`
 // remain available directly in the existing help dialog.
 function guide(role,question) {
   const choices = [
+    [/reassign|admin (?:offer|assign)|(?:replace|change) (?:my |the )?driver|driver (?:changed|replaced|assignment)/i,/assigns or replaces a driver/],
+    [role==='driver'?/who (?:can )?see.*location|live location|share.*gps|admin.*(?:track|location)/i:/driver.*location.*privacy/i,/Who sees my location/],
     [/suspend|suspension|account (?:blocked|disabled)/i,/account is suspended/],
     [/\b(?:tips?|tipping|tipped|gratuity)\b|ٹپ\s*(?:دیں|دینا|کیسے|ملے)/i,/tip my driver/],
     [/top[ -]?up|add (?:money|funds|cash|credit)|wallet deposit|recharge/i,/top up my wallet/],

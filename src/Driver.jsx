@@ -6,7 +6,8 @@ import { DriverDemand } from './DriverDemand.jsx'
 import { sortedOffers } from './DriverTools.mjs'
 import { callSounds } from './callSounds.js'
 import { useDriverBell } from './DriverBell.jsx'
-import { useEffect, useRef, useState } from 'react'
+import { useDriverOnline } from './driver-online.js'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRight, Check, Clock3, History, LogOut, MapPinned, Navigation, Pencil, Power, RefreshCw, ShieldCheck, UserRound } from 'lucide-react'
 import { Car, Logo, Modal, Help, HelpButton, RideRates } from './Shared.jsx'
 import { RoleSwitch } from './Accounts.jsx'
@@ -40,7 +41,7 @@ function message(error) {
 }
 
 const offlineKey=(token)=>'roam.driver.offline.1.'+token
-const offerKey=ride=>ride.id+'.'+(ride.matchRound ?? 0)+'.'+(ride.offerRound ?? 0)
+const offerKey=ride=>ride.id+'.'+(ride.matchRound ?? 0)+'.'+(ride.offerRound ?? 0)+'.'+(ride.manualOfferId??'')
 function isOffline(token) {
   try {return localStorage.getItem(offlineKey(token))==='1'} catch {return false}
 }
@@ -93,10 +94,14 @@ function RequestCard({ ride:bookedRide, pending, act, chat, auth, refresh }) {
   const scheduled = plan.when !== null && plan.when > Date.now()
   return <article className="dr-card">
     <div className="dr-title">
-      <h3>{scheduled && status === 'accepted' ? 'Scheduled pickup' : tr(step.title)}</h3>
+      <h3>{open && ride.manualOfferId ? 'Admin offer' : scheduled && status === 'accepted' ? 'Scheduled pickup' : tr(step.title)}</h3>
       {open && (ride.renewing ? <span className="dr-countdown">{tr('Checking availability…')}</span> : <Deadline until={ride.until}/>)}
     </div>
     <div className="dr-reference">Ride reference · {ride.id.slice(0,8).toUpperCase()}</div>
+    {!open && (ride.assignedByAdmin || ride.adminOfferAccepted) && <p role="status" className="dr-hint">
+      {ride.adminOfferAccepted ? 'You accepted a ride offered by Roam admin.' : 'Roam admin assigned this ride to you.'}
+      {status==='accepted' && ' Check the pickup and vehicle before heading out.'}
+    </p>}
     {waitingNotice}
     {!open && auth && <DriverRouteChange ride={bookedRide} auth={auth} refresh={refresh} disabled={pending}/>}
     <div className="dr-person">
@@ -162,7 +167,7 @@ function RequestCard({ ride:bookedRide, pending, act, chat, auth, refresh }) {
     </button>}
     {!open && status !== 'riding' && <button className="dr-cancel" disabled={pending} onClick={() => setConfirm('cancelDriver')}>{tr('Cancel ride')}</button>}
     {open && !ride.renewing && confirm === 'reject' && <Modal title="Reject this ride?" close={()=>setConfirm(undefined)}>
-      <p>{tr('You won’t see this request again. Other available drivers can still accept it.')}</p>
+      <p>{ride.manualOfferId ? 'Decline this offer from Roam admin?' : tr('You won’t see this request again. Other available drivers can still accept it.')}</p>
       <button className="primary" onClick={()=>setConfirm(undefined)}>{tr('Keep request')}</button>
       <button className="secondary" disabled={pending} onClick={()=>{setConfirm(undefined); act('reject',ride.id)}}>{tr('Confirm rejection')}</button>
     </Modal>}
@@ -182,7 +187,10 @@ export function useDriver(driverMode, riderRide, onChange) {
   const [offers, setOffers] = useState([])
   const [badgeCount,setBadgeCount] = useState(0)
   const [trip, setTrip] = useState()
-  const rideBell = useDriverBell(!!session && !offline,offers,!!trip || !driverMode)
+  // A private offer may refer to a ride already seen in the general inbox.
+  const bellOffers=useMemo(()=>offers.map(offer=>offer.manualOfferId
+    ? {...offer,id:offer.id+'.'+offer.manualOfferId} : offer),[offers])
+  const rideBell = useDriverBell(!!session && !offline,bellOffers,!!trip || !driverMode)
   const [checkout, setCheckout] = useState()
   const [notice, setNotice] = useState('')
   const [connectionError, setConnectionError] = useState('')
@@ -192,6 +200,7 @@ export function useDriver(driverMode, riderRide, onChange) {
   const [attempt, setAttempt] = useState(0)
   const [chatOpen,setChatOpen] = useState(false)
   const tripId = trip?.id
+  const online=useDriverOnline(session,driverMode && !offline && !tripId && !signingOut)
   const callDelay = trip?.call ? trip.call.answered ? 3000 : 1300 : 0
   const riderOffer = riderRide?.status === 'searching' ? offerKey(riderRide) : null
   const profile = session && {...session.driver,...trip?.driver}
@@ -289,9 +298,11 @@ export function useDriver(driverMode, riderRide, onChange) {
       if (!event && Date.now()<resumeAt) return
       if (fetching || (!offline && document.hidden && !driverMode && !tripId && event?.type !== 'roam-call-wake')) return
       fetching = true
+      const presence=online.current
+      if (presence) presence.sent=true
       try {
         const result = await dispatch({ action: 'list', key, token, vehicle: driver.vehicle, previousId: tripId,
-          tripOnly:offline || undefined, countOnly:!driverMode || undefined })
+          tripOnly:offline || undefined, countOnly:!driverMode || undefined, ...presence?.fields })
         if (version !== sequence.current) return
         if (!offline && !tripId && !result.ride && tools.pauseDue()) {
           rememberAvailability(token,true)
@@ -311,6 +322,7 @@ export function useDriver(driverMode, riderRide, onChange) {
             setSession(latest)
           }
         }
+        if (result.ride && result.ride.id!==tripId) setNotice('')
         if (offline && result.ride) {
           rememberAvailability(token,false)
           setOffline(false)
@@ -330,7 +342,7 @@ export function useDriver(driverMode, riderRide, onChange) {
           if (receipt?.id === tripId && receipt.status === 'completed' && receipt.fare) {
             setCheckout(receipt)
             setNotice('Ride completed.')
-          } else setNotice('This trip is no longer active.')
+          } else setNotice(result.reassigned ? 'Roam admin reassigned this pickup to another driver.' : 'This trip is no longer active.')
         }
         setTrip(result.ride)
       } catch (reason) {
@@ -343,6 +355,8 @@ export function useDriver(driverMode, riderRide, onChange) {
           setConnectionError(message(reason))
         }
       } finally {
+        // A final list write can cross the departure request in flight.
+        if (presence && presence!==online.current) presence.close()
         fetching = false
         if (version === sequence.current) {
           setLoading(false)
@@ -358,12 +372,14 @@ export function useDriver(driverMode, riderRide, onChange) {
     document.addEventListener('visibilitychange', sync)
     window.addEventListener('roam-call-wake', sync)
     window.addEventListener('online', sync)
+    window.addEventListener('pageshow', sync)
     return () => {
       sequence.current++
       clearInterval(timer)
       document.removeEventListener('visibilitychange', sync)
       window.removeEventListener('roam-call-wake', sync)
       window.removeEventListener('online', sync)
+      window.removeEventListener('pageshow', sync)
     }
   }, [session, tripId, pending, attempt, driverMode, riderOffer, chatOpen, callDelay,offline,checkAssignment])
 
@@ -410,14 +426,14 @@ export function useDriver(driverMode, riderRide, onChange) {
     setNotice('')
     try {
       if (command === 'reject') {
-        await dispatch({action:command,id,key,token,vehicle:driver.vehicle,matchRound:offer.matchRound ?? 0,offerRound:offer.offerRound ?? 0})
+        await dispatch({action:command,id,key,token,manualOfferId:offer.manualOfferId,vehicle:driver.vehicle,matchRound:offer.matchRound ?? 0,offerRound:offer.offerRound ?? 0})
         tools.record(command,id)
         setOffers(previous=>previous.filter(request=>request.id!==id))
-        setNotice('Request rejected. Other drivers can still accept it.')
+        setNotice(offer.manualOfferId ? 'Admin offer declined.' : 'Request rejected. Other drivers can still accept it.')
         return
       }
       const { ride, rematching } = await dispatch(command === 'accept'
-        ? { action: command, id, key, token, driver:publicDriver(driver), expectedPlate:driver.plate, matchRound:offer.matchRound ?? 0, offerRound:offer.offerRound ?? 0 }
+        ? { action: command, id, key, token, driver:publicDriver(driver), expectedPlate:driver.plate, manualOfferId:offer.manualOfferId, matchRound:offer.matchRound ?? 0, offerRound:offer.offerRound ?? 0 }
         : command === 'stopReached'
           ? {action:command,id,key,token,routeVersion:trip?.routeVersion,stopNumber:(trip?.reachedStops ?? 0)+1}
           : command === 'finish'
@@ -637,7 +653,7 @@ export function Driver({account, riding, suggested}) {
             {notice==='Ride completed.' && <> <button className="text-link" onClick={()=>setHistory(true)}>View fares in Ride history</button></>}
           </p>}
           <div className="dr-feed" aria-live="polite">
-            {trip ? <RequestCard key={trip.id} ride={trip} pending={pending} act={act} chat={account.chat} auth={auth ?? undefined} refresh={refresh}/>
+            {trip ? <RequestCard key={offerKey(trip)} ride={trip} pending={pending} act={act} chat={account.chat} auth={auth ?? undefined} refresh={refresh}/>
             : offline ? <div className="dr-empty dr-offline">
               <span><Power size={30}/></span>
               <h3>You’re offline</h3>
@@ -648,7 +664,7 @@ export function Driver({account, riding, suggested}) {
             : <div className="dr-empty">
               <span><MapPinned size={32}/></span>
               <h3>{suspended ? 'Requests paused' : loading || connectionError ? 'Connecting to Roam' : tr('Waiting for requests')}</h3>
-              {!suspended && (currentLanguage()==='ur' ? <p lang="ur" dir="rtl"><bdi>{vehicle.title}</bdi> کی درخواستوں کے لیے ڈیش بورڈ کھلا رکھیں۔ مسافر کی تلاش جاری رہنے تک درخواست ہر 30 سیکنڈ بعد واپس آئے گی۔ دوبارہ نہ دیکھنے کے لیے درخواست رد کریں۔</p> : <p>Keep this dashboard open for {vehicle.title} requests. Missed offers return every 30 seconds while the rider is searching. Reject a request to stop seeing it.</p>)}
+              {!suspended && (currentLanguage()==='ur' ? <p lang="ur" dir="rtl"><bdi>{vehicle.title}</bdi> کی درخواستوں کے لیے ڈیش بورڈ کھلا رکھیں۔ عام درخواست ہر 30 سیکنڈ بعد آتی ہے جب تک آپ اسے رد نہ کریں یا تلاش ختم نہ ہو۔ روم کے منتظمین آپ کو براہ راست سواری دے سکتے ہیں یا 30 سیکنڈ کی پیشکش بھیج سکتے ہیں۔</p> : <p>Keep this dashboard open for {vehicle.title} requests. Regular requests repeat every 30 seconds until you reject them or the search ends. Roam admins can assign a pickup directly or send you a 30-second offer.</p>)}
             </div>}
           </div>
         </section>

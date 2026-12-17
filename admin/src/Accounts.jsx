@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { CarFront, ChevronLeft, ChevronRight, CircleAlert, Inbox, LoaderCircle, Search, SquareCheck, UserRound, UserRoundPlus, Wallet, X } from 'lucide-react'
 import { AccessError, adminAccounts, setSuspension } from './client.js'
+import { pickupFields, pickupTimestamp } from '../../shared/pakistan-time.mjs'
 import { Dialog } from './Dialog.jsx'
 import { matches, money, ref, stamp } from './model.js'
 import { WalletCredit } from './WalletCredit.jsx'
@@ -22,11 +23,16 @@ function Identity({account}) {
 function AccessDialog({account,access,logout,close,updated}) {
   const suspend=!account.suspended
   const [reason,setReason]=useState('')
+  const [duration,setDuration]=useState('')
+  const [custom,setCustom]=useState('')
+  const serverNow=Date.now()+account.clockOffset
+  const until=duration==='custom'?pickupTimestamp(...custom.split('T')):undefined
+  const past=duration==='custom' && !(until>serverNow)
   const [error,setError]=useState('')
   const [busy,setBusy]=useState(false)
   const sending=useRef(false)
   const note=reason.replace(/[\x00-\x1f\x7f-\x9f]+/g,' ').trim()
-  const valid=!suspend||note.length>=3
+  const valid=!suspend||note.length>=3 && !past
   async function submit(event) {
     event.preventDefault()
     if(!valid||sending.current) return
@@ -35,7 +41,9 @@ function AccessDialog({account,access,logout,close,updated}) {
     setError('')
     try {
       const next=await setSuspension(access,{role:account.role,accountId:account.id,suspended:suspend,
-        ...(suspend&&{reason:note})})
+        expectedChangedAt:account.changedAt??null,
+        ...(suspend&&{reason:note}),
+        ...(suspend&&duration&&(duration==='custom'?{suspendedUntil:until}:{durationMinutes:Number(duration)}))})
       const target=next.find(item=>item.id===account.id&&item.role===account.role)
       if(target?.suspended!==suspend) throw new Error('Couldn’t verify the change. Refresh accounts before trying again.')
       updated(next)
@@ -56,12 +64,33 @@ function AccessDialog({account,access,logout,close,updated}) {
       {suspend?<>
         <p>This {roleName(account).toLowerCase()} can still finish an existing trip. Suspension blocks other sign-ins,
           profile changes and {account.role==='driver'?'new ride requests':'new bookings and wallet top-ups'}.</p>
+        <label>Suspension duration
+          <select disabled={busy} value={duration} onChange={e=>{setDuration(e.target.value);setError('')}}>
+            <option value="">Until manually restored</option>
+            <option value="60">1 hour</option>
+            <option value="1440">24 hours</option>
+            <option value="10080">7 days</option>
+            <option value="43200">30 days</option>
+            <option value="custom">Custom date and time</option>
+          </select>
+        </label>
+        {duration==='custom'&&<label>Automatically restore at (PKT)
+          <input type="datetime-local" required min={pickupFields(serverNow+60000)} max="9999-12-31T23:59"
+            value={custom} disabled={busy} aria-describedby="restore-hint"
+            onChange={e=>{setCustom(e.target.value);setError('')}}/>
+        </label>}
+        <small id="restore-hint" aria-live="polite" className={custom&&past?'credit-invalid':''}>
+          {!duration?'An admin must restore access.':past?'Choose a future time in Pakistan.':
+            duration==='custom'?'Access returns automatically on '+stamp(until)+'.':
+            'Starts when saved. Access returns automatically after the selected duration.'}
+        </small>
         <label>Suspension reason
           <textarea value={reason} required minLength={3} maxLength={200} disabled={busy} autoComplete="off"
             rows={3} dir="auto" aria-describedby="access-hint" onChange={e=>setReason(e.target.value)}/>
         </label>
         <small id="access-hint">Visible only to admins · 3–200 characters</small>
       </>:<>
+        {account.suspendedUntil&&<p>Access will return automatically on {stamp(account.suspendedUntil)}. You can restore it now.</p>}
         {account.reason&&<p><b>Suspension reason</b><br/><bdi>{account.reason}</bdi></p>}
         <p>This {roleName(account).toLowerCase()} can sign in again and {account.role==='driver'?'accept':'book'} new rides.</p>
       </>}
@@ -95,7 +124,11 @@ export function Accounts({access,logout,refreshKey,initialRole='',categories,onD
     setError('')
     setSuccess('')
     adminAccounts(access).then(rows=>{
-      if(!cancelled) setAccounts(rows)
+      if(cancelled)return
+      setAccounts(rows)
+      // Dismiss stale restore dialogs when an account expires on this page.
+      setSelected(previous=>previous && rows.some(a=>a.role===previous.role && a.id===previous.id &&
+        a.suspended===previous.suspended && a.changedAt===previous.changedAt) ? previous : undefined)
     }).catch(e=>{
       if(cancelled) return
       if(e instanceof AccessError) logout(expired)
@@ -103,6 +136,27 @@ export function Accounts({access,logout,refreshKey,initialRole='',categories,onD
     }).finally(()=>{if(!cancelled) setLoading(false)})
     return ()=>{cancelled=true}
   },[access,refreshKey,retry])
+  useEffect(()=>{
+    if(loading)return
+    const deadline=accounts.reduce((first,row)=>row.suspendedUntil?
+      Math.min(first,row.suspendedUntil-row.clockOffset):first,Infinity)
+    if(!Number.isFinite(deadline))return
+    let timer
+    // Ask dispatch for authoritative status after the next expiry. Timers
+    // can pause on mobile or wrap after about 25 days, so recheck on return.
+    const check=()=>{
+      clearTimeout(timer)
+      if(document.hidden)return
+      const delay=deadline-Date.now()
+      if(delay<=0) {
+        if(error)timer=setTimeout(()=>setRetry(n=>n+1),30000)
+        else setRetry(n=>n+1)
+      } else timer=setTimeout(check,Math.min(delay+100,2_000_000_000))
+    }
+    check()
+    document.addEventListener('visibilitychange',check)
+    return ()=>{clearTimeout(timer);document.removeEventListener('visibilitychange',check)}
+  },[accounts,loading,error])
   useEffect(()=>{
     if(!success) return
     const timeout=setTimeout(()=>setSuccess(''),5500)
@@ -143,7 +197,8 @@ export function Accounts({access,logout,refreshKey,initialRole='',categories,onD
             <div className="access-role">{roleName(a)} · {ref(a.id)}{a.plate&&<small>{a.plate}</small>}</div>
             <div className="access-state">
               <span className={'status '+(a.suspended?'s-rejected':'s-confirmed')}>{a.suspended?'Suspended':'Active'}</span>
-              <small>{a.changedAt?(a.suspended?'Suspended ':'Restored ')+stamp(a.changedAt):'Joined '+stamp(a.createdAt)}</small>
+              <small>{a.changedAt?(a.suspended?'Suspended ':a.autoRestored?'Auto-restored ':'Restored ')+stamp(a.changedAt):'Joined '+stamp(a.createdAt)}</small>
+              {a.suspended&&<small className="access-until">{a.suspendedUntil?'Restores '+stamp(a.suspendedUntil):'Until manually restored'}</small>}
             </div>
             <div className="account-buttons">
               {a.role==='rider' && !a.suspended && <button type="button" className="primary" disabled={!!error}
@@ -196,7 +251,9 @@ export function Accounts({access,logout,refreshKey,initialRole='',categories,onD
       close={refresh=>{setSelected(undefined);if(refresh) setRetry(n=>n+1)}}
       updated={next=>{
         setAccounts(next)
-        setSuccess(selected.email+(selected.suspended?' restored.':' suspended.'))
+        const target=next.find(a=>a.role===selected.role && a.id===selected.id)
+        setSuccess(selected.email+(selected.suspended?' restored.':target.suspendedUntil?
+          ' suspended until '+stamp(target.suspendedUntil)+'.':' suspended until manually restored.'))
         setSelected(undefined)
         window.scrollTo(0,0)
       }}/>}

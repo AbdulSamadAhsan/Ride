@@ -1,0 +1,171 @@
+import {createHash,randomBytes} from 'node:crypto'
+import {fleetDriverId,label} from './driver-safety.mjs'
+import {canMatch} from './matching.mjs'
+import {airportRestricted} from './airport.mjs'
+import {isLiveRide} from './customer.mjs'
+import {arrivalState,freshFix} from './arrival.mjs'
+import {defaultCatalog} from './catalog.mjs'
+
+export const liveActions=['adminLiveRides','adminAssignDriver','adminWithdrawOffer']
+const allowed=status=>['searching','accepted','arrived'].includes(status)
+const digest=value=>createHash('sha256').update(value).digest('hex')
+const sessionId=hash=>digest('roam:online:'+hash)
+const recent=(item,now)=>item.at<=now && now-item.at<45000
+const validId=value=>typeof value==='string' && /^[a-f0-9]{32}$/.test(value)
+const available=(snapshot,now)=>snapshot.office?.onlineDrivers?.filter(item=>recent(item,now))??[]
+
+// Online and sharing GPS are independent choices. A visible driver inbox
+// renews its short lease without logging the session handle or any GPS.
+export function updateOnline(snapshot,identity,instance,now,online) {
+  if(!validId(instance) || !identity.sessionHash || !identity.driver)return false
+  const session=sessionId(identity.sessionHash)
+  const {owner,driver:{plate,vehicle}}=identity
+  const all=available(snapshot,now)
+  const same=row=>row.session===session && row.instance===instance && row.owner===owner
+  const previous=all.find(same)
+  if(!online && !previous)return false
+  if(online && previous && previous.plate===plate && previous.vehicle===vehicle && now-previous.at<20000)return false
+  const rest=all.filter(row=>!same(row))
+  if(online) {
+    // Bound short-lived tab registrations even for a hostile client.
+    const entries=rest.filter(row=>row.owner===owner)
+    while(entries.length>=8)rest.splice(rest.indexOf(entries.shift()),1)
+    rest.push({session,instance,owner,plate,vehicle,at:now})
+  }
+  const book=snapshot.office??={cases:[],payments:[]}
+  book.onlineDrivers=rest
+  if(!online && !rest.some(row=>row.owner===owner)) {
+    for(const ride of snapshot.rides)if(ride.manualOffer?.owner===owner)delete ride.manualOffer
+  }
+  return true
+}
+
+export function pendingOffer(ride,time) {
+  const offer=ride.manualOffer
+  return offer && offer.expiresAt>time && allowed(ride.status) && isLiveRide(ride,time)
+    && offer.routeVersion===(ride.routeVersion??0) ? offer : undefined
+}
+
+export function canAssign(snapshot,ride,owner,driver,time) {
+  if(!allowed(ride.status) || !isLiveRide(ride,time) || ride.driverHash===owner ||
+    ride.plan.vehicle!==driver?.vehicle || ride.rejectedBy?.includes(owner) ||
+    ride.previousDrivers?.some(d=>d.driverHash===owner) || airportRestricted(ride.plan,ride.category))return false
+  // Priority is a brief head start in the public queue. An assigned trip
+  // has already left that queue. Safety filters always apply to replacements.
+  return canMatch(snapshot,ride.status==='searching'?ride:{...ride,priority:undefined},owner,time)
+}
+
+export function canReceiveOffer(snapshot,ride,owner,driver,time) {
+  const offer=pendingOffer(ride,time)
+  return offer?.owner===owner && offer.plate===driver?.plate && canAssign(snapshot,ride,owner,driver,time)
+}
+
+export function startAssignment(snapshot,ride,owner) {
+  const book=snapshot.office
+  if(book?.available)book.available=book.available.filter(d=>d.driverHash!==owner)
+  if(book?.onlineDrivers)book.onlineDrivers=book.onlineDrivers.filter(d=>d.owner!==owner)
+  for(const entry of snapshot.rides)if(entry.manualOffer?.owner===owner)delete entry.manualOffer
+  delete ride.manualOffer
+}
+
+// A replacement must see only an ordinary, coarse offer with their own
+// commission. Never project the assigned driver's trip or private messages.
+export function proposedRide(ride) {
+  const {id,plan,createdAt,riderScore,rewards,fare,category,earnings,previousDrivers}=ride
+  return {id,plan,createdAt,riderScore,rewards,fare,category,earnings,previousDrivers,
+    ...ride.priorTerms,status:'searching'}
+}
+
+function versionOf(ride,time) {
+  // Location and ETA refreshes should not invalidate an otherwise safe
+  // decision. A reassignment, approval, new offer or progress must do so.
+  return digest(JSON.stringify([ride.id,ride.status,ride.driverHash,ride.previousDrivers?.length,
+    ride.routeVersion,ride.fare?.totalCents,ride.assignmentRevision,pendingOffer(ride,time)?.id])).slice(0,24)
+}
+
+function inventory(snapshot,accounts,time) {
+  const leases=available(snapshot,time)
+  const busy=new Set()
+  for(const ride of snapshot.rides) {
+    if(ride.driverHash && isLiveRide(ride,time))busy.add(ride.driverHash)
+    const offer=pendingOffer(ride,time)
+    if(offer)busy.add(offer.owner)
+  }
+  const drivers=[]
+  for(const {owner,driverId,driver,sessions} of accounts) {
+    if(busy.has(owner))continue
+    const valid=new Set(sessions.map(sessionId))
+    const latest=leases.reduce((at,row)=>row.owner===owner && valid.has(row.session) &&
+      row.plate===driver.plate && row.vehicle===driver.vehicle ? Math.max(at,row.at) : at,-1)
+    if(latest>=0)drivers.push({owner,driverId,driver,lastSeen:latest})
+  }
+  return drivers
+}
+
+const descriptor=driver=>({name:label(driver.name,'Driver'),plate:driver.plate,car:label(driver.car,'Vehicle')})
+const waypoint=p=>({name:label(p.name,'Location'),lat:+p.lat.toFixed(3),lon:+p.lon.toFixed(3)})
+function lock(ride,time) {
+  if(!allowed(ride.status))return 'The ride has started. Driver changes are locked.'
+  if(ride.dispatchAt>time && ride.status==='searching')return 'Matching has not opened for this scheduled ride.'
+  if(pendingOffer(ride,time))return 'Waiting for the selected driver to respond.'
+}
+function liveView(snapshot,drivers,time) {
+  const rides=snapshot.rides.filter(r=>isLiveRide(r,time)).map(ride=>{
+    const {id,plan,status,driver,driverPosition,arrival,createdAt,dispatchAt}=ride
+    const offer=pendingOffer(ride,time)
+    const reason=lock(ride,time)
+    const eligible=reason?[]:drivers.filter(d=>canAssign(snapshot,ride,d.owner,d.driver,time)).map(d=>d.driverId)
+    const live=driver && ride.adminPositionAt===driverPosition?.at && freshFix(driverPosition,time)
+    return {id,status,createdAt,when:plan.when,dispatchAt,vehicle:plan.vehicle,
+      riderName:label(ride.guest?.name||ride.riderName,'Rider').split(/\s+/)[0],
+      categoryTitle:ride.category?.title??defaultCatalog.categories[plan.vehicle]?.title??'Ride',
+      totalCents:ride.fare?.totalCents??0,matchRound:ride.previousDrivers?.length??0,
+      pickup:waypoint(plan.pickup),dropoff:waypoint(plan.dropoff),stops:(plan.stops??[]).map(waypoint),
+      reachedStops:ride.reachedStops??0,assignmentAllowed:!reason,lockReason:reason,
+      version:versionOf(ride,time),eligible,
+      ...(driver && {driver:{driverId:fleetDriverId(ride.driverHash),...descriptor(driver)}}),
+      ...(live && {position:{lat:driverPosition.lat,lon:driverPosition.lon,at:driverPosition.at,accuracy:driverPosition.accuracy}}),
+      ...(status==='accepted' && ['manual','live'].includes(arrivalState(arrival,time)) && {arrivalAt:arrival.at}),
+      ...(offer && {manualOffer:{name:label(offer.name,'Driver'),plate:offer.plate,expiresAt:offer.expiresAt}})}
+  })
+  return {now:time,rides,drivers:drivers.map(({driverId,driver,lastSeen})=>({
+    driverId,...descriptor(driver),vehicle:driver.vehicle,lastSeen}))}
+}
+
+// Only the active ledger is needed. Both owner privileges and driver
+// availability are resolved again on every optimistic write retry.
+export async function manageDispatch({body,request,accounts,read,write,now,assign,fail,reply}) {
+  const {action,id,mode,driverId,expectedVersion,expectedPlate}=body
+  const viewing=action==='adminLiveRides'
+  for(let attempt=0;attempt<6;attempt++) {
+    const directory=await accounts.dispatchDrivers(body,request)
+    if(directory instanceof Response)return directory
+    const snapshot=await read(!viewing,{action:'list'})
+    const time=now()
+    const drivers=inventory(snapshot,directory,time)
+    if(viewing)return reply(liveView(snapshot,drivers,time))
+    const ride=snapshot.rides.find(r=>r.id===id && isLiveRide(r,time))
+    if(!ride)return fail('Ride unavailable. Refresh Live rides.',404)
+    if(versionOf(ride,time)!==expectedVersion)return fail('This trip changed. Check Live rides and try again.',409)
+    if(action==='adminWithdrawOffer') {
+      if(!pendingOffer(ride,time))return fail('This offer has already ended.',409)
+      delete ride.manualOffer
+    } else {
+      const reason=lock(ride,time)
+      if(reason)return fail(reason,409)
+      if(!['direct','offer'].includes(mode))return fail('Choose direct assignment or a driver offer.')
+      const chosen=drivers.find(d=>d.driverId===driverId)
+      if(!chosen || expectedPlate!==chosen.driver.plate || !canAssign(snapshot,ride,chosen.owner,chosen.driver,time))
+        return fail('This driver or vehicle is no longer eligible. Refresh Live rides.',409)
+      if(mode==='offer') {
+        ride.manualOffer={id:randomBytes(16).toString('hex'),owner:chosen.owner,plate:chosen.driver.plate,
+          name:chosen.driver.name,routeVersion:ride.routeVersion??0,expiresAt:time+30000}
+      } else {
+        await assign(snapshot,ride,chosen.owner,chosen.driver,time,'direct')
+      }
+    }
+    ride.assignmentRevision=(ride.assignmentRevision??0)+1
+    if(await write(snapshot.rides,snapshot.version,snapshot))return reply({ok:true})
+  }
+  return fail('Live rides changed. Refresh and retry.',409)
+}

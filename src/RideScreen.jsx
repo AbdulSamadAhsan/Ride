@@ -85,6 +85,7 @@ export function RideScreen({plan, request, tracking, saved, update, storageError
   const reached = ride?.reachedStops ?? 0
   const searching = status === 'searching'
   const driver = ride && activeRide(ride) && ride.driver
+  const officeMatch=driver && (ride.assignedByAdmin || ride.adminOfferAccepted)
   const driverMap=useDriverMap(driver ? ride : undefined)
   const canRetry = status === 'expired' || status === 'cancelled'
   // Retrying starts a new booking. Active rides keep their original charges.
@@ -186,10 +187,17 @@ export function RideScreen({plan, request, tracking, saved, update, storageError
           <b>{driver.plate}</b>
         </div>}
         {ride?.driver && <DriverSafety key={'safety-'+ride.id+'-'+(ride.matchRound ?? 0)} ride={ride}/>}
-        {driver && status !== 'riding' && !!ride.matchRound && <p className="rs-note" role="status">
+        {officeMatch && status !== 'riding' && <div className="rs-draft" role="status">
+          <strong>{ride.adminOfferAccepted
+            ? (ride.matchRound ? 'Your new driver' : 'Your driver') + ' accepted an offer from Roam admin.'
+            : ride.matchRound ? 'Roam admin assigned a new driver.' : 'Roam admin assigned your driver.'}</strong>
+          <p>{ride.guest ? 'Ask your passenger to check the vehicle and plate.' : 'Check the vehicle and plate before getting in.'}
+            {!!ride.matchRound && <> Any earlier trip link has ended.{ride.pinRequired && ' Use the new start PIN.'}</>}</p>
+        </div>}
+        {driver && !officeMatch && status !== 'riding' && !!ride.matchRound && <p className="rs-note" role="status">
           A new driver accepted your ride. Check the new plate{ride.pinRequired ? ' and use the new start PIN' : ''}. Any earlier trip link has ended.
         </p>}
-        {driver && status !== 'riding' && !ride.matchRound && <p className="rs-note">{ride.guest
+        {driver && !officeMatch && status !== 'riding' && !ride.matchRound && <p className="rs-note">{ride.guest
           ? 'Ask your passenger to check the vehicle and plate before getting in.'
           : status === 'arrived'
             ? 'Check the vehicle and plate before getting in.'

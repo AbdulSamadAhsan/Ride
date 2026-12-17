@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import {randomBytes} from 'node:crypto'
 import test from 'node:test'
 import {makeDispatch} from '../api/dispatch.mjs'
+import {referralCode} from '../shared/rewards.mjs'
 import {adminGateway} from '../admin/api/admin.mjs'
 import {makeAccounts,memoryAccounts,passwordRecord} from '../shared/accounts.mjs'
 
@@ -24,10 +25,10 @@ const riderAuth=({key,token})=>({riderId:token,riderKey:key})
 async function fixture(remember=false) {
   const storage=memoryAccounts(),password=await adminPassword
   const cookies=new Map()
-  let now=Date.UTC(2026,11,14,12),rides=[],version=0,dispatch
+  let now=Date.UTC(2026,11,14,12),rides=[],version=0,dispatch,accounts
   function restart() {
-    dispatch=makeDispatch({
-      accounts:makeAccounts({storage,adminEmail:admin.email,adminPassword:password,now:()=>now}),
+    accounts=makeAccounts({storage,adminEmail:admin.email,adminPassword:password,now:()=>now})
+    dispatch=makeDispatch({accounts,
       now:()=>now,
       read:async()=>structuredClone({rides,version,archives:[]}),
       write:async(next,expected)=>{
@@ -50,7 +51,7 @@ async function fixture(remember=false) {
     }
     const raw=await response.text()
     assert.match(response.headers.get('cache-control'),/no-store/)
-    assert.doesNotMatch(raw,/"(?:password|passwordHash|owner|profile|cookieHash|sessions|hash|failures|riderKey)":/)
+    assert.doesNotMatch(raw,/"(?:password|passwordHash|owner|profile|sessionHash|cookieHash|sessions|hash|failures|riderKey)":/)
     if (!['setSuspension','adminAccounts'].includes(body.action) || !response.ok) {
       assert.ok(!raw.includes(reason),body.action+' leaked a private reason')
     }
@@ -74,7 +75,7 @@ async function fixture(remember=false) {
     action:'create',plan,token,historyToken:session.token,...riderAuth(session),
   },expected)
   const drive=(action,fields={},expected)=>send({action,...auth(d),...fields},expected)
-  return {send,office,list,initial,change,book,drive,restart,key,r,d,advance:ms=>{now+=ms},now:()=>now}
+  return {send,office,list,initial,change,book,drive,restart,key,r,d,storage,get accounts(){return accounts},advance:ms=>{now+=ms},now:()=>now}
 }
 
 test('only an authenticated admin can inspect or suspend an actual rider or driver account',async()=>{
@@ -177,4 +178,113 @@ test('suspending both parties does not strand an assigned trip or prevent secure
   assert.ok(ride.fare.paidAt)
   await f.book(f.r,secret(),403)
   await f.drive('list',{},403)
+})
+
+test('preset and custom deadlines take effect on the server and restore every permission at the exact deadline',async()=>{
+  const f=await fixture(true)
+  const until=f.now()+60_000
+  const driverUntil=f.now()+90_000
+  const {profile}=(await f.storage.read()).data.riders[0]
+  const code=referralCode(profile)
+  const wallet={action:'adminWallet',accountId:f.change('rider').accountId,key:f.key}
+  const dispatchers=()=>f.accounts.dispatchDrivers({key:f.key})
+  const before=await dispatchers()
+  assert.equal(before.length,1)
+  assert.equal(before[0].driverId,f.change('driver').accountId)
+  assert.deepEqual(before[0].driver,car)
+  assert.equal((await f.accounts.dispatchDrivers(auth(f.d))).status,401)
+  const riderChange={...f.change('rider'),durationMinutes:1,expectedChangedAt:null}
+  const {now,accounts}=await f.office(riderChange)
+  assert.equal(now,f.now())
+  assert.equal(accounts.find(a=>a.role==='rider').suspendedUntil,until)
+  await f.office({...f.change('driver'),suspendedUntil:driverUntil})
+  f.restart()
+  f.advance(59_999)
+  assert.ok((await f.list()).every(a=>a.suspended))
+  assert.equal(await f.accounts.activeRider(profile),false)
+  assert.equal(await f.accounts.repeatAccess(profile),'paused')
+  assert.equal(await f.accounts.referrer(code),undefined)
+  assert.equal((await f.accounts.walletRecipient(wallet)).status,409)
+  await f.book(f.r,secret(),403)
+  assert.deepEqual(await dispatchers(),[])
+  const vehicle={expectedPlate:car.plate,driver:{car:'Green Mini',plate:'ABC 440',vehicle:0}}
+  const doc={kind:'cnic',files:[{type:'image/png',data:'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACAQAAAABazTCJAAAADElEQVQI12NgYGAAAAAEAAEnNCcKAAAAAElFTkSuQmCC'}]}
+  await f.drive('addVehicle',vehicle,403)
+  await f.drive('uploadDocument',doc,403)
+  f.advance(1)
+  assert.equal(await f.accounts.activeRider(profile),true)
+  assert.equal(await f.accounts.repeatAccess(profile),true)
+  assert.equal(await f.accounts.referrer(code),profile)
+  assert.equal((await f.accounts.walletRecipient(wallet)).profile,profile)
+  const row=(await f.list()).find(a=>a.role==='rider')
+  assert.equal(row.suspended,false)
+  assert.equal(row.changedAt,until)
+  assert.equal(row.autoRestored,true)
+  assert.equal(row.reason,undefined)
+  assert.equal(row.suspendedUntil,undefined)
+  await f.office(riderChange,409)
+  await f.office(f.change('rider',false),409)
+  await f.send({action:'resumeRider',...auth(f.r)})
+  await f.send({action:'updateRider',...auth(f.r),name:'New name'})
+  const {ride}=await f.book()
+  await f.drive('list',{},403)
+  f.advance(30_000)
+  assert.deepEqual(await dispatchers(),before)
+  await f.drive('resumeDriver')
+  await f.drive('addVehicle',vehicle)
+  await f.drive('uploadDocument',doc)
+  await f.drive('list')
+  await f.drive('accept',{id:ride.id})
+  assert.ok((await f.list()).every(a=>!a.suspended && a.autoRestored))
+})
+
+test('invalid expiry settings are rejected and an expired suspension cannot alter its replacement',async()=>{
+  const f=await fixture()
+  const change=f.change('driver')
+  const end=f.now()+120_000
+  for(const fields of [
+    {suspendedUntil:null},{suspendedUntil:'tomorrow'},{suspendedUntil:f.now()},{suspendedUntil:f.now()-1},
+    {suspendedUntil:end+0.5},{suspendedUntil:Number.MAX_SAFE_INTEGER},{durationMinutes:0},
+    {durationMinutes:-1},{durationMinutes:1.5},{durationMinutes:'15'},{durationMinutes:null},
+    {durationMinutes:1,suspendedUntil:end},{durationMinutes:Number.MAX_SAFE_INTEGER},
+  ]) {
+    await f.send({...change,...fields,key:f.key},400)
+    await f.office({...change,...fields},400)
+  }
+  assert.deepEqual(await f.list(),f.initial)
+  await f.office({...change,suspendedUntil:end})
+  const restore={...f.change('driver',false),expectedChangedAt:f.now()}
+  await f.office({...restore,durationMinutes:10},400)
+  f.advance(10_000)
+  await f.office(restore)
+  f.advance(10_000)
+  await f.office({...change,expectedChangedAt:f.now()-10_000})
+  await f.office(restore,409)
+  f.advance(120_000)
+  const row=(await f.list()).find(a=>a.role==='driver')
+  assert.equal(row.suspended,true)
+  assert.equal(row.suspendedUntil,undefined)
+  await f.send({action:'loginDriver',...driver},403)
+  await f.office({...f.change('driver',false),expectedChangedAt:row.changedAt})
+  assert.equal((await f.send({action:'loginDriver',...driver})).token,f.d.token)
+})
+
+test('dispatch directory excludes signed-out drivers and rechecks admin authorization',async()=>{
+  const f=await fixture()
+  const list=()=>f.accounts.dispatchDrivers({key:f.key})
+  const [first]=await list()
+  const {sessionHash}=await f.accounts.authorize('driver',auth(f.d))
+  assert.match(sessionHash,/^[a-f0-9]{64}$/)
+  assert.notEqual(sessionHash,f.d.key.slice(3))
+  assert.deepEqual(first.sessions,[sessionHash])
+  const next=await f.send({action:'loginDriver',...driver})
+  assert.equal((await list())[0].sessions.length,2)
+  await f.drive('logoutDriver')
+  const [remaining]=await list()
+  assert.equal(remaining.sessions.length,1)
+  assert.ok(!remaining.sessions.includes(sessionHash))
+  await f.send({action:'logoutDriver',...auth(next)})
+  assert.deepEqual(await list(),[])
+  await f.office({action:'logoutAdmin'})
+  assert.equal((await list()).status,401)
 })
