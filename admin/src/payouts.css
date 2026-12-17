@@ -1,0 +1,25 @@
+.po-panel{padding:20px;margin-bottom:16px;overflow-wrap:anywhere}
+.po-panel .panel-title{padding:0;margin:0 0 9px}
+.po-panel .panel-title span,.po-panel summary{font-weight:700;font-size:14px}
+.po-panel p,.po-review p:not(.form-error),.po-review small,.po-row small{display:block;font-size:14px;color:var(--muted);margin:5px 0}
+.po-panel details{margin-top:14px}
+.po-row,.po-choices,.po-values,.po-check{display:flex;align-items:center;gap:12px}
+.po-row{border-top:1px solid var(--line);margin-top:14px;padding-top:14px;flex-wrap:wrap}
+.po-row div{flex:1;min-width:min(100%,196px)}
+.po-state{padding:5px 9px;font-weight:650;font-size:13px;border-radius:20px;color:#9c2f26;background:#fdecea}
+.po-state.confirmed{color:#12583a;background:#dcf6ee}
+.po-choices,.po-values{margin:16px 0;flex-wrap:wrap}
+.po-choices .secondary,.po-values span{flex:1;min-width:105px}
+.po-choices .secondary[aria-pressed=true]{background:#fff6d7;border-color:#f1ba18}
+.po-values{border-radius:12px;padding:14px;background:var(--paper);font-size:13px}
+.po-values strong{display:block;font-size:18px}
+.po-review input[type=text]{display:block;margin-top:5px;padding:10px;border:1px solid #c6cece;border-radius:10px;width:100%;font-size:16px}
+.po-check{margin:16px 0;align-items:flex-start;font-size:14px}
+.po-check input{flex-shrink:0;width:18px;height:18px;accent-color:#196642}
+.po-review .primary{width:100%;margin-top:8px}
+@media(max-width:560px){
+  .po-panel{padding:15px}
+  .po-row{gap:8px;justify-content:space-between}
+  .po-row div{flex-basis:100%}
+  .po-panel .panel-title{flex-wrap:wrap;gap:6px}
+}

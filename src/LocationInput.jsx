@@ -1,3 +1,4 @@
+import {tr} from './language.mjs'
 import { useEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowDownUp, ArrowUp, BriefcaseBusiness, House, LoaderCircle, MapPin, Navigation, Plane, Trash2, X } from 'lucide-react'
 import { searchLocal, searchRemote } from './places.js'
@@ -96,10 +97,10 @@ export function LocationInput({ pickup, near, stop, field, input, onChange, onSe
       <div className="place-control">
         {editingAddress ? <MapPin aria-hidden size={18}/> : <span className="point" aria-hidden="true">{stop?.number}</span>}
         <input role="combobox" maxLength={180} autoComplete="off" autoCorrect="off" spellCheck="false"
-          aria-label={editingAddress ? editingAddress + ' address' : pickup ? 'Pickup location' : stop ? 'Stop ' + stop.number : 'Destination'}
+          aria-label={editingAddress ? editingAddress + ' address' : pickup ? tr('Pickup location') : stop ? 'Stop ' + stop.number : tr('Destination')}
           aria-expanded={open} aria-controls={id + '-results'} aria-autocomplete="list"
           aria-activedescendant={open && active >= 0 ? id + active : undefined}
-          ref={input} placeholder={placeholder} value={locating ? 'Finding your location…' : field.text}
+          ref={input} placeholder={tr(placeholder)} value={locating ? 'Finding your location…' : field.text}
           onFocus={e => {
             if (field.place) e.target.select()
             setOpen(true)
@@ -128,7 +129,7 @@ export function LocationInput({ pickup, near, stop, field, input, onChange, onSe
             }}><X size={19} /></button>}
         {pickup && !editingAddress && !(field.text && open) &&
             <button type="button" className="field-icon" title="Use my current location"
-              aria-label="Use my current location" onClick={() => {setOpen(false); onGeo?.()}}>
+              aria-label={tr('Use my current location')} onClick={() => {setOpen(false); onGeo?.()}}>
               {locating ? <LoaderCircle className="spin" size={20}/> : <Navigation size={20} strokeWidth={1.95}/>}
             </button>}
         {onSwap &&

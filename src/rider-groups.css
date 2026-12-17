@@ -1,0 +1,26 @@
+.rg-open,.rg-line,.rg-actions,.rg-panel button{display:flex;align-items:center;gap:8px}
+.rg-open{width:100%;min-height:46px;padding:10px 13px;background:#eef5f1;border:1px solid #d4e7dd;color:#173e34;border-radius:12px;margin-bottom:14px;font-weight:700;font-size:15px;text-align:start}
+.rg-open svg{flex:none}
+.rg-open svg:last-child{margin-inline-start:auto}
+.rg-stack{display:grid;gap:12px;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
+.rg-panel{font-size:15px}
+.rg-line,.rg-actions{justify-content:space-between;flex-wrap:wrap}
+.rg-panel button{min-height:44px;justify-content:center;border-radius:11px;font-weight:700;margin:0;font-size:14px}
+.rg-panel button:disabled{opacity:.6}
+.rg-panel button:focus-visible,.rg-panel input:focus-visible,.rg-panel select:focus-visible{outline:3px solid #1883ac;outline-offset:2px}
+.rg-panel .primary,.rg-panel .secondary{height:auto;min-height:46px;padding:10px;margin:0}
+.rg-actions button{flex:1 1 120px}
+.rg-panel label{font-size:14px;font-weight:700}
+.rg-panel input,.rg-panel select{width:100%;min-height:46px;padding:10px 12px;font:inherit;font-size:16px;border-radius:10px;border:1px solid #bdc4c0;background:#fff;color:var(--ink);margin-top:6px}
+.modal-wrap .rg-panel h3{margin:3px 0 0;font-size:18px}
+.modal-wrap .rg-panel p:not(.error){font-size:14px;line-height:1.5;margin:0}
+.rg-panel .rg-card{border:1px solid #dadfdb;border-radius:16px;padding:14px;gap:8px}
+.rg-card small{font-size:13px;color:#4e5952}
+.rg-code,.rg-summary{border-radius:12px;background:#f3f5f4;padding:12px}
+.rg-summary{display:grid;gap:6px;background:#e7f6ee;color:#16593c;font-size:14px}
+.rg-summary strong{font-size:18px}
+.rg-code code{user-select:all;font-size:15px;font-weight:700}
+.rg-line button,.rg-code button{color:#146243}
+.rg-line .rg-send{background:var(--yellow);color:var(--ink);padding:8px 10px}
+.rg-member{border-top:1px solid var(--line);padding-top:8px}
+.rg-panel .rg-remove{color:#9b3129}

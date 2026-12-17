@@ -1,0 +1,43 @@
+.dt-launch{width:100%;min-width:0;flex-basis:100%;font-size:14px;line-height:1.4}
+.dt-actions,.dt-switch{display:grid;gap:6px;grid-template-columns:minmax(0,1fr) auto}
+.dt-actions{margin-top:10px}
+.dt-actions button,.dt-info,.dt-button,.dt-rest{display:flex;align-items:center;gap:7px;padding:10px 12px;border-radius:13px;background:#edf2f7;color:#1b344d;font-weight:700;text-align:left;overflow-wrap:anywhere;min-height:44px}
+.dt-actions .dt-sos{color:#a32627;background:#ffeded}
+.dt-launch svg,.dt-panel svg{flex-shrink:0}
+.dt-launch button:hover,.dt-button:hover{filter:brightness(.96)}
+.dt-info,.dt-rest{width:100%;margin-top:6px}
+.dt-info.dt-due,.dt-rest{background:#fff4cf;color:#725200}
+.dt-rest{display:block}
+.dt-rest svg{vertical-align:middle;margin-right:6px}
+.dt-rest .text-link{display:block;margin-top:7px}
+dialog:has(.dt-panel){scroll-padding-top:82px}
+dialog:has(.dt-panel) .modal-wrap{padding-top:0}
+dialog:has(.dt-panel) .modal-header{position:sticky;z-index:1;top:0;background:white;margin:0;padding:18px 0 14px}
+dialog:has(.dt-panel) .modal-header h2{font-size:clamp(20px,5vw,26px)}
+.dt-panel{font-size:15px;line-height:1.45;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.dt-switch{grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;background:var(--surface);border-radius:13px;padding:4px;margin-bottom:10px}
+.dt-switch button{min-height:43px;border-radius:10px;font-size:14px;font-weight:700;color:#555d66}
+.dt-switch button[aria-pressed=true]{background:white;color:var(--ink);box-shadow:0 1px 4px #10213418}
+.dt-panel label{display:block;font-weight:650;font-size:14px;min-width:0;margin-top:15px}
+.dt-panel input,.dt-panel select,.dt-panel textarea{display:block;min-width:0;width:100%;min-height:45px;padding:10px;margin-top:5px;font:500 16px/1.3 'DM Sans',sans-serif;color:var(--ink);background:white;border:1px solid #c5cdd5;border-radius:11px}
+.dt-panel textarea{resize:vertical}
+.dt-panel .primary,.dt-panel .secondary{margin-top:15px;min-height:46px;height:auto;padding:11px}
+.modal-wrap .dt-panel p:not(.error),.dt-panel small{display:block;font-size:13.5px;line-height:1.5;color:#545d65;margin-top:6px}
+.dt-panel .dt-private{margin-bottom:15px}
+.dt-panel p[role=status]{font-weight:650}
+.dt-goal{margin-bottom:12px;background:#e6f6ee;color:#144e38;border-radius:15px;padding:14px}
+.dt-goal progress{width:100%;height:10px;display:block;margin-top:9px;accent-color:#157345}
+.dt-amount,.dt-row{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.dt-amount b{font:800 24px/1.25 var(--heading);letter-spacing:-.035em}
+.dt-goal label{margin-top:9px}
+.dt-row{padding:12px 0;border-bottom:1px solid var(--line)}
+.dt-row span{flex:1;min-width:72px}
+.dt-row small{margin-top:2px}
+.dt-row .circle{flex:none;width:42px;height:42px}
+@media(max-width:760px){.dt-actions{margin-top:0}}
+@media(max-width:600px),(max-height:520px){
+  dialog:has(.dt-panel){width:100%;max-height:calc(100dvh - max(12px,env(safe-area-inset-top)));margin:auto auto 0;border-radius:22px 22px 0 0}
+  dialog:has(.dt-panel) .modal-wrap{padding:0 max(16px,5vw) calc(18px + env(safe-area-inset-bottom))}
+  dialog:has(.dt-panel) .modal-header{padding-block:12px}
+}
+@media(max-width:450px){.dt-switch{grid-template-columns:repeat(2,minmax(0,1fr))}}

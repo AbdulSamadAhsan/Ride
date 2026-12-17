@@ -21,7 +21,9 @@ export class DispatchError extends Error {
 }
 
 const riderActions=new Set(['cashTopUpStatus','requestTopUp','requestCashTopUp','create','status','cancel','cancelQuote','wallet','riderHistory','rate',
-  'messageRider','callRider','contactRider','shareTrip','endOtp','alertsRider','reportRide','resolveItem'])
+  'riderGroups','createGroup','joinGroup','leaveGroup','rotateGroupInvite','removeGroupMember','allocateGroupFunds',
+  'messageRider','callRider','contactRider','shareTrip','endOtp','alertsRider','reportRide','resolveItem',
+  'buyRiderPass','tipDriver','driverSafety','reportDriver','setDriverBlock','setDriverFavourite'])
 export async function dispatch(body) {
   try {
     const session=riderActions.has(body.action) ? riderSession() : undefined
@@ -31,7 +33,7 @@ export async function dispatch(body) {
       method: 'POST', headers: { 'Content-Type':'application/json' },
       keepalive: ('op' in body && body.op === 'end') || body.action.startsWith('logout'),
       cache:'no-store',redirect:'error',credentials:'same-origin',
-      body: JSON.stringify(payload), signal: AbortSignal.timeout('password' in body ? 25000 : 12000),
+      body: JSON.stringify(payload), signal: AbortSignal.timeout(body.action==='uploadDocument' ? 90000 : 'password' in body ? 25000 : 12000),
     })
     const result = await response.json()
     if (!response.ok) {

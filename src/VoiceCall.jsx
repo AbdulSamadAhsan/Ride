@@ -1,3 +1,4 @@
+import {tr} from './language.mjs'
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AudioLines, BellOff, BellRing, Mic, MicOff, Phone, PhoneCall, PhoneIncoming, PhoneOff, ShieldCheck, Volume2 } from 'lucide-react'
 import { PhoneOptions } from './PhoneOptions.jsx'
@@ -38,9 +39,9 @@ function RingControl({tone,expiresAt}) {
 export function CallButton({role,disabled}) {
   const open = useContext(Launch)
   if (!open) return null
-  const label = role === 'driver' ? 'Call rider' : 'Call driver'
+  const label = tr(role === 'driver' ? 'Call rider' : 'Call driver')
   return <><button type="button" className="voice-launch" disabled={disabled} aria-label={label} title={label} aria-haspopup="dialog" onClick={open}>
-    <Phone size={19} aria-hidden/>Call
+    <Phone size={19} aria-hidden/>{tr('Call')}
   </button>
   <CallAlertControl disabled={disabled}/>
   </>
@@ -263,10 +264,10 @@ function VoiceSession({ride,role,signal,share,phone,requested,dismiss,notificati
     <button type="button" onClick={()=>setHidden(false)} aria-label="Return to call">
       <AudioLines size={18}/><span>{name}</span><Duration started={started}/>
     </button>
-    <button type="button" aria-label={muted ? 'Unmute' : 'Mute'} onClick={toggleMute}>
+    <button type="button" aria-label={tr(muted ? 'Unmute' : 'Mute')} onClick={toggleMute}>
       {muted ? <MicOff size={19}/> : <Mic size={19}/>}
     </button>
-    <button type="button" aria-label="End call" onClick={()=>finish()}><PhoneOff size={18}/></button>
+    <button type="button" aria-label={tr('End call')} onClick={()=>finish()}><PhoneOff size={18}/></button>
   </div>
 
   const status = phase === 'finished' && failed && !incoming ? 'Call unavailable' : incoming ? 'Incoming call' : phase === 'finished' ? 'Call ended' : elsewhere ? 'Call in progress' :
@@ -294,20 +295,20 @@ function VoiceSession({ride,role,signal,share,phone,requested,dismiss,notificati
         <RingControl key={call.id} tone={incoming?'ringtone':'ringback'} expiresAt={call.expiresAt}/>}
       {(incoming || (phase==='idle' && !elsewhere)) && <div className="voice-help">
         <ShieldCheck size={19} aria-hidden/>
-        <span>Voice calls use your microphone and keep your number private. The other person may see your IP address.</span>
+        <span>{tr('Voice calls use your microphone and keep your number private. The other person may see your IP address.')}</span>
       </div>}
       {blocked && live && <button type="button" className="voice-play" onClick={()=>current.current?.peer.play()}>
-        <Volume2 size={18}/>Play audio
+        <Volume2 size={18}/>{tr('Play audio')}
       </button>}
       <div className="voice-controls">
         {incoming ? <>
-          <button className="voice-stop" onClick={()=>finish()}><PhoneOff size={19}/>Decline</button>
-          <button className="voice-answer" onClick={()=>start(true)}><Phone size={19}/>Answer</button>
+          <button className="voice-stop" onClick={()=>finish()}><PhoneOff size={19}/>{tr('Decline')}</button>
+          <button className="voice-answer" onClick={()=>start(true)}><Phone size={19}/>{tr('Answer')}</button>
         </> : live || dialing || elsewhere ? <>
-          {live && <button aria-pressed={muted} onClick={toggleMute}>{muted ? <MicOff size={19}/> : <Mic size={19}/>}{muted ? 'Unmute' : 'Mute'}</button>}
-          <button className="voice-stop" onClick={()=>finish()}><PhoneOff size={19}/>End call</button>
-        </> : phase === 'finished' ? <button onClick={close}>Done</button> :
-          <button className="voice-start" onClick={()=>start(false)}><PhoneCall size={18}/>Start call</button>}
+          {live && <button aria-pressed={muted} onClick={toggleMute}>{muted ? <MicOff size={19}/> : <Mic size={19}/>}{tr(muted ? 'Unmute' : 'Mute')}</button>}
+          <button className="voice-stop" onClick={()=>finish()}><PhoneOff size={19}/>{tr('End call')}</button>
+        </> : phase === 'finished' ? <button onClick={close}>{tr('Done')}</button> :
+          <button className="voice-start" onClick={()=>start(false)}><PhoneCall size={18}/>{tr('Start call')}</button>}
       </div>
       {!notificationOnly && !incoming && !elsewhere && (phase==='idle' || phase==='finished') &&
         <PhoneOptions share={share} phone={phone} phones={ride.phones} role={role} fallback={phase==='finished' && failed}/>}

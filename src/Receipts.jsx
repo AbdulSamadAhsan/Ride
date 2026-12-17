@@ -1,5 +1,7 @@
+import {tr} from './language.mjs'
 import { useEffect, useState } from 'react'
-import { ArrowRight, ArrowRightLeft, Banknote, Bookmark, Check, ChevronRight, CircleCheck, Clock3, History, LoaderCircle, ReceiptText, RotateCcw, Star } from 'lucide-react'
+import { createPortal, flushSync } from 'react-dom'
+import { ArrowRight, ArrowRightLeft, Banknote, Bookmark, Check, ChevronRight, CircleCheck, Clock3, History, LoaderCircle, Printer, ReceiptText, RotateCcw, Star } from 'lucide-react'
 import { Car, Modal } from './Shared.jsx'
 import { dispatch, displayRating, historyToken } from './dispatch.js'
 import { countLabel, vehicleFor } from './rides.js'
@@ -10,8 +12,14 @@ import { HistoryAccess } from './HistoryAccess.jsx'
 import { riderSession } from './rider-scope.mjs'
 import { dateStamp as stamp } from './time.js'
 import { RiderCases } from './TripCases.jsx'
+import { DriverSafety } from './DriverSafety.jsx'
+import { WalletTip } from './WalletTip.jsx'
+import { RideTools } from './RideTools.jsx'
 import { cashEntry, CashChange, RiderWallet, WalletCredit, WalletPayment } from './Wallet.jsx'
 import { CashTopUp, collectorLabel, visibleCashTopUp } from './CashTopUp.jsx'
+import { ReferralPanel } from './ReferralPanel.jsx'
+import { RiderPass } from './RiderPass.jsx'
+import { RiderGroups } from './RiderGroups.jsx'
 import { WalletTopUp } from './WalletTopUp.jsx'
 import { changeLabel, PassengerChangeReceipt, PassengerTransfer } from './PassengerChange.jsx'
 
@@ -20,8 +28,8 @@ const reference = (ride) => ride.id.slice(0,8).toUpperCase()
 
 function PaymentStatus({fare}) {
   return fare.paidAt
-    ? <span className="payment-tag paid"><CircleCheck size={14}/>Paid</span>
-    : <span className="payment-tag"><Clock3 size={14}/>Due</span>
+    ? <span className="payment-tag paid"><CircleCheck size={14}/>{tr('Paid')}</span>
+    : <span className="payment-tag"><Clock3 size={14}/>{tr('Due')}</span>
 }
 
 function Total({fare,driver=false}) {
@@ -33,10 +41,10 @@ function Total({fare,driver=false}) {
   </div>
 }
 
-export function RiderCharges({fare,driver=false}) {
+export function RiderCharges({fare,driver=false,print=false}) {
   if (fare.subtotalCents === undefined) return null
   return <>
-    <div className="receipt-subtotal"><dt>Fare before tax</dt><dd>{money(fare.subtotalCents)}</dd></div>
+    <div className="receipt-subtotal"><dt>{tr('Fare before tax')}</dt><dd>{money(fare.subtotalCents)}</dd></div>
     {fare.commissionCents !== undefined &&
       <div><dt>{driver ? 'Rider commission' : 'Commission'} · {fare.commissionPercent}%</dt><dd>{money(fare.commissionCents)}</dd></div>}
     {fare.gstCents !== undefined &&
@@ -47,7 +55,7 @@ export function RiderCharges({fare,driver=false}) {
       <div><dt>{driver ? 'Rider airport fee' : 'Airport fee'} · {fare.airportPercent}%</dt><dd>{money(fare.airportCents)}</dd></div>}
     {!!fare.waitingCents && <div><dt>Pickup waiting · {fare.waitingMinutes} min</dt><dd>{money(fare.waitingCents)}</dd></div>}
     {!!fare.discountCents &&
-      <div className="receipt-discount"><dt>Promo · {fare.promoCode}</dt><dd>−{money(fare.discountCents)}</dd></div>}
+      <div className="receipt-discount"><dt>{print ? 'Discount' : 'Promo · '+fare.promoCode}</dt><dd>−{money(fare.discountCents)}</dd></div>}
     {!!fare.priorFeeCents && (fare.priorFeeCents > (fare.priorPenaltyCents ?? 0)) &&
       <div><dt>{driver ? 'Earlier fees' : 'Earlier cancellation fees'}</dt><dd>{money(fare.priorFeeCents - (fare.priorPenaltyCents ?? 0))}</dd></div>}
     {!!fare.priorPenaltyCents && <div><dt>{driver ? 'Earlier fees' : 'Dispute penalty'}</dt><dd>{money(fare.priorPenaltyCents)}</dd></div>}
@@ -61,21 +69,87 @@ export function CancellationSummary({ride}) {
     <strong>{by==='expiry' ? 'Request expired' : by==='driver' ? 'Your driver cancelled' : 'You cancelled'}</strong>
     <dl className="fare-lines">
       <div><dt>Cancellation fee</dt><dd>{money(chargeCents)}</dd></div>
-      {walletPaidCents>0 && <div><dt>Paid from wallet</dt><dd>{money(walletPaidCents)}</dd></div>}
+      {walletPaidCents>0 && <div><dt>{tr('Paid from wallet')}</dt><dd>{money(walletPaidCents)}</dd></div>}
       {deferredCents>0 && <div><dt>Carried to next ride</dt><dd>{money(deferredCents)}</dd></div>}
       {releasedCents>0 && <div className="receipt-discount"><dt>Wallet hold released</dt><dd>{money(releasedCents)}</dd></div>}
     </dl>
   </section>
 }
 
-function Breakdown({fare,driver=false}) {
+function Breakdown({fare,driver=false,print=false}) {
   return <dl className="fare-lines">
-    <div><dt>Base fare</dt><dd>{money(fare.baseCents)}</dd></div>
+    <div><dt>{tr('Base fare')}</dt><dd>{money(fare.baseCents)}</dd></div>
     <div><dt>Distance · {fare.km} km</dt><dd>{money(fare.distanceCents)}</dd></div>
     <div><dt>Time · {fare.minutes} min</dt><dd>{money(fare.timeCents)}</dd></div>
     {fare.minimumCents > 0 && <div><dt>Minimum fare adjustment</dt><dd>{money(fare.minimumCents)}</dd></div>}
-    <RiderCharges fare={fare} driver={driver}/>
+    <RiderCharges fare={fare} driver={driver} print={print}/>
   </dl>
+}
+
+// Print an explicit projection of one receipt outside the nested history
+// dialogs. The rider copy never includes the driver's earnings or deductions.
+function ReceiptPaper({ride,driver}) {
+  const {plan,fare,earnings} = ride
+  const balance = cashPortion(fare)
+  const paidBy = fare.walletPaidCents && balance ? 'Wallet and cash' : methodLabel[fare.method]
+  return <article className="rp-receipt">
+    <div className="rp-heading">
+      <strong>Roam</strong>
+      <span>{driver ? 'Driver' : 'Rider'} receipt · {reference(ride)}</span>
+    </div>
+    <p>{stamp(ride.expiresAt)} · {vehicleFor(plan.vehicle,ride.category).title} · {countLabel(plan.riders)}</p>
+    <dl className="rp-itinerary">
+      <div><dt>Pickup</dt><dd>{plan.pickup.name}</dd></div>
+      {plan.stops?.map((s,i)=><div key={i}><dt>Stop {i+1}</dt><dd>{s.name}</dd></div>)}
+      <div><dt>Drop-off</dt><dd>{plan.dropoff.name}</dd></div>
+      {!!ride.driver && <div><dt>{tr('Driver')}</dt><dd>{ride.driver.name} · {ride.driver.car} · {ride.driver.plate}</dd></div>}
+    </dl>
+    <h2>Fare breakdown · PKR</h2>
+    <Breakdown fare={fare} driver={driver} print/>
+    <dl className="rp-totals">
+      <div><dt>{tr('Total fare')}</dt><dd>{money(fare.totalCents)}</dd></div>
+      {!!fare.walletPaidCents && <div><dt>{tr('Paid from wallet')}</dt><dd>{money(fare.walletPaidCents)}</dd></div>}
+      {!!fare.walletPaidCents && !!balance && fare.paidAt && <div><dt>Paid in cash</dt><dd>{money(balance)}</dd></div>}
+      {!fare.paidAt && <div><dt>Amount due</dt><dd>{money(balance)}</dd></div>}
+      {!driver && !!fare.tipCents && <div><dt>Separate wallet tip</dt><dd>{money(fare.tipCents)}</dd></div>}
+      {!!fare.cashReceivedCents && <div><dt>Cash received</dt><dd>{money(fare.cashReceivedCents)}</dd></div>}
+      {!driver && !!fare.loyaltyCents && <div><dt>Loyalty credit to wallet</dt><dd>+{money(fare.loyaltyCents)}</dd></div>}
+      {!driver && !!fare.referralRewardCents && <div><dt>Reward sent to referrer</dt><dd>{money(fare.referralRewardCents)}</dd></div>}
+      {!!fare.walletCreditCents && <div><dt>Change added to wallet</dt><dd>{money(fare.walletCreditCents)}</dd></div>}
+      {fare.passengerChange && <div><dt>Change returned to passenger</dt><dd>{money(fare.passengerChange.amountCents)}</dd></div>}
+    </dl>
+    <p>{fare.paidAt ? ['Paid',paidBy,stamp(fare.paidAt)].filter(Boolean).join(' · ') : 'Payment pending'}</p>
+    {driver && earnings && <>
+      <h2>Driver earnings</h2>
+      <DriverEarnings amounts={earnings} paid={!!fare.paidAt} subtotalCents={fare.subtotalCents ?? fare.totalCents}/>
+    </>}
+  </article>
+}
+
+export function PrintReceipt({ride,driver=false}) {
+  const [printing,setPrinting] = useState(false)
+  const [error,setError] = useState('')
+  useEffect(()=>{
+    if (!printing) return
+    const end=()=>setPrinting(false)
+    window.addEventListener('afterprint',end)
+    return ()=>window.removeEventListener('afterprint',end)
+  },[printing])
+  function print() {
+    setError('')
+    try {
+      flushSync(()=>setPrinting(true))
+      window.print()
+    } catch {
+      setPrinting(false)
+      setError('Printing is unavailable in this browser. Open the receipt in your device’s browser and try again.')
+    }
+  }
+  return <>
+    <button type="button" className="rp-button" onClick={print}><Printer size={17} aria-hidden/>{tr('Print / Save PDF')}</button>
+    {error && <p role="alert" className="error">{error}</p>}
+    {printing && createPortal(<ReceiptPaper ride={ride} driver={driver}/>,document.body)}
+  </>
 }
 
 function PaymentNote({fare,forGuest}) {
@@ -93,10 +167,12 @@ export function RiderFare({fare,forGuest}) {
     <Total fare={fare}/>
     <WalletPayment fare={fare}/>
     <PaymentNote fare={fare} forGuest={forGuest}/>
+    {!!fare.loyaltyCents && <p className="history-credit">Loyalty credit to wallet <b>+{money(fare.loyaltyCents)}</b></p>}
+    {!!fare.referralRewardCents && <p className="payment-note">Your referrer received {money(fare.referralRewardCents)} from Roam.</p>}
     <WalletCredit fare={fare} driver={false}/>
     <PassengerChangeReceipt fare={fare}/>
     <details>
-      <summary><ReceiptText size={17}/>Fare breakdown<ChevronRight size={17}/></summary>
+      <summary><ReceiptText size={17}/>{tr('Fare breakdown')}<ChevronRight size={17}/></summary>
       <Breakdown fare={fare}/>
       <p className="payment-note">Based on the distance and time estimated at booking.</p>
     </details>
@@ -174,7 +250,7 @@ export function ReceiptDialog({ride,driver,close,back,onUpdate,rebook,riderAcces
       {canCollect && confirm ? <>
         {!fare.walletPaidCents && <>
           <p className="payment-prompt">How did you receive the fare?</p>
-          <div className="payment-methods" role="group" aria-label="Payment method">
+          <div className="payment-methods" role="group" aria-label={tr('Payment method')}>
             {(['cash','transfer']).map(option=>
               <button key={option} disabled={busy} aria-pressed={option===method} onClick={()=>{
                 if (option !== method) {changeCash();setMethod(option)}
@@ -191,7 +267,7 @@ export function ReceiptDialog({ride,driver,close,back,onUpdate,rebook,riderAcces
           : cash === undefined && <p className="note">Confirm only after receiving {money(due)}{fare.walletPaidCents ? ' in cash' : ''} from the {ride.guest ? 'passenger' : 'rider'}. This records the payment for both of you.</p>}
         {error && <p className="error" role="alert">{error}{passengerChange && ' If you already sent the change, retry only the collection confirmation.'}</p>}
         <button className="primary" disabled={busy || !ready} onClick={collect}>
-          {busy ? <><LoaderCircle size={19} className="spin"/>Recording…</> : <>Confirm collection <Check size={18}/></>}
+          {busy ? <><LoaderCircle size={19} className="spin"/>Recording…</> : <>{tr('Confirm collection')} <Check size={18}/></>}
         </button>
       </> : <>
         {fare && <>
@@ -199,19 +275,22 @@ export function ReceiptDialog({ride,driver,close,back,onUpdate,rebook,riderAcces
           {(!driver || fare.paidAt) && <PaymentNote fare={fare} forGuest={!!ride.guest}/>}
           <WalletCredit fare={fare} driver={!!driver}/>
           <PassengerChangeReceipt fare={fare}/>
+          {!driver && <WalletTip ride={ride} access={riderAccess} onUpdate={onUpdate}/>}
           <CashTopUp ride={ride} driver={driver} access={riderAccess} onUpdate={onUpdate}/>
           <Breakdown fare={fare} driver={!!driver}/>
           {!driver && <p className="payment-note">Based on the distance and time estimated at booking.</p>}
         </>}
         <TripDetails ride={ride} driver={!!driver} score={counterpartScore}/>
+        {fare && <PrintReceipt ride={ride} driver={!!driver}/>}
+        {!driver && ride.driver && <DriverSafety ride={ride} access={riderAccess}/>}
         {ride.status==='completed' && <RideRating driver={driver} ride={ride} onRated={onUpdate} access={riderAccess}/>}
         {canCollect ? <>
-          <button className="primary" onClick={()=>setConfirm(true)}><Banknote size={21}/>Collect fare</button>
+          <button className="primary" onClick={()=>setConfirm(true)}><Banknote size={21}/>{tr('Collect fare')}</button>
           <button className="later" onClick={close}>Later</button>
         </> : !driver && rebook ? <>
-          <button className="primary" onClick={()=>rebook({...ride.plan,when:null})}><RotateCcw size={18}/>Book again</button>
-          <button className="later" onClick={close}>Done</button>
-        </> : <button className="primary" onClick={close}>Done <Check size={18}/></button>}
+          <button className="primary" onClick={()=>rebook({...ride.plan,when:null})}><RotateCcw size={18}/>{tr('Book again')}</button>
+          <button className="later" onClick={close}>{tr('Done')}</button>
+        </> : <button className="primary" onClick={close}>{tr('Done')} <Check size={18}/></button>}
       </>}
     </div>
   </Modal>
@@ -223,7 +302,7 @@ function HistoryItem({ride,select,walletOnly,driver}) {
   const vehicle = vehicleFor(plan.vehicle,ride.category)
   const outgoing = ride.rating ?? ride.riderRating
   return <button className="history-item" onClick={select}>
-    <span className="history-date">{stamp(walletOnly && fare?.paidAt ? fare.paidAt : ride.expiresAt)} · {reference(ride)}</span>
+    <span className="history-date">{stamp(walletOnly && fare?.paidAt ? fare.tippedAt ?? fare.paidAt : ride.expiresAt)} · {reference(ride)}</span>
     {fare ? <PaymentStatus fare={fare}/> : <span className="history-state">{
       ride.status === 'cancelled' ? 'Cancelled' : ride.status === 'expired' ? 'Expired' : 'Completed'
     }</span>}
@@ -247,12 +326,14 @@ function HistoryItem({ride,select,walletOnly,driver}) {
     {!!cancellation?.walletPaidCents && <span className="history-credit history-debit">Cancellation fee from wallet <b>−{money(cancellation.walletPaidCents)}</b></span>}
     {!!cancellation?.deferredCents && <span className="history-credit history-debit">Fee carried to next ride <b>{money(cancellation.deferredCents)}</b></span>}
     {!!cancellation?.releasedCents && <span className="history-credit">Wallet hold released <b>{money(cancellation.releasedCents)}</b></span>}
+    {!!fare?.tipCents && <span className={driver?'history-credit':'history-credit history-debit'}>Wallet tip <b>{driver?'+':'−'}{money(fare.tipCents)}</b></span>}
     {!!fare?.walletPaidCents && <span className="history-credit history-debit">Wallet payment <b>−{money(fare.walletPaidCents)}</b></span>}
     {!!fare?.walletPaidCents && !fare.paidAt && <span className="history-credit">Cash due <b>{money(cashPortion(fare))}</b></span>}
     {deposit && <span className="history-credit">
       Cash top-up · {collectorLabel(deposit) && collectorLabel(deposit)+' · '}{deposit.status==='pending' ? 'Pending admin approval' : deposit.status==='confirmed' ? 'Credited' : 'Rejected'}
       <b>{!driver && deposit.status==='confirmed' && '+'}{money(deposit.amountCents)}</b>
     </span>}
+    {!driver && !!fare?.loyaltyCents && <span className="history-credit">Loyalty credit <b>+{money(fare.loyaltyCents)}</b></span>}
     {!!fare?.walletCreditCents && <span className="history-credit">Wallet credit <b>+{money(fare.walletCreditCents)}</b></span>}
     {fare?.passengerChange && <span className="history-credit">Passenger change · {changeLabel[fare.passengerChange.method]}
       <b>{money(fare.passengerChange.amountCents)}</b></span>}
@@ -280,6 +361,8 @@ export function RideHistory(props) {
 
 function HistoryList({driver,onUpdate,rebook,latest,access,walletOnly,toggleWallet}) {
   const [rides,setRides] = useState()
+  const [referrals,setReferrals] = useState()
+  const [riderPass,setRiderPass] = useState()
   const [topUps,setTopUps] = useState([])
   const [accounts,setAccounts] = useState({revision:0})
   const [balance,setBalance] = useState(0)
@@ -320,6 +403,8 @@ function HistoryList({driver,onUpdate,rebook,latest,access,walletOnly,toggleWall
           cursor = next.nextCursor
         }
         if (!stopped) {
+          setReferrals({program:result.rewards,credits:result.referralCredits})
+          setRiderPass(result.riderPass)
           setTopUps(result.topUps ?? [])
           setAccounts(result.topUpAccounts ?? {revision:0})
           // An admin credit can arrive without a pending transfer request.
@@ -348,10 +433,12 @@ function HistoryList({driver,onUpdate,rebook,latest,access,walletOnly,toggleWall
     }
     load()
     document.addEventListener('visibilitychange',load)
+    window.addEventListener('online',load)
     return ()=>{
       stopped = true
       window.clearTimeout(timer)
       document.removeEventListener('visibilitychange',load)
+      window.removeEventListener('online',load)
     }
   },[key,access,refresh,latest,pages,choice,walletOnly])
 
@@ -363,26 +450,32 @@ function HistoryList({driver,onUpdate,rebook,latest,access,walletOnly,toggleWall
     setRefresh(n=>n+1)
   }
   return <div className="history-body">
-    {error && <div className="error" role="alert">{error} <button className="text-link" onClick={()=>setRefresh(refresh+1)}>Retry</button></div>}
-    {!rides && !error && <div className="history-loading" role="status"><LoaderCircle size={18} className="spin"/>Loading rides…</div>}
+    {error && <div className="error" role="alert">{tr(error)} <button className="text-link" onClick={()=>setRefresh(refresh+1)}>{tr('Retry')}</button></div>}
+    {!rides && !error && <div className="history-loading" role="status"><LoaderCircle size={18} className="spin"/>{tr('Loading rides…')}</div>}
     {rides && !walletOnly && (!driver || !rides.length) && <div className="history-rating">
-      {driver ? 'Your driver rating' : 'Your rider rating'}
+      {tr(driver ? 'Your driver rating' : 'Your rider rating')}
       <PersonScore role={driver ? 'driver' : 'rider'} score={ratings}/>
     </div>}
     {rides && !driver && <RiderWallet balance={balance} held={held} active={walletOnly} toggle={toggleWallet}/>}
+    {rides && !driver && riderPass && riderSession()?.id===access && <RiderPass key={'pass-'+access} token={access}
+      pass={riderPass} balance={balance} refresh={()=>setRefresh(n=>n+1)}/>}
+    {rides && !driver && access===historyToken() && riderSession() && <ReferralPanel {...referrals} walletOnly={walletOnly}/>}
     {rides && !driver && access===historyToken() && <WalletTopUp token={access} items={topUps} accounts={accounts}
       signedIn={!!riderSession()} active={walletOnly} onRefresh={()=>setRefresh(n=>n+1)}/>}
+    {rides && !driver && riderSession()?.id===access && <RiderGroups key={access} token={access} refreshHistory={()=>setRefresh(n=>n+1)}/>}
+    {rides && !driver && !walletOnly && <DriverSafety access={access}/>}
+    {!driver && !walletOnly && access && <RideTools access={access}/>}
     {!driver && pendingFee>pendingPenalty && <div className="history-fee">Cancellation fees for your next ride <strong>{money(pendingFee-pendingPenalty)}</strong></div>}
     {!driver && pendingPenalty>0 && <div className="history-fee">Dispute penalty for your next ride <strong>{money(pendingPenalty)}</strong></div>}
     {walletOnly && !!rides?.length && <div className="history-wallet-note">Select a trip to review payments, cash top-ups, change, penalties and cancellation charges.</div>}
-    {rides?.length===0 && !(walletOnly && topUps.length) && <div className="history-empty">
+    {rides?.length===0 && !(walletOnly && (topUps.length || referrals?.credits?.length)) && <div className="history-empty">
       <span><History size={30}/></span>
-      <h3>{walletOnly ? 'No wallet activity yet' : 'No past rides yet'}</h3>
+      <h3>{tr(walletOnly ? 'No wallet activity yet' : 'No past rides yet')}</h3>
       <p>{walletOnly ? 'Ask your driver to add your cash change to your wallet.' : driver ? 'Your assigned trips will appear here after they end.' : 'After a ride ends, you can find its receipt here. You can dispute a ride or fare once the trip is complete.'}</p>
     </div>}
     {!!rides?.length && <>
       {driver && <EarningsSummary rides={rides} ratings={ratings} totals={totals}/>}
-      <p className="history-caption">{walletOnly ? 'Wallet activity' : 'All trips'} · Most recent first</p>
+      <p className="history-caption">{tr(walletOnly ? 'Wallet activity' : 'All trips')} · {tr('Most recent first')}</p>
       {!driver && !walletOnly && !rides.slice(0,pageSize).some(r=>r.status==='completed') &&
         <p className="history-caption">Look for “Dispute ride or fare” under a completed ride.</p>}
       <div className="history-list">
@@ -412,9 +505,9 @@ function HistoryList({driver,onUpdate,rebook,latest,access,walletOnly,toggleWall
 
 export function RideLibrary({children,history,setHistory,rebook,onRated,latest}) {
   return <>
-    <div className="library-tabs" role="group" aria-label="My rides">
-      <button aria-pressed={history} onClick={()=>setHistory(true)}><History size={18}/>History</button>
-      <button aria-pressed={!history} onClick={()=>setHistory(false)}><Bookmark size={17}/>Saved plans</button>
+    <div className="library-tabs" role="group" aria-label={tr('My rides')}>
+      <button aria-pressed={history} onClick={()=>setHistory(true)}><History size={18}/>{tr('History')}</button>
+      <button aria-pressed={!history} onClick={()=>setHistory(false)}><Bookmark size={17}/>{tr('Saved plans')}</button>
     </div>
     {history ? <RideHistory onUpdate={onRated} rebook={rebook} latest={latest}/> : <div className="saved-panel">{children}</div>}
   </>

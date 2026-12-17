@@ -1,0 +1,163 @@
+import { useEffect, useRef, useState } from 'react'
+import { LogOut, Plus, RefreshCw } from 'lucide-react'
+import { Brand } from './Brand.jsx'
+import { Dialog } from './Dialog.jsx'
+import { Records } from './Records.jsx'
+import { DriverReview } from './DriverReview.jsx'
+import { Review } from './Review.jsx'
+import { AccessError, decide, manageTeam, staffQueue } from './client.js'
+import './security.css'
+
+const roles={
+  verification:{name:'Verification',pages:['Driver documents'],scope:'Inspect and approve or reject pending driver documents.'},
+  support:{name:'Support',pages:['Driver reports'],scope:'Review pending driver reports and reply to riders.'},
+  finance:{name:'Finance',pages:['Payments','Wallet top-ups'],scope:'Confirm or reject pending driver payments and rider top-up requests.'},
+}
+
+export function Team({access,close,logout}) {
+  const [data,setData]=useState()
+  const [role,setRole]=useState('verification')
+  const [edit,setEdit]=useState()
+  const [busy,setBusy]=useState(false)
+  const [error,setError]=useState('')
+  const [notice,setNotice]=useState('')
+  const [retry,setRetry]=useState(0)
+  const submitting=useRef(false)
+  useEffect(()=>{
+    let active=true
+    manageTeam(access).then(result=>{if(active)setData(result)}).catch(e=>{
+      if(!active)return
+      if(e instanceof AccessError)logout(e.message)
+      else setError(e.message)
+    })
+    return ()=>{active=false}
+  },[access,retry])
+  function choose(member) {
+    setEdit(member)
+    setNotice('')
+    setError('')
+    setRole('verification')
+  }
+  async function submit(event) {
+    event.preventDefault()
+    if(submitting.current)return
+    const form=event.currentTarget
+    const fields=Object.fromEntries(new FormData(form))
+    submitting.current=true
+    setBusy(true)
+    setError('')
+    form.querySelectorAll('input[type=password],input[name=code]').forEach(field=>{field.value=''})
+    try {
+      const next=await manageTeam(access,edit.id?'revokeStaff':'createStaff',{...fields,id:edit.id})
+      setData(next)
+      setNotice(edit.id?'Access revoked. Their admin sessions are closed.':'Team member added. Share the sign-in details privately.')
+      setEdit(undefined)
+    } catch(e) {
+      if(e instanceof AccessError)logout(e.message)
+      else setError(e.message)
+    } finally {
+      submitting.current=false
+      setBusy(false)
+    }
+  }
+  return <Dialog title={!edit?'Admin team':edit.id?'Revoke access':'Add team member'} busy={busy} close={()=>{if(!submitting.current)close()}}>
+    <div className="account-security">
+      {!data ? error ? <button className="secondary" onClick={()=>{setError('');setRetry(n=>n+1)}}>Retry</button>
+        : <p role="status">Loading team…</p>
+      : !edit ? <>
+        <p>Give each team member a separate sign-in and one review queue. Only the owner can manage the team and security settings.</p>
+        <button className="primary" onClick={()=>choose({})}><Plus size={17}/>Add team member</button>
+        {notice&&<p role="status">{notice}</p>}
+        {!data.staff.length&&<p>No team members yet.</p>}
+        {data.staff.map(member=><div className="team-row" key={member.id}>
+          <div><strong dir="auto">{member.name}</strong><p>{member.email}</p><small>{roles[member.role].name}</small></div>
+          <button className="secondary" aria-label={'Revoke access for '+member.email} onClick={()=>choose(member)}>Revoke</button>
+        </div>)}
+      </> : <form onSubmit={submit} aria-busy={busy}>
+        {edit.id ? <p>End all admin sessions for <strong>{edit.email}</strong> and remove their access?</p> : <>
+          <label>Full name<input name="name" autoComplete="off" maxLength={40} required/></label>
+          <label>Staff email<input name="email" autoComplete="off" type="email" maxLength={254} required/></label>
+          <label>Role<select name="role" value={role} onChange={e=>setRole(e.target.value)}>
+            {Object.entries(roles).map(([key,item])=><option value={key} key={key}>{item.name}</option>)}
+          </select></label>
+          <p>{roles[role].scope}</p>
+          <label>Staff password<input name="newPassword" type="password" autoComplete="new-password" minLength={6} maxLength={128}
+            placeholder="At least 6 characters" required/></label>
+          <p>This member signs in with their own email and password. Keep your owner credentials private.</p>
+        </>}
+        <label>Your owner password<input type="password" name="password" required autoComplete="current-password" minLength={6} maxLength={128}/></label>
+        {data.enabled&&<label>Authenticator code<input name="code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6}
+          autoComplete="one-time-code" required placeholder="Fresh 6-digit code"/></label>}
+        <div className="security-buttons">
+          <button type="button" disabled={busy} className="secondary" onClick={()=>choose(undefined)}>Back</button>
+          <button type="submit" disabled={busy} className="primary">{busy?'Saving…':edit.id?'Revoke access':'Create account'}</button>
+        </div>
+      </form>}
+      {error&&<div role="alert" className="form-error">{error}</div>}
+    </div>
+  </Dialog>
+}
+
+export function StaffDashboard({session,logout}) {
+  const {staffRole,key,name}=session
+  const role=roles[staffRole]
+  const [page,setPage]=useState(role.pages[0])
+  const [data,setData]=useState(session.data)
+  const [selected,setSelected]=useState()
+  const [loading,setLoading]=useState(false)
+  const [message,setMessage]=useState('')
+  const [error,setError]=useState('')
+  const version=useRef(0)
+  async function refresh() {
+    const attempt=++version.current
+    setLoading(true)
+    try {
+      const result=await staffQueue(key,staffRole)
+      if(attempt!==version.current)return
+      setData(result)
+      setError('')
+    } catch(e) {
+      if(attempt!==version.current)return
+      if(e instanceof AccessError)logout(e.message)
+      else setError(e.message)
+    } finally {if(attempt===version.current)setLoading(false)}
+  }
+  useEffect(()=>{
+    if(selected)return
+    const update=()=>{if(!document.hidden)void refresh()}
+    const timer=setInterval(update,60000)
+    document.addEventListener('visibilitychange',update)
+    return ()=>{clearInterval(timer);document.removeEventListener('visibilitychange',update)}
+  },[selected])
+  async function save(decision) {
+    try {await decide(key,decision)}
+    catch(e) {
+      if(e instanceof AccessError)logout(e.message)
+      else throw e
+      return
+    }
+    setSelected(undefined)
+    setMessage('Decision saved.')
+    await refresh()
+  }
+  function close(){setSelected(undefined);void refresh()}
+  return <div className="staff-app">
+    <header><Brand/><button onClick={()=>logout()}><LogOut size={18}/>Sign out</button></header>
+    <main>
+      <p dir="auto">{name} · {role.name}</p>
+      <div className="staff-title"><h1>{page}</h1>
+        <button className="icon" aria-label="Refresh queue" onClick={refresh} disabled={loading}><RefreshCw size={18}/></button>
+      </div>
+      <p>{role.scope}</p>
+      {role.pages.length>1&&<div className="staff-tabs">{role.pages.map(item=>
+        <button key={item} aria-pressed={page===item} className={item===page?'primary':'secondary'} onClick={()=>{setMessage('');setPage(item)}}>{item}</button>)}</div>}
+      {message&&<div role="status" className="flash">{message}</div>}
+      {error&&<div role="alert" className="form-error">{error}</div>}
+      <Records key={page} page={page} data={data} documents={data.documents} loading={loading}
+        select={selection=>{setMessage('');setSelected(selection)}}/>
+    </main>
+    {selected&&(selected.kind==='review'?
+      <Review entry={selected.item} save={save} close={close}/>:
+      <DriverReview selection={selected} access={key} logout={logout} save={save} close={close}/>)}
+  </div>
+}

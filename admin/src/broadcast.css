@@ -1,0 +1,15 @@
+.broadcast{padding:clamp(15px,3vw,22px);margin:18px 0;line-height:1.5;font-size:14px;overflow-wrap:anywhere}
+.broadcast-title,.broadcast-buttons,.broadcast h2{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.broadcast-title{justify-content:space-between}
+.broadcast p{color:var(--muted);margin-top:7px}
+.broadcast-live,.broadcast-preview{padding:12px 15px;background:#e6f7f1;color:#154f3c;border-radius:10px;margin-top:12px}
+.broadcast-preview{background:#fff4d0;color:#583d08}
+.broadcast-live strong,.broadcast-preview strong{font-size:13px;display:block;margin-bottom:4px}
+.broadcast p[role=status]{color:var(--green);font-weight:700}
+.broadcast p[role=alert]{color:#a33524}
+.broadcast form{border-top:1px solid var(--line);padding-top:14px;margin-top:14px}
+.broadcast-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px;margin-bottom:12px}
+.broadcast label{display:grid;gap:5px;font-weight:700}
+.broadcast select,.broadcast textarea{padding:10px;background:white;border:1px solid #c4c8c7;border-radius:9px;width:100%;font-size:16px;font-weight:450}
+.broadcast textarea{resize:vertical}
+.broadcast form .broadcast-buttons{margin-top:14px}

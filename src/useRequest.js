@@ -52,8 +52,10 @@ export function useRequest(showingReceipt,catalogRevision) {
       fetching = true
       const seq = version.current
       try {
+        const started=performance.now()
         const {ride,now} = await dispatch({action:'status',token})
         if (stopped || version.current !== seq) return
+        if (ride.driverPosition) ride.positionClock=started-(ride.serverNow-ride.driverPosition.at)
         setRide(ride.searchStartedAt!=null && Number.isFinite(now)
           ? {...ride,searchClock:performance.now()-(now-ride.searchStartedAt)} : ride)
         setError('')
@@ -120,6 +122,7 @@ export function useRequest(showingReceipt,catalogRevision) {
     ++version.current
     // History and the end screen can both show the same paid receipt.
     setRide(current=>current?.id===updated.id ? {...current,rating:updated.rating,
+      ...(updated.fare?.tipCents && {fare:updated.fare}),
       ...(updated.cashTopUp && {cashTopUp:updated.cashTopUp})} : current)
   }
 

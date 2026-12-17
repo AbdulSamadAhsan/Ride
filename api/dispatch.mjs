@@ -1,16 +1,23 @@
+import { audit } from '../shared/audit.mjs'
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { waitUntil } from '@vercel/functions'
 import { pushService, sanitizeSubscription } from '../shared/call-push.mjs'
-import { cashCollector, cashPortion, confirmedDriverCash, hasWalletCredit, maxCashCents, paidTotals, walletReservation, walletState } from '../shared/totals.mjs'
+import { cashCollector, withTips, cashPortion, confirmedDriverCash, hasWalletCredit, maxCashCents, paidTotals, walletReservation, walletState } from '../shared/totals.mjs'
 import { canCancelRide, chargeFor, cancellation, checkoutState, customerFare, graceMs, isLiveRide, offerFor, searchesContinuously } from '../shared/customer.mjs'
 import { cashEligible, creditWallet, transferView, validAmount, validCollector } from '../shared/top-ups.mjs'
 import { settleWaiting } from '../shared/waiting.mjs'
-import { pickupArrival } from '../shared/arrival.mjs'
+import { driverFix, freshFix, pickupArrival, sharingLead } from '../shared/arrival.mjs'
 import { contactNumber } from '../shared/phone.mjs'
+import { documentActions, maxDocumentBody } from '../shared/documents.mjs'
+import { bookRewards, earningsWithBonus, rewardOffer, withRewards } from '../shared/rewards.mjs'
+import { riderPassView } from '../shared/rider-pass.mjs'
 import { accountActions, blobAccounts, makeAccounts } from '../shared/accounts.mjs'
 import { makeStore, store } from '../shared/store.mjs'
 import { bridgeRequest, databasePool, postgresIO } from '../shared/postgres.mjs'
-import { companyActions, driverOfficeActions, riderOfficeActions, handleOffice, withCases } from '../shared/office.mjs'
+import { driverPassRate } from '../shared/passes.mjs'
+import { canMatch, mountMatch, updatePresence } from '../shared/matching.mjs'
+import { validateRules, effectiveCategory, served } from '../shared/rules.mjs'
+import { companyActions, readBulletin, driverOfficeActions, riderOfficeActions, handleOffice, withCases } from '../shared/office.mjs'
 import { isPakistanPoint } from '../shared/region.mjs'
 import { airportRestricted } from '../shared/airport.mjs'
 import { calculateFare, calculateLegacyFare, earningsFor, maxStops, routePoints, validRoute } from '../shared/fare.mjs'
@@ -24,7 +31,7 @@ const day = 24 * hour
 const pageSize = 50
 const hash = text => createHash('sha256').update(text).digest('hex')
 const ongoing = status => ['accepted', 'arrived', 'riding'].includes(status)
-const driverActions = ['stopReached', 'location', 'list', 'accept', 'reject', 'rateRider', 'arrive', 'start', 'finish', 'cancelDriver', 'driverHistory', 'collect', 'messageDriver', 'callDriver', 'contactDriver', 'alertsDriver']
+const driverActions = ['presence','stopReached', 'location', 'list', 'accept', 'reject', 'rateRider', 'arrive', 'start', 'finish', 'cancelDriver', 'driverHistory', 'collect', 'messageDriver', 'callDriver', 'contactDriver', 'alertsDriver']
 const readOnly = ['cashTopUpStatus','cancelQuote', 'list', 'status', 'wallet', 'riderHistory', 'driverHistory', 'followTrip', 'alertState']
 const riderProfileActions = ['cashTopUpStatus','requestCashTopUp','wallet','riderHistory','rate',...riderOfficeActions]
 const validToken = s => typeof s === 'string' && /^[a-f0-9]{64}$/.test(s)
@@ -83,6 +90,8 @@ function clearCoordination(ride) {
   delete ride.offerDeadlines
   delete ride.rejectedBy
   if (closed(ride)) {
+    delete ride.driverPosition
+    delete ride.locationVersion
     delete ride.accountRequest
     if (ride.guest) delete ride.guest.phone
     delete ride.endChallenge
@@ -123,7 +132,20 @@ function driverRecords(rides,owner) {
   return records
 }
 
+// A pass belongs to one driver. Restore the fare snapshot on reassignment.
+function withPass(ride,book,owner,time) {
+  const cap=driverPassRate(book,owner,time)
+  if (cap==null || !ride.earnings || !ride.category || ride.earnings.percent<=cap) return ride
+  const category={...ride.category,driverCommissionPercent:cap}
+  return {...ride,category,priorTerms:{category:ride.category,earnings:ride.earnings},
+    earnings:earningsFor(ride.plan.vehicle,ride.fare.subtotalCents,ride.fare.airportCents!==undefined,category)}
+}
+
 function reopenSearch(ride,time) {
+  if (ride.priorTerms) {
+    Object.assign(ride,ride.priorTerms)
+    delete ride.priorTerms
+  }
   const {driverHash,driver,driverScore,arrivedAt}=ride
   const previous={driverHash,driver,driverScore,arrivedAt,expiresAt:time}
   ride.previousDrivers=[...(ride.previousDrivers??[]),previous]
@@ -134,7 +156,7 @@ function reopenSearch(ride,time) {
     do { ride.pinNonce=':'+randomBytes(16).toString('hex') } while(startPin(ride)===oldPin)
   }
   // Never move a conversation, location, consent or fee clock to a new driver.
-  for(const field of ['driverHash','driver','driverScore','acceptedAt','arrivedAt','arrival',
+  for(const field of ['driverHash','driver','driverScore','acceptedAt','arrivedAt','arrival','driverPosition','locationVersion',
       'feeStartsAt','messages','phones','call','callAttempts','pinFailures','pinLockedUntil']) delete ride[field]
   if(ride.alerts?.rider) ride.alerts={rider:ride.alerts.rider}
   else delete ride.alerts
@@ -157,6 +179,7 @@ function completeRide(ride, time) {
     if (cashPortion(ride.fare) === 0) {
       ride.fare.method = 'wallet'
       ride.fare.paidAt = time
+      if (ride.rewards?.driverBonusCents) ride.earnings=earningsWithBonus(ride)
     }
   }
 }
@@ -231,6 +254,7 @@ function view(r, isRider = false, serverNow) {
   const showPickup = waiting || (isRider && status === 'searching')
   return {id, plan, status, createdAt, expiresAt, driver, riderName:driver ? r.riderName : undefined,
     ...(searchesContinuously(r) && {searchStartedAt:r.searchStartedAt}),
+    ...(isRider && status==='searching' && {dispatchAt:r.dispatchAt,priority:r.priority,womenOnly:r.womenOnly}),
     ...(r.previousDrivers?.length && {matchRound:r.previousDrivers.length}),
     category:r.category ?? defaultCatalog.categories[plan?.vehicle],
     guest: r.guest && (isRider || driver) ? {name:r.guest.name,
@@ -242,6 +266,9 @@ function view(r, isRider = false, serverNow) {
     ...(status==='arrived' && r.arrivedAt!==undefined && {serverNow}),
     ...(r.fare?.waitingCents && {waitingMinutes:r.fare.waitingMinutes,waitingCents:r.fare.waitingCents}),
     arrival: status === 'accepted' ? r.arrival : undefined,
+    ...(ongoing(status) && driver && freshFix(r.driverPosition,serverNow) &&
+      (isRider ? {driverPosition:r.driverPosition,serverNow} : {sharingLocation:true})),
+    ...(!isRider && ongoing(status) && r.locationVersion && {locationVersion:r.locationVersion}),
     cancellation: isRider && closed(r) ? r.cancellation : undefined,
     riderScore:r.riderScore, driverScore:r.driverScore,
     pickupNote: showPickup ? r.pickupNote : undefined,
@@ -273,6 +300,10 @@ function view(r, isRider = false, serverNow) {
 function riderView(r,time) {
   const ride = view(r, true,time)
   if (r.cases?.length) ride.cases=r.cases
+  if (ride.fare?.paidAt && r.rewards) {
+    const {loyaltyCents,referralCents}=r.rewards
+    ride.fare={...ride.fare,loyaltyCents,referralRewardCents:referralCents}
+  }
   if (!closed(r) && r.shareVersion) Object.assign(ride, shareState(r))
   if (r.status === 'completed' && r.rating) ride.rating = r.rating
   return ride
@@ -349,7 +380,7 @@ async function matchingRides(read, query, snapshot) {
   const {rides,office} = snapshot && !snapshot.archives?.length ? snapshot : await read(false,query)
   const owned=rides.filter(r => driver ? r.driverHash === query.owner
     : r.historyOwner ? r.historyOwner === query.profile : r.owner === query.owner)
-  return driver ? owned : withCases(owned,office)
+  return driver ? withTips(owned,office) : withRewards(withCases(owned,office),rides,query.profile)
 }
 
 // Use the same queue version as bookings, cancellations and transfer reviews.
@@ -391,16 +422,17 @@ function driverView(r,time) {
   }
   if (r.status === 'completed' && r.riderRating) ride.riderRating = r.riderRating
   // No retroactive fees on pre-existing requests or receipts.
-  if (r.earnings && (!closed(r) || r.status === 'completed')) ride.earnings = r.earnings
+  if (r.earnings && (!closed(r) || r.status === 'completed')) ride.earnings = earningsWithBonus(r)
   return ride
 }
 
 function historyPage(history, cursor, isDriver, present, counterpartScore, walletOnly, wallet, transfers) {
   const activity = isDriver ? [] : history.filter(r => r.cashTopUp || hasWalletCredit(r)
     || r.cases?.some(c=>c.penalty)
-    || (r.status === 'completed' && r.fare?.walletPaidCents)
+    || (r.fare?.paidAt && r.rewards?.loyaltyCents)
+    || (r.status === 'completed' && (r.fare?.walletPaidCents || r.fare?.tipCents))
     || (r.status === 'cancelled' && r.cancellation?.walletPaidCents))
-  const postedAt = r => r.cashTopUp?.reviewedAt ?? r.cashTopUp?.createdAt ?? r.fare?.paidAt ?? r.expiresAt
+  const postedAt = r => r.fare?.tippedAt ?? r.cashTopUp?.reviewedAt ?? r.cashTopUp?.createdAt ?? r.fare?.paidAt ?? r.expiresAt
   const entries = walletOnly && !isDriver ? activity.sort((a,b)=>postedAt(b)-postedAt(a)) : history
   const offset = cursor === undefined ? 0 : entries.findIndex(r=>r.id===cursor) + 1
   if (cursor !== undefined && offset === 0) return fail('History position unavailable. Refresh to see the latest trips.')
@@ -409,7 +441,7 @@ function historyPage(history, cursor, isDriver, present, counterpartScore, walle
     rides:page.map(r=>present(r)),
     nextCursor: offset + pageSize < entries.length ? page.at(-1).id : undefined,
     ...transfers,
-    walletBalanceCents:activity.length || transfers?.topUps?.length || wallet?.walletReservedCents ? wallet.walletBalanceCents : undefined,
+    walletBalanceCents:activity.length || transfers?.topUps?.length || transfers?.referralCredits?.length || wallet?.walletReservedCents ? wallet.walletBalanceCents : undefined,
     walletReservedCents:wallet?.walletReservedCents || undefined,
     pendingFeeCents:wallet?.pendingFeeCents || undefined,
     pendingPenaltyCents:wallet?.pendingPenaltyCents || undefined,
@@ -463,7 +495,9 @@ async function editCategory(body,read,write) {
     const current=snapshot.catalog ?? defaultCatalog
     if (body.revision!==current.revision) return fail('Rates changed. Refresh the categories and review your changes.',409)
     try {
-      snapshot.catalog=saveCategory(current,body.category)
+      snapshot.catalog=body.action==='saveRules'
+        ? {...normalizeCatalog(current),revision:current.revision+1,rules:validateRules(body.rules)}
+        : saveCategory(current,body.category)
     } catch (error) {
       return fail(error.message)
     }
@@ -537,7 +571,7 @@ function signalCall(ride, role, {op, callId, sdp, token, key}, time) {
 
 // One small, private queue with compare-and-swap. A stale write has to re-read and
 // re-check all transitions, so two drivers cannot successfully claim the same trip.
-export function makeDispatch({read, write, accounts, sourceSalt, reviewEnv, reviewFetch, now = Date.now, push, background = waitUntil}) {
+export function makeDispatch({read, write:commit, accounts, sourceSalt, reviewEnv, reviewFetch, now = Date.now, push, background = waitUntil}) {
   return async function dispatch(request) {
     if (request.method !== 'POST') return fail('Use POST.',405)
     if (!request.headers.get('content-type')?.startsWith('application/json')) return fail('Expected JSON.',415)
@@ -548,7 +582,7 @@ export function makeDispatch({read, write, accounts, sourceSalt, reviewEnv, revi
     if ((site && !['same-origin','none'].includes(site)) ||
         (origin && site!=='same-origin' && origin!==new URL(request.url).origin)) return fail('Open Roam to continue.',403)
     const text = await request.text()
-    if (text.length > maxSdp + 6000) return fail('Request too large.',413)
+    if (text.length > maxDocumentBody) return fail('Request too large.',413)
     let body
     try { body = JSON.parse(text) } catch {
       return text.length > 6000 ? fail('Request too large.',413) : fail('Invalid request.')
@@ -558,8 +592,21 @@ export function makeDispatch({read, write, accounts, sourceSalt, reviewEnv, revi
     const signalling = action === 'callDriver' || action === 'callRider'
     const alerts = action === 'alertsRider' || action === 'alertsDriver'
     const fromAlert = action === 'alertCall' || action === 'alertState'
+    if (action!=='uploadDocument' && text.length>maxSdp+6000) return fail('Request too large.',413)
+    if (documentActions.includes(action)) {
+      if (action!=='uploadDocument' && text.length>6000) return fail('Request too large.',413)
+      try {return await accounts.documents(body,request)}
+      catch {return fail('Document service unavailable. Refresh your status before retrying.',503)}
+    }
     if (text.length > 6000 && !(signalling && ['offer','answer'].includes(body.op)) && !(action === 'alertCall' && body.op === 'answer')) return fail('Request too large.',413)
     if (action === 'pushKey') return reply({publicKey:push?.publicKey ?? null})
+    if (action==='bulletin') {
+      try {
+        const snapshot=await read(false,{action:'list'})
+        const time=now()
+        return reply({...readBulletin(snapshot.office,body.audience,time),now:time})
+      } catch {return fail('Notices are unavailable.',503)}
+    }
     if (action === 'catalog') {
       try {
         const {catalog}=await read(false,{action:'list'})
@@ -574,7 +621,7 @@ export function makeDispatch({read, write, accounts, sourceSalt, reviewEnv, revi
     const adminRide=action==='adminEndOtp' || action==='adminFinish'
     const management=action==='adminAccounts' || action==='setSuspension'
     const walletAdmin=action==='adminWallet' || action==='adminCreditWallet'
-    const company=management || walletAdmin || adminRide || action==='saveCategory' || companyActions.includes(action)
+    const company=management || walletAdmin || adminRide || action==='saveCategory' || action==='saveRules' || companyActions.includes(action)
     const officeAction=company || driverOfficeActions.includes(action) || riderOfficeActions.includes(action)
     const ip = request.headers.get('x-vercel-forwarded-for')?.split(',')[0]
     const isDriver = driverActions.includes(action) || driverOfficeActions.includes(action)
@@ -586,6 +633,11 @@ export function makeDispatch({read, write, accounts, sourceSalt, reviewEnv, revi
     if (!accountAction && !officeAction && !isDriver && !alerts && !fromAlert && !['create','status','cancel','cancelQuote','wallet','riderHistory','cashTopUpStatus','requestCashTopUp','rate','messageRider','callRider','contactRider','shareTrip','followTrip','endOtp'].includes(action)) return fail('Unknown action.')
     if (action === 'create' && body.historyToken !== undefined && !validToken(body.historyToken)) return fail('Invalid history session.',401)
     let identity
+    const write=company ? (rides,version,snapshot)=>{
+      const book=snapshot.office??={cases:[],payments:[]}
+      audit(book,body,now(),identity)
+      return commit(rides,version,snapshot)
+    } : commit
     try {
       if (management) return await accounts.manage(body,request)
       if (walletAdmin) return await adminWallet(body,()=>accounts.walletRecipient(body,request),read,write,now)
@@ -626,7 +678,7 @@ export function makeDispatch({read, write, accounts, sourceSalt, reviewEnv, revi
     // Check restrictions on every use of an existing session. Active rides
     // retain status, contact, safety, completion and payment capabilities.
     const restricted = () => fail('This account is suspended. Contact Roam support.',403)
-    if (identity?.suspended && ['create','accept','reject','requestTopUp','requestCashTopUp'].includes(action)) return restricted()
+    if (identity?.suspended && ['create','accept','reject','requestTopUp','tipDriver','requestCashTopUp','requestPayout','presence'].includes(action)) return restricted()
     // Use the registered profile for offers and assignments. A stale page
     // cannot choose a different driver, plate or vehicle on acceptance.
     const driver = identity?.driver ?? body.driver
@@ -639,10 +691,11 @@ export function makeDispatch({read, write, accounts, sourceSalt, reviewEnv, revi
     const targetId = ['create','cancel','cancelQuote','status'].includes(action) ? hash('trip:' + (riderAccount?owner:token)).slice(0,24)
       : ['list','wallet','riderHistory','driverHistory','followTrip'].includes(action) ? undefined : id
     try {
+      if (action==='tipDriver' && !riderAccount) return fail('Sign in to tip your driver.',403)
       if (action==='requestTopUp' && !riderAccount) return fail('Sign in to top up by transfer.',403)
-      if (action==='saveCategory') return await editCategory(body,read,write)
+      if (action==='saveCategory'||action==='saveRules') return await editCategory(body,read,write)
       if (adminRide) return await adminCompletion(body,read,write,now)
-      if (officeAction) return await handleOffice({body,owner,profile,read,write,now,reviewEnv,reviewFetch})
+      if (officeAction) return await handleOffice({body,owner,profile,read,write,now,reviewEnv,reviewFetch,riderAccount,suspended:identity?.suspended,riderName:identity?.name,accountActivity:identity?.accountActivity,pendingDocuments:identity?.pendingDocuments,staffRole:identity?.staffRole,activeRider:accounts.activeRider,driver:identity?.driver})
       // Polling stays read-only unless this driver has a new offer. Re-read
       // with a version before reserving all new deadlines in a single write.
       let recordOffers = false
@@ -654,12 +707,14 @@ export function makeDispatch({read, write, accounts, sourceSalt, reviewEnv, revi
         const catalog=action==='create' ? normalizeCatalog(snapshot.catalog) : snapshot.catalog ?? defaultCatalog
         const time = now()
         const rides = snapshot.rides
+        const receiptView=r=>present(r.fare?.paidAt ? withTips([r],snapshot.office)[0] : r,time)
         for (const r of rides) {
           if (!closed(r) && !isLiveRide(r,time)) {
             r.cancellation = cancellation(r,'expiry')
             r.status = 'expired'
           }
           if (r.status === 'expired') clearCoordination(r)
+          if (r.driverPosition && (!ongoing(r.status) || !freshFix(r.driverPosition,time))) delete r.driverPosition
           if (r.tripShare?.expiresAt <= time) revokeShare(r)
           if (r.tripShare?.position && (!ongoing(r.status) || time - r.tripShare.position.at >= minute)) delete r.tripShare.position
           if (r.call?.expiresAt <= time) delete r.call
@@ -686,13 +741,19 @@ export function makeDispatch({read, write, accounts, sourceSalt, reviewEnv, revi
           continue
         }
         if (queryAction === 'riderHistory' || queryAction === 'driverHistory') {
-          const owned = isDriver ? driverRecords(rides,owner) : withCases(rides.filter(inRiderHistory),snapshot.office)
+          const owned = isDriver ? withTips(driverRecords(rides,owner),snapshot.office) : withRewards(withCases(rides.filter(inRiderHistory),snapshot.office),rides,profile)
           const wallet = isDriver ? undefined : walletState(owned,time,snapshot.office?.topUps,profile)
+          const rewards=riderAccount ? rewardOffer(catalog.rules,profile,owned,time) : undefined
+          const riderPass=riderAccount ? riderPassView(snapshot.office,profile,catalog.rules,time) : undefined
           if (wallet) {
+            if (riderPass) wallet.riderPass=riderPass
             const {pendingFeeCents,pendingPenaltyCents,welcomeEligible} = checkoutState(owned,time)
             if (pendingFeeCents) wallet.pendingFeeCents = pendingFeeCents
             if (pendingPenaltyCents) wallet.pendingPenaltyCents = pendingPenaltyCents
-            if (action === 'wallet') return reply(body.checkout === true ? {...wallet,welcomeEligible} : wallet)
+            if (action === 'wallet') {
+              const favourites=body.checkout===true&&snapshot.office?.driverFavourites?.some(f=>f.profile===profile)
+              return reply(body.checkout === true ? {...wallet,welcomeEligible,rewards,...(favourites && {favourites:true})} : wallet)
+            }
           }
           const history = owned.filter(closed)
             .reverse().sort((a,b) => b.expiresAt - a.expiresAt)
@@ -700,10 +761,28 @@ export function makeDispatch({read, write, accounts, sourceSalt, reviewEnv, revi
           const counterpartScore = receipt && receipt.driverHash && receipt.owner ? await scoreFor(read, isDriver
             ? {action:'riderHistory',owner:receipt.owner,profile:receipt.historyOwner}
             : {action:'driverHistory',owner:receipt.driverHash}) : undefined
+          let transfers
+          if(!isDriver && !body.cursor) {
+            const profileTransfers=transferView(snapshot.office,profile)
+            if (riderAccount) {
+              const credits=owned.filter(r=>r.status==='referral').sort((a,b)=>b.createdAt-a.createdAt)
+              if (credits.length) profileTransfers.referralCredits=credits
+              if (rewards) profileTransfers.rewards=rewards
+              if (riderPass) profileTransfers.riderPass=riderPass
+            }
+            const refunds=profileTransfers.topUps?.filter(t=>t.method==='refund')
+            transfers=riderAccount ? profileTransfers : refunds?.length ? {topUps:refunds} : undefined
+          }
           return historyPage(history, body.cursor, isDriver, present, counterpartScore, body.walletOnly === true, wallet,
-            riderAccount && !body.cursor ? transferView(snapshot.office,profile) : undefined)
+            transfers)
         }
         const current = rides.find(r => r.driverHash === owner && ongoing(r.status))
+        if (action==='presence') {
+          const book=snapshot.office??={payments:[],cases:[]}
+          if(!updatePresence(book,owner,driver,body,time))return fail('Check your matching preferences and location.')
+          if(await write(rides,snapshot.version,snapshot))return reply({ok:true})
+          continue
+        }
         if (action === 'list') {
           if (identity.suspended && !current) return restricted()
           if (!okVehicle(vehicle,catalog)) return fail('Choose a valid vehicle type.')
@@ -711,7 +790,7 @@ export function makeDispatch({read, write, accounts, sourceSalt, reviewEnv, revi
             && r.driverHash===owner && r.status==='completed') : undefined
           const eligible = current || body.tripOnly===true ? [] : rides.filter(r =>
             r.status === 'searching' && r.plan.vehicle === vehicle && !r.rejectedBy?.includes(owner)
-            && !airportRestricted(r.plan,r.category)
+            && !airportRestricted(r.plan,r.category) && canMatch(snapshot,r,owner,time)
             && (searchesContinuously(r) || (r.offerDeadlines?.[owner] ?? r.expiresAt)>time))
           // Rider mode shows only a badge. Start the clock on first delivery
           // to the driver's inbox, using the account across sessions and tabs.
@@ -733,12 +812,12 @@ export function makeDispatch({read, write, accounts, sourceSalt, reviewEnv, revi
           return reply({
             rides: inbox.flatMap(r=>{
               const window=offerWindow(r,owner,sentAt)
-              return window.acceptBy>sentAt ? [offer(r,window)] : []
+              return window.acceptBy>sentAt ? [offer(withPass(r,snapshot.office,owner,sentAt),window)] : []
             }),
             ...(inbox.length && {now:sentAt}),
             ...(body.countOnly===true && {offerCount:eligible.length}),
             ride: current && driverView(current,time),
-            completedRide: previous && driverView(previous),
+            completedRide: previous && receiptView(previous),
             driver: identity.driver,
           })
         }
@@ -771,7 +850,8 @@ export function makeDispatch({read, write, accounts, sourceSalt, reviewEnv, revi
           const plan = parsePlan(body.plan, time,catalog)
           if (!plan) return fail('Check your locations, group size and pickup time. You can book up to 30 days ahead.')
           if (!routePoints(plan).every(isPakistanPoint)) return fail('Choose a pickup, stops and destination in Pakistan.')
-          const category=catalog.categories[plan.vehicle]
+          if(!served(plan.pickup,catalog.rules))return fail('Choose a pickup within a supported service area.')
+          const category=effectiveCategory(catalog.categories[plan.vehicle],plan,catalog.rules,time)
           if (airportRestricted(plan,category)) return fail('This category is unavailable for airport trips. Review the available ride types.')
           const source = ip ? hash(sourceSalt + Math.floor(time / day) + ip) : null
           if (source && rides.filter(r => r.source === source && r.createdAt > time - minute * 10).length >= 12) {
@@ -790,9 +870,12 @@ export function makeDispatch({read, write, accounts, sourceSalt, reviewEnv, revi
           if ((body.expectedPriorFeeCents ?? 0) !== pendingFeeCents) {
             return fail('Your outstanding fees changed. Review the new total and confirm again.',409)
           }
-          const offer = offerFor(body.promoCode)
+          const usingPass=typeof body.promoCode==='string' && body.promoCode.trim().toUpperCase()==='PASS'
+          const offer = usingPass ? (riderAccount && riderPassView(snapshot.office,profile,catalog.rules,time)?.offer)
+            : offerFor(body.promoCode,catalog.rules?.promotions)
+          if (usingPass && !offer) return fail('PASS requires an active rider pass. Refresh your wallet and review the fare.',409)
           if (body.promoCode !== undefined && !offer) return fail('Enter a valid promo code.')
-          if (offer?.first && !welcomeEligible) return fail('WELCOME20 is only available on your first ride. Try ROAM10 instead.',409)
+          if (offer?.first && !welcomeEligible) return fail(offer.code+' is only available on your first ride. Try ROAM10 instead.',409)
           const fare = customerFare(calculateFare(plan,category),offer,pendingFeeCents,pendingPenaltyCents)
           if (body.expectedTotalCents !== undefined && body.expectedTotalCents !== fare.totalCents) {
             return fail('The trip total changed. Please review the price and confirm again.',409)
@@ -803,6 +886,11 @@ export function makeDispatch({read, write, accounts, sourceSalt, reviewEnv, revi
             fare, earnings:earningsFor(plan.vehicle, fare.subtotalCents, fare.airportCents !== undefined,category),
             riderName:clean(riderAccount ? identity.name : body.riderName,40) || undefined,
             createdAt:time, searchStartedAt:time }
+          const program=await bookRewards({rules:catalog.rules,profile:riderAccount ? profile : undefined,
+            guest,records,time,code:body.referralCode,resolve:accounts.referrer})
+          if (program.error) return fail(program.error)
+          if (program.rewards) ride.rewards=program.rewards
+          mountMatch(ride,body,time)
           const score = ratingSummary(records,'riderRating')
           if (score) ride.riderScore = score
           // Holds, releases and debits all commit on the active queue. Archive
@@ -830,7 +918,7 @@ export function makeDispatch({read, write, accounts, sourceSalt, reviewEnv, revi
             if (ride.status!=='completed' || !ride.cashTopUp) return fail('No top-up found.',404)
             return reply({ride:riderView(ride,time)})
           }
-          if (action === 'status') return reply({ride:riderView(ride,time),...(searchesContinuously(ride) && {now:time})})
+          if (action === 'status') return reply({ride:receiptView(ride),...(searchesContinuously(ride) && {now:time})})
           if (action === 'endOtp') {
             if (ride.status !== 'riding') return fail('The end ride OTP is available only during a ride.',409)
             if (ride.endChallenge?.expiresAt > time) return endCodeResponse(ride,time)
@@ -851,8 +939,25 @@ export function makeDispatch({read, write, accounts, sourceSalt, reviewEnv, revi
             ride.reachedStops = stopNumber
           } else if (action === 'location') {
             if (ride.driverHash !== owner) return fail('You are not assigned to this ride.',403)
-            if (ride.status !== 'accepted') return fail('ETA updates end at arrival.',409)
-            if (body.stop === true) {
+            if (body.live===true) {
+              if (!ongoing(ride.status)) return fail('This assignment has ended.',409)
+              if (body.version!==(ride.locationVersion ?? 0)) return fail('Location sharing changed. Refresh your dashboard.',409)
+              if (body.stop===true) {
+                // A delayed fix from a second tab cannot restart sharing.
+                ride.locationVersion=body.version+1
+                delete ride.driverPosition
+              } else {
+                if (ride.status==='accepted' && ride.plan.when>time+sharingLead)
+                  return fail('Location sharing opens 30 minutes before pickup.',409)
+                const fix=driverFix(body,time)
+                if (!fix || !isPakistanPoint(fix) || body.minutes!==undefined)
+                  return fail('Check your location and GPS accuracy.')
+                if (ride.driverPosition && time-ride.driverPosition.at<10000)
+                  return fail('Please wait before sharing another location.',429)
+                ride.driverPosition=fix
+              }
+            } else if (ride.status !== 'accepted') return fail('ETA updates end at arrival.',409)
+            else if (body.stop === true) {
               if (!ride.arrival) return reply({updated:true})
               delete ride.arrival
             } else {
@@ -918,7 +1023,7 @@ export function makeDispatch({read, write, accounts, sourceSalt, reviewEnv, revi
             if (!message) return fail('Send a single line of 1 to 300 characters.')
             const from = isDriver ? 'driver' : 'rider'
             const messages = ride.messages ?? []
-            if (messages.some(m => m.from === from && m.id === messageId)) return reply({ride:present(ride,time)})
+            if (messages.some(m => m.from === from && m.id === messageId)) return reply({ride:receiptView(ride)})
             if (messages.some(m => m.from === from && time - m.at < 1000)) return fail('Wait a second before sending again.',429)
             ride.messages = [...messages.slice(-39), {id:messageId, from, text:message, at:time}]
           } else if (action==='requestCashTopUp') {
@@ -936,7 +1041,7 @@ export function makeDispatch({read, write, accounts, sourceSalt, reviewEnv, revi
             if (ride.status !== 'completed') return fail('Only completed rides can be rated.',409)
             if (!Number.isInteger(body.rating) || body.rating < 1 || body.rating > 5) return fail('Choose one to five stars.')
             const field = isDriver ? 'riderRating' : 'rating'
-            if (ride[field] === body.rating) return reply({ride:present(ride,time)})
+            if (ride[field] === body.rating) return reply({ride:receiptView(ride)})
             ride[field] = body.rating
           } else if (action === 'cancel' || action === 'cancelQuote') {
             if (ride.status === 'riding') return fail('This ride has already started.',409)
@@ -964,14 +1069,14 @@ export function makeDispatch({read, write, accounts, sourceSalt, reviewEnv, revi
             ride.status = 'cancelled'
             ride.expiresAt = time
           } else if (action === 'reject') {
-            if (current || ride.status !== 'searching' || !okVehicle(vehicle,catalog)
+            if (current || ride.status !== 'searching' || !canMatch(snapshot,ride,owner,time) || !okVehicle(vehicle,catalog)
               || ride.plan.vehicle !== vehicle || airportRestricted(ride.plan,ride.category)) return fail('This request is no longer available.',409)
             if (ride.rejectedBy?.includes(owner)) return reply({rejected:true})
             if (!currentOffer(ride,owner,body,time)) return fail('This offer has expired. Check your latest requests.',409)
             ride.rejectedBy = [...(ride.rejectedBy ?? []), owner]
           } else if (action === 'accept') {
             if (current?.id === ride.id) return reply({ride:driverView(ride,time)})
-            if (current || ride.status !== 'searching' || ride.rejectedBy?.includes(owner) || airportRestricted(ride.plan,ride.category)) return fail('This request is no longer available.',409)
+            if (current || ride.status !== 'searching' || !canMatch(snapshot,ride,owner,time) || ride.rejectedBy?.includes(owner) || airportRestricted(ride.plan,ride.category)) return fail('This request is no longer available.',409)
             if (!currentOffer(ride,owner,body,time)) return fail('This offer has expired. Check your latest requests.',409)
             const name = clean(driver?.name,40)
             const car = clean(driver?.car,60)
@@ -979,6 +1084,8 @@ export function makeDispatch({read, write, accounts, sourceSalt, reviewEnv, revi
             if (!name || !car || !plate || driver?.vehicle !== ride.plan.vehicle) return fail('Check your driver and vehicle details.')
             const score = await scoreFor(read, {action:'driverHistory',owner}, snapshot)
             if (score) ride.driverScore = score
+            if(snapshot.office?.available) snapshot.office.available=snapshot.office.available.filter(d=>d.driverHash!==owner)
+            Object.assign(ride,withPass(ride,snapshot.office,owner,time))
             ride.driverHash = owner
             delete ride.offerDeadlines
             delete ride.searchStartedAt
@@ -999,7 +1106,7 @@ export function makeDispatch({read, write, accounts, sourceSalt, reviewEnv, revi
             if (!['cash','transfer'].includes(body.method)) return fail('Select a payment method.')
             // The fare is fixed at booking. A retried confirmation can never
             // change its amount, payment method or original collection time.
-            if (ride.fare.paidAt) return reply({ride:driverView(ride,time)})
+            if (ride.fare.paidAt) return reply({ride:receiptView(ride)})
             if (ride.fare.walletPaidCents && body.method !== 'cash') return fail('Collect the remaining balance in cash.')
             const due = cashPortion(ride.fare)
             const {cashReceivedCents} = body
@@ -1023,6 +1130,7 @@ export function makeDispatch({read, write, accounts, sourceSalt, reviewEnv, revi
               return fail('A passenger change transfer requires extra cash on a ride booked for someone else.')
             }
             ride.fare = {...ride.fare, paidAt:time, method:body.method}
+            if (ride.rewards?.driverBonusCents) ride.earnings=earningsWithBonus(ride)
             if (extra > 0) {
               ride.fare.cashReceivedCents = cashReceivedCents
               if (ride.guest) ride.fare.passengerChange = {method:returned.method,amountCents:extra}
@@ -1092,7 +1200,7 @@ export function makeDispatch({read, write, accounts, sourceSalt, reviewEnv, revi
           if (action === 'shareTrip') return reply(shareState(ride))
           if (action === 'location') return reply({updated:true})
           if (action === 'reject') return reply({rejected:true})
-          return reply(sharing ? {phones:ride.phones} : signalling ? {call:callView(ride,isDriver ? 'driver' : 'rider')} : {ride:present(ride,time)})
+          return reply(sharing ? {phones:ride.phones} : signalling ? {call:callView(ride,isDriver ? 'driver' : 'rider')} : {ride:receiptView(ride)})
         }
       }
       return fail('Another request just changed this ride. Please try again.',409)

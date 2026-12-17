@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react'
-import { ArrowRight, CarFront, ChevronLeft, ChevronRight, Inbox, Search, Star, X, ShieldCheck } from 'lucide-react'
+import { ArrowRight, CarFront, ChevronLeft, ChevronRight, Inbox, LoaderCircle, Search, Star, X, ShieldCheck } from 'lucide-react'
 import { Dialog } from './Dialog.jsx'
 import {
-  active,caseTitle,cashCollectors,dayStart,labels,matches,money,paid,ref,ridersFor,shortDay,stamp,sum,time,
+  active,caseTitle,cashCollectors,dayStart,documentKinds,labels,matches,money,paid,ref,reportTopics,ridersFor,shortDay,stamp,sum,time,
 } from './model.js'
 
 const driverFor=(drivers,r)=>drivers.get(r.driverId||'')
@@ -83,20 +83,43 @@ function Cases({rows,select}) {
   </Rows>
 }
 
+function DriverReviews({rows,select,documents}) {
+  const columns=documents?['Document','Driver','Submitted','Vehicle','Status']:['Ride','Report','Received','Driver','Status']
+  return <Rows layout="cases driver-reviews" columns={columns}>
+    {rows.map(item=><button key={item.id} className="row" aria-haspopup="dialog"
+      onClick={()=>select({kind:documents?'document':'driverReport',item})}>
+      {documents ? <>
+        <span><b>{documentKinds[item.kind]}</b><small>{item.files.length===1?'1 file':'2 files'}</small></span>
+        <span><b dir="auto">{item.name}</b><small dir="ltr">{item.email}</small></span>
+        <When at={item.createdAt}/><span><b>{item.plate}</b><small dir="auto">{item.car}</small></span>
+      </> : <>
+        <span><b>{ref(item.rideId)}</b><small dir="auto">{item.rider}</small></span>
+        <span><b>{reportTopics[item.topic]}</b><small dir="auto">{item.description}</small></span>
+        <When at={item.createdAt}/><span><b dir="auto">{item.driver}</b><small>{item.plate}</small></span>
+      </>}
+      <Status value={item.status}/><ChevronRight size={16}/>
+    </button>)}
+  </Rows>
+}
+
 const filters={
   Rides:['active','searching','accepted','arrived','riding','completed','cancelled','expired','unpaid'],
   Drivers:['due','pending','settled','owed'],
   Riders:['active','completed'],
   Payments:['pending','confirmed','rejected'],
   'Wallet top-ups':['pending','confirmed','rejected'],
+  'Driver documents':['pending','approved','rejected'],
+  'Driver reports':['pending','resolved','dismissed'],
   Disputes:['open','supported','inconclusive','false'],
   'Lost items':['open','returned','closed'],
 }
 const extra={active:'All active',unpaid:'Awaiting collection',due:'Due to Roam',owed:'Owed to driver',settled:'Settled'}
 const hints={Rides:'Search by ride, place, rider or driver',Drivers:'Search drivers, plates or vehicles',Riders:'Search by name or rider ID',
+  'Driver documents':'Search driver, email or plate','Driver reports':'Search ride, driver, plate or rider',
   Payments:'Search reference or plate','Wallet top-ups':'Search reference, rider or method',Disputes:'Search ride, plate or report','Lost items':'Search ride, plate or item'}
 const pageSize=12
-export function Records({page,data,drivers,select,filter,day,rider,navigate}) {
+const pendingFirst=(a,b)=>Number(b.status==='pending')-Number(a.status==='pending')||(b.reviewedAt??b.createdAt)-(a.reviewedAt??a.createdAt)
+export function Records({page,data,drivers,select,filter,day,rider,navigate,documents,loading}) {
   const [query,setQuery]=useState('')
   const [status,setStatus]=useState(filter||'')
   const [date,setDate]=useState(day)
@@ -110,6 +133,8 @@ export function Records({page,data,drivers,select,filter,day,rider,navigate}) {
   const isDriver=page==='Drivers'
   const isPayment=page==='Payments'
   const isTopUp=page==='Wallet top-ups'
+  const isDocument=page==='Driver documents'
+  const isReport=page==='Driver reports'
   let rows
   if(isRide) rows=data.rides.filter(r=>{
     const d=driverFor(drivers,r)
@@ -123,18 +148,26 @@ export function Records({page,data,drivers,select,filter,day,rider,navigate}) {
   else if(isPayment) rows=data.payments.filter(p=>(!status||status===p.status)&&matches(query,p.plate,p.reference,labels[p.method]))
   else if(isTopUp) rows=(data.topUps??[]).filter(t=>(!status||status===t.status)&&
     matches(query,t.riderId,ref(t.riderId),t.rider,t.reference,t.rideId,labels[t.method],t.collector,cashCollectors[t.collector],t.plate))
-    .sort((a,b)=>Number(b.status==='pending')-Number(a.status==='pending')||(b.reviewedAt??b.createdAt)-(a.reviewedAt??a.createdAt))
+    .sort(pendingFirst)
+  else if(isDocument) rows=documents.filter(d=>(!status||status===d.status)&&(!category||category===d.kind)&&
+    matches(query,d.id,d.driverId,ref(d.driverId),d.name,d.email,d.plate,d.car,documentKinds[d.kind])).sort(pendingFirst)
+  else if(isReport) rows=(data.driverReports??[]).filter(r=>(!status||status===r.status)&&(!category||category===r.topic)&&
+    matches(query,r.id,r.rideId,ref(r.rideId),r.rider,r.riderId,r.driver,r.driverId,r.plate,reportTopics[r.topic],r.description)).sort(pendingFirst)
   else rows=data.cases.filter(c=>(page==='Lost items')===(c.type==='lost') && (!status||status===c.status)&&
     matches(query,c.plate,c.description,c.rideId,ref(c.rideId),caseTitle(c)))
   const first=Math.max(0,Math.min(offset,Math.floor((rows.length-1)/pageSize)*pageSize))
   const visible=rows.slice(first,first+pageSize)
   const filtered=!!(query||status||date||category||riderId)
-  return <section className="panel table-panel">
+  return <section className="panel table-panel" aria-busy={loading}>
     <div className="filters">
       <label className="search"><Search size={18}/><input aria-label={'Search '+page.toLowerCase()} type="search" value={query} placeholder={hints[page]}
         onChange={event=>{setQuery(event.target.value);setOffset(0)}}/></label>
       {(isRide||isDriver)&&<select aria-label="Ride type" value={category} onChange={e=>{setCategory(e.target.value);setOffset(0)}}>
         <option value="">All categories</option>{categories.map(v=><option key={v.id} value={v.id}>{v.title}</option>)}
+      </select>}
+      {(isDocument||isReport)&&<select aria-label={isDocument?'Document type':'Report topic'} value={category} onChange={e=>{setCategory(e.target.value);setOffset(0)}}>
+        <option value="">{isDocument?'All documents':'All topics'}</option>
+        {Object.entries(isDocument?documentKinds:reportTopics).map(([value,label])=><option key={value} value={value}>{label}</option>)}
       </select>}
       <select aria-label="Status" value={status} onChange={e=>{setStatus(e.target.value);setOffset(0)}}>
         <option value="">All statuses</option>
@@ -146,13 +179,15 @@ export function Records({page,data,drivers,select,filter,day,rider,navigate}) {
       {date!==undefined&&<span>{shortDay(date)} · </span>}{rows.length} {rows.length===1?'result':'results'}
       <button onClick={()=>{setQuery('');setDate(undefined);setRiderId(undefined);setStatus('');setCategory('');setOffset(0)}}>Clear filters <X size={13}/></button>
     </div>}
-    {!visible.length?<Empty>{filtered?'No matching records. Try another filter.':'No '+page.toLowerCase()+' yet.'}</Empty>:
+    {loading?<div className="empty" role="status"><LoaderCircle className="spin" size={23}/>Loading {page.toLowerCase()}…</div>:
+      !visible.length?<Empty>{filtered?'No matching records. Try another filter.':'No '+page.toLowerCase()+' yet.'}</Empty>:
       isRide?<RideList rides={visible} drivers={drivers} select={select} empty="No rides"/>:
       isDriver?<DriverList rows={visible} data={data} select={select}/>:
       page==='Riders'?<RiderList rows={visible} navigate={navigate}/>:
       isPayment||isTopUp?<Payments rows={visible} select={select} topUps={isTopUp}/>:
+      isDocument||isReport?<DriverReviews rows={visible} select={select} documents={isDocument}/>:
       <Cases rows={visible} select={select}/>}
-    {!!rows.length&&<div className="pagination">
+    {!loading&&!!rows.length&&<div className="pagination">
       <span>{first+1}–{first+visible.length} of {rows.length}</span>
       <button className="icon" disabled={first===0} aria-label="Previous page" onClick={()=>setOffset(first-pageSize)}><ChevronLeft size={17}/></button>
       <button className="icon" disabled={first+pageSize>=rows.length} aria-label="Next page" onClick={()=>setOffset(first+pageSize)}><ChevronRight size={17}/></button>
@@ -190,8 +225,10 @@ export function Details({selection,data,drivers,close,select}) {
   }
   const r=selection.item
   const driver=driverFor(drivers,r)
+  const refund=data.topUps?.find(t=>t.method==='refund'&&t.rideId===r.id)
   const cashTopUp=data.topUps?.find(t=>t.method==='cashTopUp'&&t.rideId===r.id)
   const reports=data.cases.filter(c=>c.rideId===r.id)
+  const driverReports=data.driverReports?.filter(report=>report.rideId===r.id)
   return <Dialog title={'Ride '+ref(r.id)} close={close}>
     <div className="vehicle"><b dir="auto">{r.categoryTitle||data.catalog.categories[r.vehicle]?.title}</b><Status value={r.status}/></div>
     <ol className="stops">{[r.pickup,...r.stops,r.dropoff].map((s,i)=><li key={i} dir="auto">{s}</li>)}</ol>
@@ -218,10 +255,18 @@ export function Details({selection,data,drivers,close,select}) {
       ...airportFee('Rider',r.riderAirportCents,r.riderAirportPercent),
       ...airportFee('Driver',r.driverAirportCents,r.driverAirportPercent),
       ['Driver net',money(r.netCents)]]}/>}
+    {refund?<button className="assignment" onClick={()=>select({kind:'review',item:refund})}>
+      Wallet refund · {money(refund.amountCents)} <ArrowRight size={16}/>
+    </button>:r.refundableCents>0&&<button className="secondary complete-trigger" onClick={()=>select({kind:'refund',item:r})}>
+      Refund to rider wallet
+    </button>}
     {cashTopUp&&<button className="assignment" onClick={()=>select({kind:'review',item:cashTopUp})}>
       {labels.cashTopUp} <Status value={cashTopUp.status}/><ArrowRight size={16}/>
     </button>}
     {driver&&<button className="assignment" onClick={()=>select({kind:'driver',item:driver})}>Driver details <ArrowRight size={16}/></button>}
+    {driverReports?.map(item=><button key={item.id} className="assignment" onClick={()=>select({kind:'driverReport',item})}>
+      Driver report · {reportTopics[item.topic]} <Status value={item.status}/><ArrowRight size={16}/>
+    </button>)}
     {reports.map(c=><button key={c.id} className="assignment" onClick={()=>select({kind:'review',item:c})}>{caseTitle(c)} <Status value={c.status}/><ArrowRight size={16}/></button>)}
   </Dialog>
 }

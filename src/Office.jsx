@@ -30,6 +30,7 @@ function ReviewDialog({entry,working,save,close,error}) {
   const [note,setNote]=useState('')
   const payment='method' in entry
   const active=pending(entry)
+  const expectedRefundCents=choice==='supported' ? entry.expectedRefundCents??0 : 0
   const heading=payment ? 'Company payment' : 'Dispute details'
   const ready=payment ? decision && checked : choice && note.trim().length>=5
   return <Modal title={heading} close={close}>
@@ -60,11 +61,12 @@ function ReviewDialog({entry,working,save,close,error}) {
         {entry.penalty && <div className="office-record"><strong>Penalty · {money(entry.penalty.totalCents)}</strong>
           <p>{money(entry.penalty.walletPaidCents)} from the wallet · {money(entry.penalty.deferredCents)} carried forward</p></div>}
       </>}
+      {!!entry.refundedCents && <p>Wallet refund issued · {money(entry.refundedCents)}</p>}
       {active && <form onSubmit={event=>{
         event.preventDefault()
         if (!ready || working) return
         if (payment && decision) save({action:'reviewPayment',id:entry.id,decision})
-        if (!payment && choice) save({action:'reviewCase',id:entry.id,decision:choice,resolution:note.trim(),replyAt:entry.driverReply?.at ?? null})
+        if (!payment && choice) save({action:'reviewCase',id:entry.id,decision:choice,resolution:note.trim(),replyAt:entry.driverReply?.at ?? null,expectedRefundCents})
       }}>
         {payment ? <>
           <p>Check the reference and amount against the company’s {entry.method==='cash' ? 'cash receipt' : 'bank statement'}. Confirmation reduces the driver’s balance due.</p>
@@ -94,11 +96,12 @@ function ReviewDialog({entry,working,save,close,error}) {
             <textarea autoComplete="off" minLength={5} maxLength={300} rows={3} required value={note}
               disabled={working} onChange={event=>setNote(event.target.value)} aria-describedby="office-hint"/>
           </label>
-          <p id="office-hint">Use 5–300 characters without personal details or codes. Both parties can see your reason. A manual decision leaves balances unchanged.</p>
+          <p id="office-hint">Use 5–300 characters without personal details or codes. Both parties can see your reason. </p>
+          {expectedRefundCents>0 && <p>Approving this dispute credits <strong>{money(expectedRefundCents)}</strong> to the rider’s wallet. Roam funds the refund.</p>}
         </>}
         {error && <p className="error" role="alert">{error}</p>}
         <button className="primary" disabled={!ready || working}>
-          {working ? 'Saving…' : !payment ? 'Save decision' : decision==='rejected' ? 'Reject payment' : 'Confirm receipt'}
+          {working ? 'Saving…' : !payment ? expectedRefundCents>0?'Approve & refund':'Save decision' : decision==='rejected' ? 'Reject payment' : 'Confirm receipt'}
           <Check size={18} aria-hidden/>
         </button>
       </form>}
@@ -110,6 +113,8 @@ export function Office() {
   const key=useRef('')
   const email=useRef(null)
   const password=useRef(null)
+  const code=useRef(null)
+  const [needsCode,setNeedsCode]=useState(false)
   const sequence=useRef(0)
   const [visible,setVisible]=useState(false)
   const [until,setUntil]=useState(0)
@@ -131,6 +136,7 @@ export function Office() {
     release()
     setUntil(0)
     if (password.current) password.current.value=''
+    setNeedsCode(false)
     setVisible(false)
     setWorking(false)
     setSelected(undefined)
@@ -185,10 +191,15 @@ export function Office() {
     try {
       if (!key.current) {
         const start=Date.now()
-        const attempt=dispatch({action:'loginAdmin',email:email.current.value.trim(),password:password.current.value})
-        password.current.value=''
+        const attempt=dispatch({action:'loginAdmin',email:email.current.value.trim(),password:password.current.value,code:code.current?.value})
+        if (code.current) code.current.value=''
         setVisible(false)
         const auth=await attempt
+        if (auth?.requiresCode) {
+          if(version===sequence.current)setNeedsCode(true)
+          return
+        }
+        if(password.current)password.current.value=''
         if (typeof auth?.key!=='string' || !/^as_[a-f0-9]{64}$/.test(auth.key) ||
             !Number.isSafeInteger(auth.now) || !Number.isSafeInteger(auth.expiresAt) || auth.expiresAt<=auth.now) {
           throw new Error('Couldn’t start your session. Sign in again.')
@@ -204,7 +215,8 @@ export function Office() {
       if (version!==sequence.current) return
       setData(result)
       setSelected(undefined)
-      if (review) setNotice(review.action==='reviewCase' ? 'Dispute decision saved.' :
+      if (review) setNotice(result.credit?.method==='refund' ? money(result.credit.amountCents)+' refunded to the rider’s wallet.' :
+        review.action==='reviewCase' ? 'Dispute decision saved.' :
         review.decision==='confirmed' ? 'Receipt confirmed.' : 'Payment rejected.')
       else if (data) setNotice('Review queue refreshed.')
     } catch (reason) {
@@ -237,7 +249,7 @@ export function Office() {
         <h1>Fleet office</h1>
         <p>Sign in to verify driver payments and review rider disputes.</p>
         <label>Email address
-          <input name="email" type="email" ref={email} maxLength={254} autoComplete="username" placeholder="Enter your admin email"
+          <input name="email" type="email" ref={email} maxLength={254} autoComplete="username" placeholder="Enter your admin email" onChange={()=>setNeedsCode(false)}
             required autoCapitalize="none" spellCheck={false} readOnly={working}/>
         </label>
         <label htmlFor="office-password">Password</label>
@@ -248,6 +260,10 @@ export function Office() {
             {visible?<EyeOff size={19}/>:<Eye size={19}/>}
           </button>
         </div>
+        {needsCode && <label>Authenticator code
+          <input name="code" ref={code} inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code"
+            placeholder="6 digits from your app" required readOnly={working} autoFocus/>
+        </label>}
         {error && <p role="alert" className="error">{error}</p>}
         <button className="primary" disabled={working}>{working ? 'Signing in…' : 'Sign in'} <ArrowRight size={18} aria-hidden/></button>
       </form> : <>

@@ -1,3 +1,5 @@
+import {tr} from './language.mjs'
+import {LanguageSwitch} from './Language.jsx'
 import { help } from '../shared/help.mjs'
 import { pickupFields, pickupTimestamp } from '../shared/pakistan-time.mjs'
 import { Support } from './Support.jsx'
@@ -14,7 +16,7 @@ export function Logo() {
 
 export function HelpButton({onClick}) {
   return <button type="button" className="help" aria-haspopup="dialog" onClick={onClick}>
-    <Headset size={19} aria-hidden="true"/>Help
+    <Headset size={19} aria-hidden="true"/>{tr('Help')}
   </button>
 }
 
@@ -26,9 +28,11 @@ const rateLabel = (paisa) => money(paisa).replace(/\.00$/, '')
 
 export function RideRates({category,driver=false}) {
   return <span className="ride-rates">
-    <span><span>Base fare</span> <strong>{rateLabel(category.baseCents)}</strong></span>
-    <span><span>Per km</span> <strong>{rateLabel(category.perKmCents)}</strong></span>
-    <span><span>Per minute</span> <strong>{rateLabel(category.perMinuteCents)}</strong></span>
+    <span><span>{tr('Base fare')}</span> <strong>{rateLabel(category.baseCents)}</strong></span>
+    <span><span>{tr('Per km')}</span> <strong>{rateLabel(category.perKmCents)}</strong></span>
+    <span><span>{tr('Per minute')}</span> <strong>{rateLabel(category.perMinuteCents)}</strong></span>
+    {!!category.zoneName && <span>{category.zoneName} · {category.areaPercent>0?'+':''}{category.areaPercent}%</span>}
+    {!!category.surgePercent && <span>Peak pricing +{category.surgePercent}% included</span>}
     <WaitingRate category={category} driver={driver}/>
   </span>
 }
@@ -57,9 +61,9 @@ export function Modal({ title, close, back, minimize, children }) {
       onClick={e => {if (e.target === e.currentTarget) close()}}>
       <div className="modal-wrap">
         <div className="modal-header">
-          {back && <button className="circle" aria-label="Go back" onClick={back}><ArrowLeft size={20}/></button>}
-          <h2 id={labelId}>{title}</h2>
-          <button className="circle" aria-label={minimize ? 'Minimize call' : 'Close'} onClick={close}>
+          {back && <button className="circle" aria-label={tr('Go back')} onClick={back}><ArrowLeft size={20}/></button>}
+          <h2 id={labelId}>{tr(title)}</h2>
+          <button className="circle" aria-label={tr(minimize ? 'Minimize call' : 'Close')} onClick={close}>
             {minimize ? <Minimize2 size={18}/> : <X size={20}/>}
           </button>
         </div>
@@ -86,10 +90,10 @@ export function TimePicker({ when, select }) {
     select(choice)
   }}>
     <button type="button" className="time-row" aria-pressed={now} onClick={() => setNow(true)}>
-      <Clock3 size={20}/>Pickup now{now && <Check size={20}/>}
+      <Clock3 size={20}/>{tr('Pickup now')}{now && <Check size={20}/>}
     </button>
     <button type="button" className="time-row" aria-pressed={!now} onClick={() => setNow(false)}>
-      <CalendarClock size={20}/>Schedule for later{!now && <Check size={20}/>}
+      <CalendarClock size={20}/>{tr('Schedule for later')}{!now && <Check size={20}/>}
     </button>
     {!now && <>
       <div className="date-row">
@@ -142,8 +146,9 @@ export function NoMatchingRides({riders,airport,changeRiders,editRoute}) {
 
 export function Help({role='rider'}) {
   return <>
+    <LanguageSwitch/>
     <Support role={role}/>
-    <h3>Frequently asked questions</h3>
+    <h3>{tr('Frequently asked questions')}</h3>
     <div className="questions">
       {help.map(([label, answer]) => <details key={label}>
         <summary>{label}<ChevronDown size={20}/></summary>

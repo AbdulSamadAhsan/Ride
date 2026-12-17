@@ -1,9 +1,10 @@
+import {tr} from './language.mjs'
 import {useEffect, useState} from 'react'
 import {dispatch, DispatchError} from './dispatch.js'
 import {deviceKey, deviceSession, forgetDevice} from './device-session.mjs'
 import {loadDriver, rememberAccount, restoreAccount, signOut} from './profiles.js'
 import {endRiderSession, riderSession, startRiderSession} from './rider-scope.mjs'
-import {ServiceNotice} from './ServiceNotice.jsx'
+import {ConnectionNotice,ServiceNotice} from './ServiceNotice.jsx'
 import {Logo} from './Shared.jsx'
 
 const day=86_400_000
@@ -119,11 +120,12 @@ export function RememberedAccounts({children}) {
   },[attempt])
 
   if (phase==='ready') return <>
+    <ConnectionNotice/>
     {restricted && <div role="alert" className="account-restriction">{restricted}<button onClick={()=>setRestricted('')}>Dismiss</button></div>}
     {children}
   </>
   if (phase==='outage' || phase==='retry') return <ServiceNotice server={phase==='outage'} checking={checking} retry={()=>retry(n=>n+1)}/>
   return <main className="account-restore">
-    <Logo/><p role="status">Restoring your account…</p>
+    <Logo/><p role="status">{tr('Restoring your account…')}</p>
   </main>
 }

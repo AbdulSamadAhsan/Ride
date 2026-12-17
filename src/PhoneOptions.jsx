@@ -1,3 +1,4 @@
+import {currentLanguage,tr} from './language.mjs'
 import { useState } from 'react'
 import { ChevronDown, Phone, Smartphone } from 'lucide-react'
 import { phoneInput } from '../shared/phone.mjs'
@@ -27,7 +28,7 @@ export function PhoneOptions({role,phones,phone,share,fallback}) {
   }
 
   return <details className="voice-phone" open={!!(mine || theirs || fallback)}>
-    <summary><Smartphone size={18}/>Phone call options<ChevronDown size={18}/></summary>
+    <summary><Smartphone size={18}/>{tr('Phone call options')}<ChevronDown size={18}/></summary>
     {valid(theirs) && <div className="phone-dial">
       <a href={'tel:'+theirs}><Phone size={17}/>Dial {theirs}</a>
       <small>Your {other} shared this number. Check it before dialing. Your caller ID may be visible and carrier rates may apply.</small>
@@ -38,14 +39,15 @@ export function PhoneOptions({role,phones,phone,share,fallback}) {
         <span>{mine}</span>
         <small>Stopping sharing removes the number from Roam. Your {other} may have saved a copy.</small>
       </> : <>
-        <label>Let your {other} call your phone
-          <input name="callback" autoComplete="tel" type="tel" maxLength={30} placeholder="+92 3XX XXXXXXX"
+        <label>{tr('Let your '+other+' call your phone')}
+          <input name="callback" autoComplete="tel" type="tel" dir="ltr" maxLength={30} placeholder="+92 3XX XXXXXXX"
             value={input} onChange={e=>{setInput(e.target.value);setError('')}}/>
         </label>
-        <small>Your {other} will see this number for this ride and could save it. Only share your own number.</small>
+        {currentLanguage()==='ur' ? <small lang="ur" dir="rtl">دوسرے شخص کو اس سفر میں آپ کا نمبر نظر آئے گا اور وہ اسے محفوظ کر سکتا ہے۔ صرف اپنا نمبر شیئر کریں۔</small>
+          : <small>Your {other} will see this number for this ride and could save it. Only share your own number.</small>}
       </>}
-      {error && <small role="alert" className="error">{error}</small>}
-      <button disabled={busy}>{busy ? 'Updating…' : mine ? 'Stop sharing' : 'Share number'}</button>
+      {error && <small role="alert" className="error">{tr(error)}</small>}
+      <button disabled={busy}>{tr(busy ? 'Updating…' : mine ? 'Stop sharing' : 'Share number')}</button>
     </form>
   </details>
 }

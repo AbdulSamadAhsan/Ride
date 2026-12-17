@@ -8,10 +8,13 @@ async function request(body) {
       credentials:'omit',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(25000)})
     data=await response.json()
   } catch {
-    throw new Error(['adminOverview','adminAccounts','adminWallet','loginAdmin'].includes(body.action)?'Couldn’t reach Roam. Check your connection and try again.':'Couldn’t confirm the update. Refresh before trying again.')
+    if (['adminSecurity','startAdminTotp','confirmAdminTotp','disableAdminTotp','changeAdminPassword'].includes(body.action)) {
+      throw new Error('Couldn’t confirm security settings. Check your account before retrying.')
+    }
+    throw new Error(['adminOverview','adminAccounts','adminWallet','loginAdmin','adminDocuments','viewDocument'].includes(body.action)?'Couldn’t reach Roam. Check your connection and try again.':'Couldn’t confirm the update. Refresh before trying again.')
   }
   if (response.status===403||response.status===401) {
-    if (body.action==='loginAdmin') throw new Error('Check your admin email and password and try again.')
+    if (body.action==='loginAdmin') throw new Error(body.code ? 'Check your credentials and use a fresh authenticator code.' : 'Check your admin email and password and try again.')
     throw new AccessError('Your session ended. Sign in again.')
   }
   if (!response.ok) {
@@ -31,6 +34,33 @@ export async function adminAccounts(key) {
 }
 export async function setSuspension(key,change) {
   return accountList(await request({...change,action:'setSuspension',key}))
+}
+
+const fileTypes = {
+  'image/jpeg':[255,216,255],
+  'image/png':[137,80,78,71,13,10,26,10],
+  'application/pdf':[37,80,68,70,45],
+}
+export async function adminDocuments(key) {
+  const data=await request({action:'adminDocuments',key})
+  if (!Array.isArray(data?.documents)||!data.documents.every(item=>
+    /^[a-f0-9]{32}$/.test(item?.id)&&['pending','approved','rejected'].includes(item.status)&&
+    ['cnic','licence','vehicle'].includes(item.kind)&&Array.isArray(item.files)&&[1,2].includes(item.files.length)&&
+    item.files.every(f=>Object.hasOwn(fileTypes,f?.type)&&Number.isSafeInteger(f.size)&&f.size>0))) {
+    throw new Error('Couldn’t verify the driver documents. Refresh to try again.')
+  }
+  return data.documents
+}
+export async function viewDocument(key,id,index,file) {
+  const result=await request({action:'viewDocument',key,id,index})
+  try {
+    if (result?.type!==file.type||typeof result.data!=='string'||!Object.hasOwn(fileTypes,file.type)) throw new Error()
+    const binary=atob(result.data)
+    if (binary.length!==file.size||!fileTypes[file.type].every((n,i)=>binary.charCodeAt(i)===n)) throw new Error()
+    return new Blob([Uint8Array.from(binary,c=>c.charCodeAt(0))],{type:file.type})
+  } catch {
+    throw new Error('File type or size did not match the submitted document. Refresh before trying again.')
+  }
 }
 
 function walletMatches(data,accountId) {
@@ -53,14 +83,44 @@ export async function adminCreditWallet(key,credit) {
   return data
 }
 
-export async function loginAdmin(email,password) {
+export async function securitySettings(key,action='adminSecurity',fields={}) {
+  const result=await request({...fields,key,action})
+  if (action==='startAdminTotp') {
+    if (typeof result?.secret!=='string'||!/^[A-Z2-7]{32}$/.test(result.secret)) throw new Error('Couldn’t start setup. Try again.')
+    return {secret:result.secret}
+  }
+  if (typeof result?.enabled!=='boolean'||(action!=='adminSecurity'&&result.ok!==true)) {
+    throw new Error('Couldn’t verify your settings. Reopen Security and try again.')
+  }
+  return {enabled:result.enabled}
+}
+
+export async function loginAdmin(email,password,code) {
   const started=Date.now()
-  const auth=await request({action:'loginAdmin',email,password})
+  const auth=await request({action:'loginAdmin',email,password,code})
+  if(auth?.requiresCode===true)return {requiresCode:true}
   if(typeof auth?.key!=='string'||!/^as_[a-f0-9]{64}$/.test(auth.key)||
      !Number.isSafeInteger(auth.now)||!Number.isSafeInteger(auth.expiresAt)||auth.expiresAt<=auth.now) {
     throw new Error('Couldn’t start your session. Sign in again.')
   }
-  return {key:auth.key,until:started+(auth.expiresAt-auth.now)}
+  if(auth.staffRole!==undefined && !['verification','support','finance'].includes(auth.staffRole))throw new Error('Unknown admin role.')
+  return {key:auth.key,until:started+(auth.expiresAt-auth.now),...(auth.staffRole && {staffRole:auth.staffRole,name:auth.name})}
+}
+
+export async function manageTeam(key,action='adminTeam',fields={}) {
+  const result=await request({...fields,key,action})
+  if(typeof result?.enabled!=='boolean'||!Array.isArray(result.staff)||(action!=='adminTeam'&&result.ok!==true)) {
+    throw new Error('Couldn’t verify the team. Reopen Admin team and check the list.')
+  }
+  return result
+}
+export async function staffQueue(key,role) {
+  const result=role==='verification' ? {documents:await adminDocuments(key)} : await request({action:'staffQueue',key})
+  if((role==='support'&&!Array.isArray(result?.driverReports))
+    ||(role==='finance'&&(!Array.isArray(result?.payments)||!Array.isArray(result?.topUps)))) {
+    throw new Error('Couldn’t load your review queue.')
+  }
+  return {...result,catalog:defaultCatalog}
 }
 
 export function logoutAdmin(key) {
@@ -85,6 +145,23 @@ export async function overview(key) {
 }
 export async function decide(key,decision) {
   const result=await request({...decision,key})
+  if(decision.action==='publishBulletin' || decision.action==='clearBulletin') {
+    const cleared=decision.action==='clearBulletin'
+    if(result?.ok!==true || (cleared?result.bulletin!==null:!result.bulletin?.id || result.bulletin.audience!==decision.audience)) {
+      throw new Error('Couldn’t verify the broadcast. Refresh before trying again.')
+    }
+    return {bulletin:result.bulletin}
+  }
+  if(decision.action==='reviewDriverPass' && result?.ok!==true) {
+    throw new Error('Couldn’t verify the driver pass decision. Refresh before trying again.')
+  }
+  if(decision.action==='reviewPayout' && result?.ok!==true) {
+    throw new Error('Couldn’t verify the payout decision. Refresh and check the request before retrying.')
+  }
+  if(decision.action==='saveRules') {
+    if(!isCatalog(result?.catalog)||result.catalog.revision<=decision.revision||!result.catalog.rules)throw new Error('Refresh and check the saved settings.')
+    return {catalog:result.catalog}
+  }
   if(decision.action==='saveCategory') {
     if(!isCatalog(result?.catalog)||result.catalog.revision<=decision.revision||!result.catalog.categories[decision.category.id]) {
       throw new Error('Couldn’t confirm the update. Refresh the categories before trying again.')
@@ -99,6 +176,17 @@ export async function decide(key,decision) {
   }
   if((decision.action==='reviewTopUp'||decision.action==='reviewCashTopUp') && result?.ok!==true) {
     throw new Error('Couldn’t verify the decision. Refresh the top-ups before trying again.')
+  }
+  if((decision.action==='reviewDriverReport'||decision.action==='reviewDocument') && result?.ok!==true) {
+    throw new Error('Couldn’t verify this decision. Refresh before trying again.')
+  }
+  if(decision.action==='adminRefundRide' || (decision.action==='reviewCase' && decision.expectedRefundCents>0)) {
+    const credit=result?.credit
+    if (credit?.method!=='refund' || credit.status!=='confirmed' ||
+        credit.amountCents!==(decision.amountCents??decision.expectedRefundCents) ||
+        (decision.action==='adminRefundRide' && (result.ok!==true || credit.rideId!==decision.id))) {
+      throw new Error('Couldn’t confirm the refund. Refresh the ride and check wallet history.')
+    }
   }
   if(decision.action==='adminFinish' && (result?.id!==decision.id || result?.status!=='completed')) {
     throw new Error('Couldn’t verify completion. Refresh the rides list before trying again.')

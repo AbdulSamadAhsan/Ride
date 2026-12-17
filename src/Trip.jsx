@@ -3,7 +3,8 @@ import { Car, NoMatchingRides, RideRates } from './Shared.jsx'
 import { SwapStops } from './SwapStops.jsx'
 import { estimateTrip, routePoints } from '../shared/fare.mjs'
 import { canServeAirport, isAirportTrip } from '../shared/airport.mjs'
-import { countLabel, getEstimate, timeLabel, vehicleFor, vehicles } from './rides.js'
+import { served } from '../shared/rules.mjs'
+import { countLabel, getEstimate, ratesFor, rideRules, timeLabel, vehicleFor, vehicles } from './rides.js'
 
 function Route({ plan }) {
   return <div className="route-info">
@@ -24,7 +25,7 @@ export function rideOptions(plan) {
     .filter((v,i)=>v.seats >= plan.riders && (!airport || canServeAirport(i,v)))
     .map(v=>{
       const selected = {...plan,vehicle:v.id}
-      return {...v,plan:selected,quote:getEstimate(selected)}
+      return {...ratesFor(selected),plan:selected,quote:getEstimate(selected)}
     })
     .sort((a,b)=>a.quote.totalCents-b.quote.totalCents)
 }
@@ -33,6 +34,11 @@ export function Prices({ plan, preferred, choose, changeRiders, editRoute, swap 
   const { km, minutes } = estimateTrip(routePoints(plan))
   const airport = isAirportTrip(plan)
   const options = rideOptions(plan)
+  if(!served(plan.pickup,rideRules))return <div className="empty">
+    <h3>Outside our pickup area</h3>
+    <p>Pickups are available in {rideRules.areas.map(a=>a.name).join(', ')}.</p>
+    <button className="primary" onClick={editRoute}>Change pickup</button>
+  </div>
   return <>
     <div className="route-summary"><MapPinned size={24}/><Route plan={plan}/></div>
     <SwapStops names={plan.stops?.map(stop=>stop.name) ?? []} destination={plan.dropoff.name} swap={swap}/>

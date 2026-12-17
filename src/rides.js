@@ -3,6 +3,7 @@ export {savedKey} from './rider-scope.mjs'
 import { pickupStamp } from './time.js'
 import { calculateFare, estimateTrip, routePoints, validRoute, vehicleRates } from '../shared/fare.mjs'
 
+import {effectiveCategory,emptyRules} from '../shared/rules.mjs'
 import {defaultCatalog} from '../shared/catalog.mjs'
 
 const colors=['#e2f5eb','#fff1d5','#e8efff','#e0f5f9','#ffe7e4','#ebf3cc']
@@ -10,6 +11,7 @@ const forDisplay=(category)=>({
   ...category,color:colors[category.template],rate:vehicleRates[category.template],
 })
 export let vehicles=defaultCatalog.categories.map(forDisplay)
+export let rideRules=emptyRules
 export let catalogRevision=defaultCatalog.revision
 const listeners=new Set()
 export function subscribeCatalog(notify) {
@@ -24,6 +26,7 @@ export function installCatalog(catalog) {
   }
   // Responses to a background refresh can arrive after a newer checkout quote.
   if (catalog.revision<=catalogRevision) return
+  rideRules=catalog.rules??emptyRules
   vehicles=catalog.categories.map(forDisplay)
   catalogRevision=catalog.revision
   listeners.forEach(notify=>notify())
@@ -34,7 +37,8 @@ export function vehicleFor(index,booked) {
   return vehicles[index] ?? {...vehicles[0],title:'Ride category'}
 }
 
-export const getEstimate = (plan)=>calculateFare(plan,vehicles[plan.vehicle])
+export const ratesFor=plan=>effectiveCategory(vehicles[plan.vehicle],plan,rideRules)
+export const getEstimate = (plan)=>calculateFare(plan,ratesFor(plan))
 
 // A rider previews the entire route. Drivers navigate from their current
 // position, so omit the origin when opening directions for them.

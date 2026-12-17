@@ -13,10 +13,10 @@ export const searchesContinuously = r => r.status==='searching' && Number.isSafe
 export const isLiveRide = (r,now) => searchesContinuously(r) ||
   (['searching','accepted','arrived','riding'].includes(r.status) && r.expiresAt>now)
 
-export function offerFor(input) {
+export function offerFor(input,custom=[]) {
   if (typeof input !== 'string' || input.length > 32) return
   const code = input.trim().toUpperCase()
-  return offers.find(offer => offer.code === code)
+  return offers.find(offer => offer.code === code) ?? custom.find(offer=>offer.code===code)
 }
 
 export function customerFare(fare, offer, priorFeeCents = 0, priorPenaltyCents = 0) {

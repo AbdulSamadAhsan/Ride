@@ -14,7 +14,7 @@ const prefixes = hashes => [...new Set(hashes.filter(Boolean).map(prefix))]
 function describe(path, rides) {
   return {
     path, ids: ids(rides),
-    riders: prefixes(rides.map(r => r.historyOwner || r.owner)),
+    riders: prefixes(rides.flatMap(r => [r.historyOwner || r.owner,r.rewards?.referrer])),
     drivers: prefixes(rides.flatMap(r => [r.driverHash,...(r.previousDrivers??[]).map(d=>d.driverHash)])),
   }
 }
@@ -59,7 +59,7 @@ export function makeStore({ get, head, put, setTtl, now = Date.now }) {
         : page.riders.includes(prefix(profile)) || page.riders.includes(prefix(owner)))
       const matches = driver
         ? r => r.driverHash === owner || r.previousDrivers?.some(d=>d.driverHash===owner)
-        : r => r.historyOwner ? r.historyOwner === profile : r.owner === owner
+        : r => (profile && r.rewards?.referrer===profile) || (r.historyOwner ? r.historyOwner === profile : r.owner === owner)
       const rides = []
       for (let i = 0; i < pages.length; i += 6) {
         const group = await Promise.all(pages.slice(i, i + 6).map(page => load(page.path, false)))
@@ -69,7 +69,7 @@ export function makeStore({ get, head, put, setTtl, now = Date.now }) {
     }
     const page = action !== 'list' && id && queue.archives.find(p => p.ids.includes(id))
     const snapshot = page ? await load(page.path, mutating) : queue
-    return {...snapshot, path:page?.path ?? root, writable:mutating, ids:ids(snapshot.rides)}
+    return {...snapshot,...(page && queue.office?.tips?.length && {office:{tips:queue.office.tips}}), path:page?.path ?? root, writable:mutating, ids:ids(snapshot.rides)}
   }
 
   async function commit(path, body, version) {

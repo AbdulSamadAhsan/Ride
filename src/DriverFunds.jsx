@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { Banknote, ChartNoAxesCombined, Check, ChevronRight, Landmark, RefreshCw } from 'lucide-react'
 import { maxCashCents, parseCashCents } from '../shared/totals.mjs'
-import { dispatch } from './dispatch.js'
+import { dispatch, newToken } from './dispatch.js'
 import { money } from './Earnings.jsx'
 import { dateStamp, pakistanFormat } from './time.js'
 import { Modal } from './Shared.jsx'
+import { DriverPass, currentPass } from './DriverPass.jsx'
 import './driver-funds.css'
 
 const month = pakistanFormat({month:'long',year:'numeric'})
@@ -40,6 +41,8 @@ function Statement({periods,weekly}) {
       <div><dt>Driver insurance</dt><dd>{minus(period.driverInsuranceCents)}</dd></div>
       <div><dt>Driver airport fees</dt><dd>{minus(period.driverAirportCents)}</dd></div>
       {!!period.waitingCents && <div><dt>Pickup waiting</dt><dd>+{money(period.waitingCents)}</dd></div>}
+      {!!period.tipCents && <div><dt>Wallet tips</dt><dd>+{money(period.tipCents)}</dd></div>}
+      {!!period.bonusCents && <div><dt>Ride bonuses</dt><dd>+{money(period.bonusCents)}</dd></div>}
       <div><dt>Net earnings</dt><dd>{money(period.netCents)}</dd></div>
     </dl>
     <p>Only paid rides count, by payment date. Choose the current period or an earlier period with payments. Rider taxes and discounts don’t reduce your earnings.</p>
@@ -87,7 +90,32 @@ function PaymentForm({limit,submit,busy}) {
   </form>
 }
 
-function Company({funds,busy,submit}) {
+function PayoutForm({limit,busy,submit}) {
+  const [amount,setAmount]=useState((limit/100).toFixed(2))
+  const [requestId]=useState(()=>newToken().slice(0,32))
+  const [error,setError]=useState('')
+  const cents=parseCashCents(amount)
+  const valid=cents>0 && cents<=limit
+  return <form className="funds-payment" autoComplete="off" onSubmit={async event=>{
+    event.preventDefault()
+    if (busy || !valid) return
+    setError('')
+    try {await submit(cents,requestId)}
+    catch (e) {setError(errorMessage(e))}
+  }}>
+    <h3>Request payout</h3>
+    <p>Your fleet pays you outside Roam and confirms the transfer here. Arrange the destination privately with your fleet. Only one request can be pending.</p>
+    <label>Payout amount in PKR
+      <input inputMode="decimal" required maxLength={9} disabled={busy} value={amount}
+        aria-invalid={!valid} onChange={e=>setAmount(e.target.value)}/>
+    </label>
+    {!valid && <p className="error" role="alert">Enter {money(1)} to {money(limit)} with up to two decimal places.</p>}
+    {error && <p role="alert" className="error">{error}</p>}
+    <button type="submit" className="primary" disabled={busy || !valid}>{busy?'Submitting…':'Request payout'}</button>
+  </form>
+}
+
+function Company({funds,busy,submit,payout}) {
   const [submitted,setSubmitted] = useState('')
   const {balanceCents,pendingCents,availableCents,payments} = funds
   return <>
@@ -100,6 +128,7 @@ function Company({funds,busy,submit}) {
       <div><dt>Cash and transfers received</dt><dd>{money(funds.heldCents)}</dd></div>
       <div><dt>Your net earnings</dt><dd>{minus(funds.netCents)}</dd></div>
       <div><dt>Paid to Roam</dt><dd>{minus(funds.confirmedCents)}</dd></div>
+      {!!funds.confirmedPayoutCents && <div><dt>Paid by Roam</dt><dd>+{money(funds.confirmedPayoutCents)}</dd></div>}
       <div><dt>{balanceName(balanceCents)}</dt><dd>{money(Math.abs(balanceCents))}</dd></div>
     </dl>
     <p>Collections include change credited to rider wallets and exclude change returned to passengers. Wallet payments go directly toward your balance.</p>
@@ -109,8 +138,20 @@ function Company({funds,busy,submit}) {
       {pendingCents>0 && <p className="funds-left">Still to pay <b>{money(availableCents)}</b></p>}
       <PaymentForm key={payments.length} limit={Math.min(maxCashCents,availableCents)} busy={busy}
         submit={async (amount,method,reference)=>{setSubmitted('');await submit(amount,method,reference);setSubmitted(reference)}}/>
-    </> : <p className="funds-zero">{pendingCents>0 ? 'Your payment is under review. No further payment is needed now.' :
-      balanceCents<0 ? 'Your earnings exceed the amount you hold. Contact your fleet for payout.' : 'You’re all settled. No payment is due.'}</p>}
+    </> : funds.payoutAvailableCents>0 ?
+      <PayoutForm key={funds.payoutAvailableCents} limit={Math.min(maxCashCents,funds.payoutAvailableCents)} busy={busy} submit={payout}/> :
+      !funds.pendingPayoutCents && <p className="funds-zero">{pendingCents>0 ? 'Your payment is under review. No further payment is needed now.' :
+        balanceCents<0 ? 'Contact your fleet for payout.' : 'You’re all settled. No payment is due.'}</p>}
+    {!!funds.pendingPayoutCents && <p className="funds-left" role="status">Payout awaiting fleet review <b>{money(funds.pendingPayoutCents)}</b></p>}
+    {funds.payouts?.length>0 && <section className="funds-history">
+      <h3>Payout history</h3>
+      {funds.payouts.map(p=><div key={p.id}>
+        <div><strong>{money(p.amountCents)}</strong><span className={'funds-status '+p.status}>{statusName[p.status]}</span></div>
+        <small>#{p.id.slice(0,8).toUpperCase()} · {dateStamp(p.createdAt)}</small>
+        {p.reference && <div>Transfer reference · {p.reference}</div>}
+        {p.reviewedAt && <small>Reviewed {dateStamp(p.reviewedAt)}</small>}
+      </div>)}
+    </section>}
     {payments.length>0 && <section className="funds-history">
       <h3>Company payments</h3>
       {payments.map(p=><div key={p.id}>
@@ -130,7 +171,14 @@ function Dashboard({auth:{key,token},refreshKey}) {
   const [refresh,retry] = useState(0)
   const version = useRef(0)
   const opened = !!view
-  const pending = !!funds?.pendingCents
+  const pass=currentPass(funds?.driverPass)
+  const pending = !!(funds?.pendingCents || funds?.pendingPayoutCents || pass?.status==='pending')
+  useEffect(()=>{
+    if (!pass?.expiresAt) return
+    // A month can exceed setTimeout's signed 32-bit maximum delay.
+    const timer=setTimeout(()=>retry(n=>n+1),Math.min(2_147_483_647,pass.expiresAt-funds.driverPass.now))
+    return ()=>clearTimeout(timer)
+  },[pass,funds])
   useEffect(()=>{
     if (busy) return
     let loading = false
@@ -157,12 +205,12 @@ function Dashboard({auth:{key,token},refreshKey}) {
     }
   },[key,token,refreshKey,opened,pending,busy,refresh])
 
-  async function pay(amountCents,method,reference) {
+  async function submit(entry) {
     if (busy) return
     ++version.current
     setBusy(true)
     try {
-      const result = await dispatch({action:'payCompany',key,token,amountCents,method,reference})
+      const result = await dispatch({...entry,key,token})
       setFunds(result)
       setError('')
     } finally {setBusy(false)}
@@ -179,22 +227,30 @@ function Dashboard({auth:{key,token},refreshKey}) {
       </button>
       <button className="funds-company" aria-haspopup="dialog" onClick={()=>setView('company')}>
         <span>{balanceName(funds.balanceCents)}<strong>{money(Math.abs(funds.balanceCents))}</strong></span>
-        <b>{funds.availableCents>0 ? 'Pay company' : 'View balance'}</b>
+        <b>{funds.availableCents>0 ? 'Pay company' : funds.payoutAvailableCents>0 ? 'Request payout' : funds.pendingPayoutCents ? 'View payout' : 'View balance'}</b>
       </button>
+      {funds.driverPass&&<button className="funds-company" aria-haspopup="dialog" onClick={()=>setView('pass')}>
+        <span>Driver pass<strong>{pass?.status==='pending'?'In review':pass?'Active · '+pass.percent+'% cap':
+          funds.driverPass.plan?money(funds.driverPass.plan.feeCents)+' · 30 days':'Pass history'}</strong></span>
+        <b>View pass</b>
+      </button>}
     </> : !error && <div role="status">Loading earnings…</div>}
     {!view && warning}
-    {view && funds && <Modal title="Earnings & payments" close={()=>{if (!busy) setView(undefined)}}>
+    {view && funds && <Modal title={view==='pass'?'Driver pass':'Earnings & payments'} close={()=>{if (!busy) setView(undefined)}}>
       <div className="funds-sheet">
-        <div className="funds-switch" role="group" aria-label="Earnings view">
+        {view!=='pass'&&<div className="funds-switch" role="group" aria-label="Earnings view">
           {(['weeks','months','company']).map(id=><button key={id} aria-pressed={view===id} disabled={busy} onClick={()=>setView(id)}>
             {{weeks:'Weekly',months:'Monthly',company:'Company'}[id]}
           </button>)}
-        </div>
+        </div>}
         {warning}
-        {view==='company' ? <Company funds={funds} busy={busy} submit={pay}/> :
+        {view==='pass'?<DriverPass pass={funds.driverPass} busy={busy} submit={submit}/>:
+          view==='company' ? <Company funds={funds} busy={busy}
+          submit={(amountCents,method,reference)=>submit({action:'payCompany',amountCents,method,reference})}
+          payout={(amountCents,requestId)=>submit({action:'requestPayout',amountCents,requestId})}/> :
           <Statement key={view} periods={funds[view]} weekly={view==='weeks'}/>}
         <button type="button" className="funds-refresh" disabled={busy} onClick={()=>retry(n=>n+1)}>
-          <RefreshCw size={15}/>Refresh amounts
+          <RefreshCw size={15}/>{view==='pass'?'Refresh pass':'Refresh amounts'}
         </button>
       </div>
     </Modal>}

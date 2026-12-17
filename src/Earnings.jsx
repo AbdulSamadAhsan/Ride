@@ -10,11 +10,13 @@ export function DriverEarnings({amounts, paid=false,subtotalCents,offer=false}) 
   if (netCents === undefined) return null
   return <dl className="driver-earnings">
     {subtotalCents !== undefined && <div><dt>Fare before tax</dt><dd>{money(subtotalCents)}</dd></div>}
-    {amounts && <div><dt>Platform fee · {amounts.percent}%</dt><dd>−{money(amounts.feeCents)}</dd></div>}
+    {amounts?.feeCents!==undefined && <div><dt>Platform fee · {amounts.percent}%</dt><dd>−{money(amounts.feeCents)}</dd></div>}
     {amounts?.gstCents !== undefined && <div><dt>Driver GST · {amounts.gstPercent}%</dt><dd>−{money(amounts.gstCents)}</dd></div>}
     {amounts?.insuranceCents !== undefined && <div><dt>Driver insurance · {amounts.insurancePercent}%</dt><dd>−{money(amounts.insuranceCents)}</dd></div>}
     {amounts?.airportCents !== undefined && <div><dt>Driver airport fee · {amounts.airportPercent}%</dt><dd>{amounts.airportCents > 0 && '−'}{money(amounts.airportCents)}</dd></div>}
     {!!amounts?.waitingCents && <div><dt>Pickup waiting</dt><dd>+{money(amounts.waitingCents)}</dd></div>}
+    {!!amounts?.tipCents && <div><dt>Wallet tip</dt><dd>+{money(amounts.tipCents)}</dd></div>}
+    {!!amounts?.bonusCents && <div><dt>Ride bonus</dt><dd>+{money(amounts.bonusCents)}</dd></div>}
     <div className={offer ? 'dr-net' : undefined}>
       <dt>{offer ? <>Net earnings<small>After all deductions</small></> : paid ? 'Net earnings' : 'You keep after payment'}</dt>
       <dd>{money(netCents)}</dd>
@@ -23,7 +25,7 @@ export function DriverEarnings({amounts, paid=false,subtotalCents,offer=false}) 
 }
 
 export function EarningsSummary({rides,ratings,totals}) {
-  const {count,fareCents,feeCents,driverGstCents,driverInsuranceCents,driverAirportCents,waitingCents,netCents} = totals ?? paidTotals(rides)
+  const {count,bonusCents,fareCents,tipCents,feeCents,driverGstCents,driverInsuranceCents,driverAirportCents,waitingCents,netCents} = totals ?? paidTotals(rides)
   return <section className="earnings-summary" aria-label="Earnings for rides in this history">
     <div>
       <span>Net earnings</span>
@@ -36,6 +38,8 @@ export function EarningsSummary({rides,ratings,totals}) {
     {driverInsuranceCents>0 && <div><span>Driver insurance</span><b>−{money(driverInsuranceCents)}</b></div>}
     {driverAirportCents>0 && <div><span>Driver airport fees</span><b>−{money(driverAirportCents)}</b></div>}
     {!!waitingCents && <div><span>Pickup waiting</span><b>+{money(waitingCents)}</b></div>}
+    {!!tipCents && <div><span>Wallet tips</span><b>+{money(tipCents)}</b></div>}
+    {!!bonusCents && <div><span>Ride bonuses</span><b>+{money(bonusCents)}</b></div>}
     <p>{count} paid {count===1 ? 'ride' : 'rides'} · Settle taxes and fees separately.</p>
   </section>
 }

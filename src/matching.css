@@ -1,0 +1,7 @@
+.match-settings{padding:12px 14px;margin:12px 0;border-radius:14px;border:1px solid #dedfe1;color:#202124;background:#fff;text-align:left;font-size:14px;line-height:1.45}
+.match-settings summary{cursor:pointer;font-weight:700;padding:5px 0}
+.match-settings label{display:flex;align-items:flex-start;gap:9px;margin-top:12px;min-width:0;flex-wrap:nowrap}
+.match-settings label:has(select){display:grid;gap:6px}
+.match-settings select{border:1px solid #d3d4d6;border-radius:9px;font:inherit;font-size:16px;max-width:100%;width:100%;min-width:0;padding:9px}
+.match-settings input[type=checkbox]{flex:none;width:18px;height:18px;accent-color:#171819;cursor:pointer;margin:1px 0}
+.match-settings p{font-size:13px;color:#595c62;margin:9px 0 0}

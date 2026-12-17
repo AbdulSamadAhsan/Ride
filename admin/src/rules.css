@@ -1,0 +1,33 @@
+.rules-launch,.rule-item-head,.rules-actions {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.rules-launch {margin-bottom:var(--gap);padding:20px 23px}
+.rules-launch p,.rules-form p,.rules-facts small {font-size:13px;line-height:1.5;color:var(--muted);font-weight:450}
+.rules-launch p {margin-top:5px}
+.rules-form {display:grid;grid-template-columns:minmax(0,1fr);gap:20px;font-size:14px}
+.rules-form fieldset {margin:0;padding:0;border:0;min-width:0}
+.rules-form fieldset+fieldset {padding-top:9px}
+.rules-form fieldset legend {width:100%;padding:0 0 8px;border-bottom:1px solid var(--line);margin-bottom:6px;font:800 17px var(--heading);letter-spacing:-.03em}
+.rules-form fieldset p {margin:6px 0 10px}
+.rules-form label {display:flex;flex-direction:column;justify-content:flex-end;gap:6px;font-size:13px;font-weight:700}
+.rules-form input:not([type=checkbox]),.rules-form select {width:100%;min-height:44px;padding:8px 11px;background:white;border:1px solid #d6d9d6;border-radius:10px;font-size:16px;font-weight:500;line-height:1.25}
+.rules-form .rule-checkbox {flex-direction:row;align-items:center;justify-content:flex-start;min-height:44px;margin-top:7px;gap:9px;cursor:pointer}
+.rule-checkbox input {margin:0;flex:0 0 17px;width:17px;height:17px;accent-color:var(--ink)}
+.rules-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 14px;margin-top:12px}
+.rules-grid>div {display:flex;flex-direction:column}
+.rules-grid>div label {flex:1}
+.rule-item {padding:13px;background:#f5f6f7;border-radius:14px;margin:10px 0 14px}
+.rule-item-head {margin-bottom:8px;gap:8px}
+.rule-item-head b {margin-right:auto}
+.rules-form .secondary,.rules-form .primary,.rules-launch .secondary {min-height:44px}
+.rules-facts>div {display:flex;gap:9px;align-items:flex-start;justify-content:space-between;padding:10px 0;border-top:1px solid var(--line)}
+.rules-facts dd {text-align:right;font-weight:700}
+.rules-facts small {display:block}
+.rules-form .rule-warning {background:#fff1cc;padding:12px;border-radius:10px;color:#71520d}
+.rules-actions {justify-content:flex-end;padding-top:14px;border-top:1px solid var(--line)}
+@media(max-width:600px) {
+  .rules-launch {padding:16px}
+  .rules-launch .secondary {width:100%}
+}
+@media(max-width:390px) {
+  .rules-grid {grid-template-columns:minmax(0,1fr);gap:12px}
+  .rules-actions button {flex:1 1 auto}
+}

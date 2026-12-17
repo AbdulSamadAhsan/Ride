@@ -1,34 +1,46 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ArrowUpRight, CircleAlert, CreditCard, FileQuestion, LayoutDashboard, LogOut, Menu, PackageSearch,
-  RefreshCw, Route, ShieldCheck, SquareCheck, Tags, Users, CarFront, Wallet, X,
+  ArrowUpRight, CircleAlert, CreditCard, FileQuestion, Flag, IdCard, LayoutDashboard, LogOut, Menu, PackageSearch,
+  RefreshCw, Route, ShieldCheck, SquareCheck, Tags, Users, CarFront, Wallet, X, ChartColumn,
 } from 'lucide-react'
 import { Brand } from './Brand.jsx'
-import { sections, time, ref } from './model.js'
+import { Team } from './Team.jsx'
+import { Security } from './Security.jsx'
+import { sections, time, ref, money } from './model.js'
+import { Rules } from './Rules.jsx'
 import { Categories, CategoryEditor } from './Categories.jsx'
 import { AccessError, adminEndOtp, decide, overview } from './client.js'
 import { CompleteRide } from './CompleteRide.jsx'
 import { Overview } from './Overview.jsx'
+import { Insights } from './Insights.jsx'
 import { Records, Details } from './Records.jsx'
+import { RideRefund } from './RideRefund.jsx'
 import { Review } from './Review.jsx'
+import { Payouts, PayoutReview } from './Payouts.jsx'
+import { DriverPasses, PassReview } from './DriverPasses.jsx'
 import { TopUpAccountEditor, TopUpDestinations } from './TopUpAccounts.jsx'
 import { Accounts } from './Accounts.jsx'
+import { DriverDocuments, DriverReview } from './DriverReview.jsx'
 
-const icons=[LayoutDashboard,Route,CarFront,Users,ShieldCheck,Tags,CreditCard,Wallet,FileQuestion,PackageSearch]
+const icons=[LayoutDashboard,ChartColumn,Route,CarFront,Users,ShieldCheck,Tags,CreditCard,Wallet,IdCard,Flag,FileQuestion,PackageSearch]
 const info={
   Overview:'Monitor bookings, collected fares and outstanding reviews.',
+  Insights:'Track revenue, demand and driver activity across Pakistan.',
   Rides:'Open an in-progress ride to complete it with an admin OTP, or look up a past journey.',
   Drivers:'View drivers with ride assignments, their vehicles and balances.',
   Riders:'Bookings are grouped by rider history on each device. Select a rider to see their trips.',
   Accounts:'Top up rider wallets and manage access for registered riders and drivers.',
   'Ride categories':'Set fares, waiting rates and cancellation fees. Existing rides keep their booked rates.',
-  Payments:'Check cash and bank submissions against company records.',
+  Payments:'Review driver passes, payouts and company payments against your records.',
   'Wallet top-ups':'Review cash and transfer requests or add credit directly to a rider’s wallet.',
+  'Driver documents':'Verify identity, driving licences and vehicle registration.',
+  'Driver reports':'Review rider concerns about drivers and reply to the rider.',
   Disputes:'Review rider reports, driver replies and fare assessments.',
   'Lost items':'Follow reports and driver replies. Riders close their own reports.',
 }
 export function Dashboard({access,initial,logout}) {
   const [data,setData]=useState(initial)
+  const [receivedAt,setReceivedAt]=useState(Date.now)
   const [route,setRoute]=useState({page:'Overview'})
   const [selected,setSelected]=useState()
   const [error,setError]=useState('')
@@ -36,6 +48,7 @@ export function Dashboard({access,initial,logout}) {
   const [loading,setLoading]=useState(false)
   const [saving,setSaving]=useState(false)
   const [accountRefresh,setAccountRefresh]=useState(0)
+  const [documentRefresh,setDocumentRefresh]=useState(0)
   const revision=useRef(0)
   const menu=useRef(null)
   const {page}=route
@@ -48,8 +61,10 @@ export function Dashboard({access,initial,logout}) {
     window.scrollTo(0,0)
   }
   const counts={
-    Payments:data.payments.filter(p=>p.status==='pending').length,
+    Payments:[data.payments,data.payouts,data.driverPasses].reduce((n,list)=>n+(list?.filter(p=>p.status==='pending').length??0),0),
     'Wallet top-ups':data.topUps?.filter(p=>p.status==='pending').length,
+    'Driver documents':data.pendingDocuments??0,
+    'Driver reports':data.driverReports?.filter(r=>r.status==='pending').length??0,
     Disputes:data.cases.filter(c=>c.type!=='lost'&&c.status==='open').length,
     'Lost items':data.cases.filter(c=>c.type==='lost'&&c.status==='open').length,
   }
@@ -59,6 +74,7 @@ export function Dashboard({access,initial,logout}) {
     try {
       const next=await overview(access)
       if (version!==revision.current) return
+      setReceivedAt(Date.now())
       setData(current=>({
         ...next,
         catalog:next.catalog.revision<current.catalog.revision?current.catalog:next.catalog,
@@ -87,11 +103,13 @@ export function Dashboard({access,initial,logout}) {
     setLoading(false)
     setSaving(true)
     try {
-      const {catalog,accounts}=await decide(access,decision)
+      const {catalog,accounts,bulletin}=await decide(access,decision)
       setSelected(undefined)
-      if(decision.action==='saveCategory') {
+      if(decision.action==='publishBulletin'||decision.action==='clearBulletin') {
+        setData(previous=>({...previous,bulletin}))
+      } else if(decision.action==='saveCategory'||decision.action==='saveRules') {
         if(catalog) setData(previous=>({...previous,catalog}))
-        setSuccess(decision.category.title+' saved for new bookings.')
+        setSuccess(decision.action==='saveRules'?'Fleet rules saved.':decision.category.title+' saved for new bookings.')
         window.scrollTo(0,0)
       } else if(decision.action==='saveTopUpAccounts') {
         if(accounts) setData(previous=>({...previous,topUpAccounts:accounts}))
@@ -100,8 +118,23 @@ export function Dashboard({access,initial,logout}) {
       } else if(decision.action==='reviewTopUp'||decision.action==='reviewCashTopUp') {
         setSuccess(decision.decision==='confirmed'?'Top-up confirmed and rider wallet credited.':'Top-up rejected. The wallet balance is unchanged.')
         window.scrollTo(0,0)
+      } else if(decision.action==='adminRefundRide' || (decision.action==='reviewCase' && decision.expectedRefundCents>0)) {
+        const amount=decision.amountCents??decision.expectedRefundCents
+        setSuccess((decision.action==='reviewCase'?'Dispute supported. ':'')+money(amount)+' refunded to the rider’s wallet.')
+        window.scrollTo(0,0)
       } else if(decision.action==='adminFinish') {
         setSuccess('Ride '+ref(decision.id)+' completed by Fleet Office.')
+        window.scrollTo(0,0)
+      } else if(decision.action==='reviewDriverPass') {
+        setSuccess(decision.decision==='confirmed'?'Driver pass active for 30 days.':'Driver pass rejected.')
+        window.scrollTo(0,0)
+      } else if(decision.action==='reviewPayout') {
+        setSuccess(decision.decision==='confirmed'?'Driver payout recorded.':'Payout request rejected.')
+        window.scrollTo(0,0)
+      } else if(decision.action==='reviewDocument'||decision.action==='reviewDriverReport') {
+        const document=decision.action==='reviewDocument'
+        if(document) setDocumentRefresh(n=>n+1)
+        setSuccess((document?'Document ':'Driver report ')+decision.decision+'.')
         window.scrollTo(0,0)
       } else setSuccess(decision.action==='reviewPayment'?'Payment '+decision.decision+'.':'Dispute decision saved.')
       await refresh()
@@ -116,9 +149,9 @@ export function Dashboard({access,initial,logout}) {
     return ()=>clearTimeout(timer)
   },[success])
   useEffect(()=>{
-    if(saving || selected || page==='Accounts') return
+    if(saving || selected || page==='Accounts'||page==='Driver documents') return
     const update=()=>{if(!document.hidden) void refresh()}
-    const timer=setInterval(update,60000)
+    const timer=setInterval(update,page==='Insights'?30000:60000)
     document.addEventListener('visibilitychange',update)
     window.addEventListener('online',update)
     return ()=>{
@@ -147,6 +180,12 @@ export function Dashboard({access,initial,logout}) {
       })}
     </nav>
     <div className="side-footer">
+      <button className="security-link" aria-haspopup="dialog" onClick={()=>{menu.current?.close();setSelected({kind:'team'})}}>
+        <Users size={17}/>Admin team
+      </button>
+      <button className="security-link" aria-haspopup="dialog" onClick={()=>{menu.current?.close();setSelected({kind:'security'})}}>
+        <ShieldCheck size={17}/>Account security
+      </button>
       <a href="https://roam-city-rides.vercel.app/" target="_blank" rel="noopener noreferrer">Open Roam <ArrowUpRight size={16}/></a>
       <div className="operator">
         <b>FA</b><span>Fleet admin<small>Roam Pakistan</small></span>
@@ -161,7 +200,9 @@ export function Dashboard({access,initial,logout}) {
     <main className="workspace">
       <header className="heading">
         <div><h1>{page==='Overview'?'Fleet overview':page}</h1><p>{info[page]}</p></div>
-        {page==='Accounts'?<button className="icon" aria-label="Refresh accounts" title="Refresh accounts"
+        {page==='Driver documents'?<button className="icon" aria-label="Refresh documents" title="Refresh documents"
+          onClick={()=>setDocumentRefresh(n=>n+1)}><RefreshCw size={17}/></button>:
+        page==='Accounts'?<button className="icon" aria-label="Refresh accounts" title="Refresh accounts"
           onClick={()=>setAccountRefresh(n=>n+1)}><RefreshCw size={17}/></button>:<div className="sync">
           <span className={error?'stale':''}>{error?'Last update':'Updated'} {time(data.now)} PKT</span>
           <button className="icon" aria-label="Refresh data" title="Refresh data" disabled={loading||saving}
@@ -170,6 +211,10 @@ export function Dashboard({access,initial,logout}) {
       </header>
       {success&&<div className="flash" role="status"><SquareCheck size={17}/>{success}</div>}
       {error&&page!=='Accounts'&&<div className="flash warn" role="alert"><CircleAlert size={17}/>{error} <button onClick={()=>void refresh()}>Retry</button></div>}
+      {page==='Payments'&&<>
+        <DriverPasses items={data.driverPasses} now={data.now} select={setSelected} busy={saving || loading}/>
+        <Payouts items={data.payouts} drivers={driverMap} select={setSelected} busy={saving || loading}/>
+      </>}
       {page==='Wallet top-ups'&&<>
         <section className="panel panel-title direct-credit">
           <h2>Direct wallet credit</h2>
@@ -180,24 +225,49 @@ export function Dashboard({access,initial,logout}) {
         <TopUpDestinations accounts={data.topUpAccounts} busy={saving}
           edit={()=>setSelected({kind:'accounts',accounts:data.topUpAccounts??{revision:0}})}/>
       </>}
-      {page==='Overview'?
-        <Overview data={data} drivers={driverMap} navigate={navigate} select={setSelected}/>:
+      {page==='Insights'?
+        <Insights data={data} receivedAt={receivedAt} drivers={driverMap} select={setSelected} navigate={navigate}/>:
+        page==='Overview'?
+        <Overview data={data} counts={counts} drivers={driverMap} navigate={navigate} select={setSelected} save={save} saving={saving}/>:
         page==='Accounts'?
         <Accounts access={access} logout={logout} refreshKey={accountRefresh} initialRole={route.filter} onWalletChange={walletChanged}/>:
+        page==='Driver documents'?
+        <DriverDocuments key={route.filter} access={access} logout={logout} data={data} refreshKey={documentRefresh}
+          filter={route.filter} select={setSelected} onCount={pendingDocuments=>setData(d=>({...d,pendingDocuments}))}/>:
         page==='Ride categories'?
-        <Categories catalog={data.catalog} busy={saving} open={item=>setSelected({kind:'category',item,catalog:data.catalog})}/>:
+        <><Rules catalog={data.catalog} busy={saving} save={save}/>
+        <Categories catalog={data.catalog} busy={saving} open={item=>setSelected({kind:'category',item,catalog:data.catalog})}/></>:
         <Records key={[page,route.filter,route.day,route.rider].join('/')} page={page} data={data} drivers={driverMap} select={setSelected}
-          filter={route.filter} day={route.day} rider={route.rider} navigate={navigate}/>}
+          loading={page==='Driver reports'&&loading} filter={route.filter} day={route.day} rider={route.rider} navigate={navigate}/>}
     </main>
-    {selected&&(selected.kind==='accounts'?
+    {selected&&(selected.kind==='team'?
+      <Team access={access} logout={logout} close={()=>setSelected(undefined)}/>:
+      selected.kind==='security'?
+      <Security access={access} logout={logout} close={()=>setSelected(undefined)}/>:
+      selected.kind==='accounts'?
       <TopUpAccountEditor current={selected.accounts} save={save} close={()=>setSelected(undefined)}/>:
       selected.kind==='category'?
       <CategoryEditor catalog={selected.catalog} current={selected.item} save={save} close={()=>setSelected(undefined)}
         refresh={()=>{setSelected(undefined);void refresh()}}/>:
       selected.kind==='complete'?
       <CompleteRide ride={selected.item} generate={generate} save={save} close={()=>setSelected(undefined)}/>:
+      selected.kind==='driverPass'?
+      <PassReview entry={selected.item} save={save} close={()=>setSelected(undefined)}/>:
+      selected.kind==='payout'?
+      <PayoutReview entry={selected.item} driver={selected.driver} close={()=>setSelected(undefined)} save={save}/>:
+      selected.kind==='refund'?
+      <RideRefund ride={selected.item} save={save} close={retry=>{setSelected(undefined);if(retry) void refresh()}}/>:
       selected.kind==='review'?
-      <Review entry={selected.item} close={()=>setSelected(undefined)} save={save}/>:
+      <Review entry={selected.item} data={data} close={()=>setSelected(undefined)} save={save}/>:
+      selected.kind==='document'||selected.kind==='driverReport'?
+      <DriverReview key={selected.item.id} selection={selected} access={access} logout={logout} save={save}
+        close={retry=>{
+          setSelected(undefined)
+          if (retry) {
+            if(selected.kind==='document') setDocumentRefresh(n=>n+1)
+            void refresh()
+          }
+        }}/>:
       <Details selection={selected} data={data} drivers={driverMap} close={()=>setSelected(undefined)} select={setSelected}/>)}
   </div>
 }

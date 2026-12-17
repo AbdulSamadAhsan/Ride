@@ -1,0 +1,7 @@
+.roam-bulletin{background:#fff2c9;border-bottom:1px solid #f0deb2;color:#4c3804}
+.roam-bulletin>.wrap{display:flex;align-items:center;gap:10px;font-size:14px;line-height:1.45;padding-block:4px}
+.roam-bulletin svg{flex:none}
+.roam-bulletin [role=status]{padding-block:6px;overflow-wrap:anywhere;min-width:0}
+.roam-bulletin strong{margin-inline-end:3px}
+.roam-bulletin button{margin-inline-start:auto;height:44px;min-width:44px;display:grid;place-items:center;border-radius:50%;color:inherit;flex:none}
+.roam-bulletin button:hover{background:#f8e7b4}

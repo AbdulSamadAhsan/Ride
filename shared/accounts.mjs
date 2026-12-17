@@ -1,4 +1,8 @@
+import {audit} from './audit.mjs'
 import {createHash, randomBytes, scrypt, timingSafeEqual} from 'node:crypto'
+import {handleDocuments,discardDocument,pendingDocuments,memoryDocuments,privateDocuments} from './documents.mjs'
+import {adminAuthenticator,securityActions,staffActions,staffDirectory} from './admin-auth.mjs'
+import {referralCode} from './rewards.mjs'
 import {promisify} from 'node:util'
 import {defaultCatalog} from './catalog.mjs'
 import {get, head, put, BlobNotFoundError, BlobPreconditionFailedError} from '@vercel/blob'
@@ -98,6 +102,7 @@ export function blobAccounts(io={get,head,put}) {
 export function memoryAccounts() {
   let data=empty(),version=0
   return {
+    archive:memoryDocuments(),
     async read(){return {data:structuredClone(data),version}},
     async write(next,expected){
       if (version!==expected) return false
@@ -113,7 +118,7 @@ const roles={
   registerRider:'rider',loginRider:'rider',resumeRider:'rider',updateRider:'rider',logoutRider:'rider',
   loginAdmin:'admin',logoutAdmin:'admin',
 }
-export const accountActions=Object.keys(roles)
+export const accountActions=[...Object.keys(roles),...securityActions]
 const prefixes={admin:'as_',driver:'ds_',rider:'rs_'}
 // Older releases accept digest(key) as a bearer credential. A remembered
 // handle must never match that lookup, even if an older release is still live.
@@ -146,10 +151,20 @@ function setCookie(response,role,request,secret) {
   response.headers.set('Set-Cookie',name+'='+secret+'; Path=/; Max-Age='+maxAge+'; HttpOnly; SameSite=Strict'+secure)
   return response
 }
-export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now}) {
+export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,archive=storage.archive??privateDocuments()}) {
+  function documents(body,request) {
+    const authenticate=(data,role)=>session(data,role,body,now(),request)
+    return handleDocuments({storage,archive,authenticate,fleetId,body,now})
+  }
   const admin=normalizeEmail(adminEmail)
   // Changing either admin credential invalidates all old office sessions.
   const adminId=digest('admin:'+admin+':'+adminPassword)
+  // Legacy sessions use the bootstrap ID. Once security is changed, only
+  // logins issued for the current owner identity may access this deployment.
+  function ownerSessionId(data) {
+    const security=data.adminSecurity
+    return security?.scope===adminId ? security.ownerSessionId??adminId : adminId
+  }
   const rates=new Map()
   function withinLimit(ip) {
     const time=now()
@@ -168,7 +183,17 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now}) {
     const found=data.sessions.find(s=>s.role===role && s.until>time &&
       (Object.hasOwn(s,'cookieHash') ? persistentHash && s.hash===persistentHash : s.hash===hash))
     if(!found) return
-    if(role==='admin') return admin && validRecord(adminPassword) && found.id===adminId ? {hash} : undefined
+    if(role==='admin') {
+      if(!admin || !validRecord(adminPassword))return
+      if(found.id===ownerSessionId(data))return {hash}
+      if(data.adminSecurity?.scope!==adminId)return
+      const member=data.adminSecurity.staff?.find(m=>m.id===found.id)
+      if(!member || !Object.hasOwn(staffActions,member.role))return
+      if(body.action==='logoutAdmin' || staffActions[member.role].includes(body.action)) {
+        return {hash,staffRole:member.role,staffId:member.id}
+      }
+      return
+    }
     if(found.id!==token) return
     if(Object.hasOwn(found,'cookieHash')) {
       const secret=cookieSecret(role,request)
@@ -195,9 +220,14 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now}) {
   }
   // Resolve a public directory ID only inside a verified admin session.
   // Never take the wallet owner or a customer login token from the client.
+  async function activeRider(profile) {
+    const {data}=await storage.read(false)
+    return data.riders.some(r=>r.profile===profile&&!r.suspended)
+  }
   async function walletRecipient(body,request) {
     const {data}=await storage.read(false)
-    if (!session(data,'admin',body,now(),request)) return expired()
+    const access=session(data,'admin',body,now(),request)
+    if (!access || access.staffRole) return expired()
     const {accountId}=body
     if (typeof accountId!=='string' || !/^[a-f0-9]{16}$/.test(accountId)) return fail('Choose a registered rider.')
     const matched=records(data,'rider').filter(user=>fleetId('rider',user)===accountId)
@@ -213,7 +243,8 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now}) {
     if (!writing && action!=='adminAccounts') return fail('Invalid account action.')
     for (let attempt=0;attempt<6;attempt++) {
       const {data,version}=await storage.read(writing)
-      if (!session(data,'admin',body,now(),request)) return expired()
+      const access=session(data,'admin',body,now(),request)
+      if (!access || access.staffRole) return expired()
       if (!writing) return directory(data)
       if (!['rider','driver'].includes(role) || typeof suspended!=='boolean' ||
           typeof accountId!=='string' || !/^[a-f0-9]{16}$/.test(accountId)) return fail('Choose a registered customer or driver.')
@@ -227,14 +258,18 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now}) {
       user.suspensionChangedAt=now()
       if (suspended) user.suspensionReason=reason.trim()
       else delete user.suspensionReason
+      audit(data,body,user.suspensionChangedAt)
       if (await storage.write(data,version)) return directory(data)
     }
     return fail('Account changed. Refresh before trying again.',409)
   }
   async function authorize(role,body,request) {
     if(!validSessionKey(role,body.key)) return expired()
-    const auth=session((await storage.read(false)).data,role,body,now(),request)
+    const {data}=await storage.read(false)
+    const auth=session(data,role,body,now(),request)
     if (!auth) return expired()
+    if(auth.staffRole)return {staffRole:auth.staffRole,staffId:auth.staffId}
+    if(role==='admin' && body.action==='adminOverview')return {pendingDocuments:pendingDocuments(data),accountActivity:data.audit}
     const restriction=auth.user?.suspended ? {suspended:true} : {}
     if(role==='rider') return {...restriction,owner:auth.user.owner,profile:auth.user.profile,name:auth.user.name}
     return auth.user ? {...restriction,owner:auth.user.owner,driver:auth.user.driver} : {}
@@ -249,12 +284,13 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now}) {
   }
   function details(role,user,key,time,record,activeToken) {
     const result={key,now:time,expiresAt:record.until}
+    if(role==='admin' && user)return respond({...result,staffRole:user.role,name:user.name})
     if (record.cookieHash) result.persistent=true
     if (role==='rider') return respond({...result,token:user.id,email:user.email,name:user.name,activeToken})
     return respond({...result,...(user&&{token:user.id,driver:user.driver,email:user.email})})
   }
   function issue(data,role,user,time,activeToken,remember,request) {
-    const id=user?.id ?? adminId
+    const id=user?.id ?? ownerSessionId(data)
     const key=prefixes[role]+random()
     const persistent=remember && role!=='admin'
     const record={hash:persistent?rememberedHash(key):digest(key),role,id,until:time+(role==='admin'?8:24)*hour}
@@ -278,9 +314,121 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now}) {
     const result=details(role,user,key,time,record,activeToken)
     return secret ? setCookie(result,role,request,secret) : result
   }
+  async function adminAccess(body,ip,request) {
+    const {action,password,newPassword,code}=body
+    const login=action==='loginAdmin'
+    const readOnly=action==='adminSecurity'||action==='adminTeam'
+    if(!admin || !validRecord(adminPassword)) return fail('Admin sign-in is unavailable.',503)
+    if(!readOnly && !withinLimit(ip)) return limited()
+    if(login && !validPassword(password)) return invalid()
+    const authenticator=adminAuthenticator(adminPassword,adminId)
+    let checked,matched,replacement
+    for(let attempt=0;attempt<6;attempt++) {
+      const {data,version}=await storage.read(!readOnly)
+      const time=now()
+      const auth=!login && session(data,'admin',body,time,request)
+      if(!login && (!auth || auth.staffRole))return expired()
+      // Existing deployments have no settings. A deliberate rotation of
+      // the environment verifier provisions a new administrator identity.
+      const security=data.adminSecurity?.scope===adminId ? data.adminSecurity : {scope:adminId}
+      const enabled=!!security.totp
+      if(action==='adminTeam')return respond({enabled,staff:staffDirectory(security)})
+      if(readOnly)return respond({enabled})
+      const email=normalizeEmail(body.email)
+      const member=login && email!==admin ? security.staff?.find(m=>m.email===email) : undefined
+      const subject=member?.id??adminId
+      data.sessions=data.sessions.filter(s=>s.until>time)
+      data.failures=data.failures.filter(f=>f.until>time)
+      const failure=data.failures.find(f=>f.id===subject)
+      if(failure?.attempts>=8)return limited()
+      let accepted=true
+      if(action==='confirmAdminTotp') {
+        const pending=security.pending
+        if(enabled || !pending || pending.sessionHash!==auth.hash || pending.expiresAt<=time) {
+          return fail('Setup expired or changed. Start again in this tab.',409)
+        }
+        accepted=authenticator.check(pending,code,time)
+      } else {
+        const record=login && email!==admin ? member?.passwordHash : security.passwordHash ?? adminPassword
+        if(!validPassword(password))return fail('Enter your current password.')
+        if(matched===undefined || record!==checked) {
+          checked=record
+          matched=await verify(password,record)
+        }
+        if(!record)return invalid()
+        accepted=matched
+        if(accepted && enabled && !member) {
+          if(login && code===undefined)return respond({requiresCode:true})
+          if(action==='startAdminTotp')return fail('Two-step sign-in is already on.',409)
+          accepted=authenticator.check(security.totp,code,time)
+        }
+      }
+      let result
+      if(!accepted) {
+        if(failure)failure.attempts++
+        else data.failures.push({id:subject,attempts:1,until:time+5*minute})
+        result=login ? invalid() : fail(action==='confirmAdminTotp' ? 'Use a fresh six-digit code from your authenticator.' :
+          enabled ? 'Check the current password and enter a fresh authenticator code.' : 'Check the current password.')
+      } else if(login) {
+        data.failures=data.failures.filter(f=>f.id!==subject)
+        result=issue(data,'admin',member,time)
+      } else if(action==='createStaff'||action==='revokeStaff') {
+        const team=security.staff??=[]
+        if(action==='createStaff') {
+          const name=riderName(body.name)
+          if(!name || !email || typeof body.role!=='string' || !Object.hasOwn(staffActions,body.role)) {
+            return fail('Choose a role and enter a name and email address.')
+          }
+          if(!validPassword(newPassword) || newPassword===password) {
+            return fail('Choose a separate staff password of 6 to 128 characters.')
+          }
+          if(email===admin || team.some(person=>person.email===email))return fail('This admin email is already in use.',409)
+          replacement??=await passwordRecord(newPassword)
+          team.push({id:random(),name,email,role:body.role,passwordHash:replacement,createdAt:time})
+        } else {
+          const index=team.findIndex(person=>person.id===body.id)
+          if(index<0)return fail('This team member is no longer active.',409)
+          team.splice(index,1)
+          data.sessions=data.sessions.filter(s=>s.role!=='admin' || s.id!==body.id)
+        }
+        data.adminSecurity=security
+        data.failures=data.failures.filter(f=>f.id!==adminId)
+        result=respond({ok:true,enabled,staff:staffDirectory(security)})
+      } else if(action==='startAdminTotp') {
+        const {pending,secret}=authenticator.start(auth.hash,time)
+        security.pending=pending
+        data.adminSecurity=security
+        result=respond({secret,expiresAt:pending.expiresAt})
+      } else {
+        if(action==='changeAdminPassword') {
+          if(!validPassword(newPassword))return fail('Use a new password of 6 to 128 characters.')
+          if(newPassword===password)return fail('Choose a different password.')
+          replacement??=await passwordRecord(newPassword)
+          security.passwordHash=replacement
+        } else if(action==='confirmAdminTotp') {
+          const {sealed,last}=security.pending
+          security.totp={sealed,last}
+        } else if(action==='disableAdminTotp' && enabled) {
+          delete security.totp
+        } else return fail('Security settings have changed. Reopen them and try again.',409)
+        delete security.pending
+        security.ownerSessionId=random()
+        data.adminSecurity=security
+        data.failures=data.failures.filter(f=>f.id!==adminId)
+        data.sessions=data.sessions.filter(s=>s.role!=='admin')
+        result=respond({ok:true,enabled:!!security.totp})
+      }
+      if(accepted && action!=='startAdminTotp')audit(data,body,time,member&&{staffRole:member.role,staffId:member.id})
+      // Session issuance, one-time code consumption and failed attempts
+      // commit together. A conflicting update must recheck the new state.
+      if(await storage.write(data,version))return result
+    }
+    return fail('Account changed. Refresh and try again.',409)
+  }
   async function handle(body,ip,hasTrip,findRide,request,catalog=defaultCatalog) {
     const {action,password,legacyToken}=body
     if (!accountActions.includes(action)) return fail('Invalid account action.')
+    if (action==='loginAdmin'||securityActions.includes(action)) return adminAccess(body,ip,request)
     const role=roles[action]
     const signup=action.startsWith('register'),update=action.startsWith('update')
     const logout=action.startsWith('logout'),resume=action.startsWith('resume')
@@ -291,7 +439,6 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now}) {
     if (!logout && !update && !resume) {
       if (!withinLimit(ip)) return limited()
       if (!email || !validPassword(password)) return signup ? fail('Enter a valid email and a password of 6 to 128 characters.') : invalid()
-      if (role==='admin' && (!admin || !validRecord(adminPassword))) return fail('Admin sign-in is unavailable.',503)
     }
     if (role==='driver' && (signup||update) && !driver) return fail('Check your name, vehicle, plate and ride type.')
     if (role==='rider' && (signup||update) && name===null) return fail('Use a first name of up to 40 characters.')
@@ -306,7 +453,7 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now}) {
       const time=now()
       data.sessions=data.sessions.filter(s=>s.until>time)
       data.failures=data.failures.filter(f=>f.until>time)
-      let result
+      let result,removedDocument
       if(resume||logout||update) {
         const auth=session(data,role,body,time,request)
         if(!auth) return expired()
@@ -338,6 +485,11 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now}) {
           if(data.users.some(u=>u!==auth.user && plateId(u.driver.plate)===plateId(driver.plate))) {
             return fail('This plate is already registered to another account.',409)
           }
+          const previous=auth.user.driver
+          if(auth.user.documents?.vehicle && (plateId(previous.plate)!==plateId(driver.plate) || previous.car!==driver.car)) {
+            removedDocument=auth.user.documents.vehicle.id
+            delete auth.user.documents.vehicle
+          }
           auth.user.driver=driver
           result=respond({driver})
         }
@@ -365,9 +517,9 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now}) {
         data.users.push(user)
         result=issue(data,role,user,time,undefined,remember,request)
       } else {
-        const user=role==='admin'?undefined:records(data,role).find(u=>u.email===email)
-        const record=role==='admin'?(email===admin?adminPassword:undefined):user?.passwordHash
-        const id=role==='admin'?adminId:user?.id
+        const user=records(data,role).find(u=>u.email===email)
+        const record=user?.passwordHash
+        const id=user?.id
         const blocked=record && data.failures.find(f=>f.id===id)
         if (blocked?.attempts>=8) return limited()
         if (matched===undefined || record!==checkedRecord) {
@@ -386,9 +538,17 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now}) {
           result=issue(data,role,user,time,current?.accountRequest,remember,request)
         }
       }
-      if(await storage.write(data,version)) return result
+      if(await storage.write(data,version)) {
+        if(removedDocument) await discardDocument(archive,removedDocument)
+        return result
+      }
     }
     return fail('Account changed. Try again.',409)
   }
-  return {handle,authorize,claimed,manage,walletRecipient}
+  async function referrer(code) {
+    const {data}=await storage.read(false)
+    const matches=data.riders.filter(r=>identifier(r.profile) && referralCode(r.profile)===code)
+    if (matches.length===1 && !matches[0].suspended) return matches[0].profile
+  }
+  return {handle,authorize,claimed,manage,activeRider,walletRecipient,documents,referrer}
 }

@@ -41,6 +41,23 @@ export function confirmedDriverCash(ride) {
   return amount && cashCollector(ride.cashTopUp)==='driver' ? amount : 0
 }
 
+// A tip is one ledger entry shared by rider and driver. Join only onto
+// the paid assignment, with no changes to the original receipt or tax base.
+export function withTips(rides,office) {
+  if (!office?.tips?.length) return rides
+  const tips=new Map(office.tips.map(t=>[t.rideId,t]))
+  return rides.map(ride=>{
+    const tip=tips.get(ride.id)
+    if (!tip || ride.status!=='completed' || !ride.fare?.paidAt || ride.guest
+      || tip.driverHash!==ride.driverHash || tip.profile!==(ride.historyOwner ?? ride.owner)) return ride
+    const {amountCents:tipCents,createdAt:tippedAt}=tip
+    const base=ride.earnings?.netCents ?? ride.fare.subtotalCents ?? ride.fare.totalCents
+    const netCents=base-(ride.earnings?.tipCents ?? 0)+tipCents
+    return {...ride,fare:{...ride.fare,tipCents,tippedAt},
+      earnings:{...ride.earnings,tipCents,netCents}}
+  })
+}
+
 // Only new bookings reserve funds. Completion replaces the hold with a
 // permanent debit, even if collection of the cash remainder happens later.
 export function walletState(rides, now, transfers=[], profile) {
@@ -50,11 +67,15 @@ export function walletState(rides, now, transfers=[], profile) {
   }
   let reserved = 0
   for (const ride of rides) {
-    if (ride.status === 'completed') {
+    if (ride.status === 'referral') {
+      balance += ride.amountCents
+    } else if (ride.status === 'completed') {
+      if (ride.fare?.paidAt) balance += ride.rewards?.loyaltyCents ?? 0
       for (const report of ride.cases ?? []) balance -= report.penalty?.walletPaidCents ?? 0
       balance += confirmedCash(ride)
       if (hasWalletCredit(ride)) balance += ride.fare.walletCreditCents
       balance -= ride.fare?.walletPaidCents ?? 0
+      balance -= ride.fare?.tipCents ?? 0
     } else if (ride.status === 'cancelled') {
       balance -= ride.cancellation?.walletPaidCents ?? 0
     } else if (ride.walletReservedCents && isLiveRide(ride,now)) {
@@ -81,6 +102,7 @@ export function paidTotals(history) {
     result.fareCents += fareCents
     result.grossCents += fare.totalCents
     if (fare.waitingCents) result.waitingCents = (result.waitingCents ?? 0) + fare.waitingCents
+    if (earnings?.tipCents) result.tipCents = (result.tipCents ?? 0) + earnings.tipCents
     result.riderGstCents += fare.gstCents ?? 0
     result.riderInsuranceCents += fare.insuranceCents ?? 0
     result.riderAirportCents += fare.airportCents ?? 0
@@ -88,6 +110,7 @@ export function paidTotals(history) {
     result.driverGstCents += earnings?.gstCents ?? 0
     result.driverInsuranceCents += earnings?.insuranceCents ?? 0
     result.driverAirportCents += earnings?.airportCents ?? 0
+    if (earnings?.bonusCents) result.bonusCents = (result.bonusCents ?? 0) + earnings.bonusCents
     result.netCents += earnings?.netCents ?? fareCents
   }
   return result

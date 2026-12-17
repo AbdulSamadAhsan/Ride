@@ -3,15 +3,18 @@ import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { ArrowRight, ArrowUpRight, ChevronDown, Eye, EyeOff, LoaderCircle, LockKeyhole, Mail, MapPin, ShieldCheck } from 'lucide-react'
 import { MapArt } from './MapArt.jsx'
+import { StaffDashboard } from './Team.jsx'
 import { Dashboard } from './Dashboard.jsx'
 import { Brand } from './Brand.jsx'
-import { loginAdmin, logoutAdmin, overview } from './client.js'
+import { loginAdmin, logoutAdmin, overview, staffQueue } from './client.js'
 import './base.css'
 import './dashboard.css'
 
 function SignIn({start,message}) {
   const [busy,setBusy]=useState(false)
   const [visible,setVisible]=useState(false)
+  const [needsCode,setNeedsCode]=useState(false)
+  const code=useRef(null)
   const [error,setError]=useState('')
   const email=useRef(null)
   const password=useRef(null)
@@ -20,6 +23,7 @@ function SignIn({start,message}) {
     const clear=()=>{
       sequence.current++
       if(password.current) password.current.value=''
+      setNeedsCode(false)
       setVisible(false)
       setBusy(false)
     }
@@ -33,18 +37,27 @@ function SignIn({start,message}) {
     setError('')
     setBusy(true)
     setVisible(false)
-    const attempt=loginAdmin(email.current.value.trim(),password.current.value)
-    password.current.value=''
+    const attempt=loginAdmin(email.current.value.trim(),password.current.value,code.current?.value)
+    if(code.current)code.current.value=''
     let auth
     try {
       auth=await attempt
+      if(auth.requiresCode) {
+        if(version===sequence.current) {
+          setNeedsCode(true)
+          setBusy(false)
+        }
+        return
+      }
+      if(password.current)password.current.value=''
       if (version!==sequence.current) return logoutAdmin(auth.key)
-      const data=await overview(auth.key)
+      const data=auth.staffRole?await staffQueue(auth.key,auth.staffRole):await overview(auth.key)
       if (version!==sequence.current) return logoutAdmin(auth.key)
       start({...auth,data})
     } catch(e) {
       if(auth) logoutAdmin(auth.key)
       if(version!==sequence.current) return
+      if(password.current)password.current.value=''
       setError((e).message)
       setBusy(false)
       password.current?.focus()
@@ -66,7 +79,7 @@ function SignIn({start,message}) {
           <label htmlFor="email">Email address</label>
           <div className={'login-input'+(error?' invalid':'')}>
             <Mail size={19} aria-hidden/>
-            <input type="email" id="email" name="email" ref={email} placeholder="Enter your admin email" required readOnly={busy}
+            <input type="email" id="email" name="email" ref={email} placeholder="Enter your admin email" required readOnly={busy} onChange={()=>setNeedsCode(false)}
               maxLength={254} autoComplete="username" autoCapitalize="none" spellCheck={false} aria-describedby={error?'signin-error':undefined}/>
           </div>
           <label htmlFor="password">Password</label>
@@ -77,6 +90,14 @@ function SignIn({start,message}) {
             <button type="button" className="icon" disabled={busy} aria-label={visible?'Hide password':'Show password'}
               onClick={()=>setVisible(!visible)}>{visible?<EyeOff size={19}/>:<Eye size={19}/>}</button>
           </div>
+          {needsCode && <>
+            <label htmlFor="admin-code">Authenticator code</label>
+            <div className="login-input">
+              <ShieldCheck size={19} aria-hidden/>
+              <input id="admin-code" name="code" ref={code} inputMode="numeric" pattern="[0-9]{6}" maxLength={6}
+                autoComplete="one-time-code" placeholder="6 digits from your app" autoFocus required readOnly={busy}/>
+            </div>
+          </>}
           {error?<p id="signin-error" className="form-error" role="alert">{error}</p>:message&&<p className="timeout" role="status">{message}</p>}
           <button className="primary login-btn" type="submit" disabled={busy}>
             {busy?<><LoaderCircle className="spin" size={19}/> Signing in…</>:<>Sign in <ArrowRight size={20}/></>}
@@ -94,7 +115,12 @@ function SignIn({start,message}) {
 function App() {
   const [session,setSession]=useState()
   const [message,setMessage]=useState('')
-  const logout=(reason='')=>{setSession(undefined);setMessage(reason)}
+  const revoked=useRef(false)
+  const logout=(reason='',alreadyRevoked=false)=>{
+    revoked.current=alreadyRevoked
+    setSession(undefined)
+    setMessage(reason)
+  }
   useEffect(()=>{
     if(!session) return
     const limit=20*60_000
@@ -113,7 +139,8 @@ function App() {
     document.addEventListener('visibilitychange',check)
     window.addEventListener('pagehide',leave)
     return ()=>{
-      logoutAdmin(session.key)
+      if(!revoked.current)logoutAdmin(session.key)
+      revoked.current=false
       clearTimeout(expires)
       clearInterval(timer)
       window.removeEventListener('pointerdown',active,true)
@@ -123,6 +150,7 @@ function App() {
     }
   },[session])
   if (!session) return <SignIn start={setSession} message={message}/>
+  if (session.staffRole) return <StaffDashboard session={session} logout={logout}/>
   return <Dashboard access={session.key} initial={session.data} logout={logout}/>
 }
 createRoot(document.getElementById('root')).render(<App/>)

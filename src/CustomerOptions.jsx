@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ChevronRight, CircleCheck, TicketPercent } from 'lucide-react'
 import { cancellationPercent, offers, offerFor } from '../shared/customer.mjs'
+import {rideRules} from './rides.js'
 import { money } from './Earnings.jsx'
 import { Modal } from './Shared.jsx'
 import './customer-options.css'
@@ -9,10 +10,11 @@ export function PromoCode({plan,disabled}) {
   const [open,setOpen] = useState(false)
   const [code,setCode] = useState('')
   const [error,setError] = useState('')
+  const available=[...(plan.passOffer?[plan.passOffer]:[]),...offers,...rideRules.promotions.filter(p=>p.code!=='PASS')]
   const active = plan.offer
   const select = (offer) => {
     if (!offer) return setError('This code isn’t valid. Choose an offer below or try another code.')
-    if (offer.first && !plan.welcomeEligible) return setError('WELCOME20 is for your first ride only. Try ROAM10 instead.')
+    if (offer.first && !plan.welcomeEligible) return setError(offer.code+' is for your first ride only. Try ROAM10 instead.')
     plan.apply(offer)
     setOpen(false)
   }
@@ -21,21 +23,21 @@ export function PromoCode({plan,disabled}) {
       onClick={()=>{setCode('');setError('');setOpen(true)}}>
       {active ? <CircleCheck size={20}/> : <TicketPercent size={21}/>}
       <span>{active ? active.code + ' applied' : 'Promo code'}</span>
-      <b>{active ? 'Change' : plan.welcomeEligible ? '2 offers' : 'View offers'}</b><ChevronRight size={17}/>
+      <b>{active ? 'Change' : plan.welcomeEligible ? available.length+' offers' : 'View offers'}</b><ChevronRight size={17}/>
     </button>
     {open && <Modal title="Promo code" close={()=>setOpen(false)}>
-      <form className="promo-input" onSubmit={e=>{e.preventDefault();select(offerFor(code))}}>
+      <form className="promo-input" onSubmit={e=>{e.preventDefault();select(offerFor(code,available))}}>
         <input placeholder="Enter code" aria-label="Promo code" value={code} autoCapitalize="characters" autoComplete="off"
           aria-invalid={!!error} maxLength={32} onChange={e=>{setCode(e.target.value);setError('')}}/>
         <button disabled={!plan.ready || !code.trim()}>Apply</button>
       </form>
       {error && <p role="alert" className="error">{error}</p>}
       <div className="promo-list">
-        {offers.filter(o=>!o.first || plan.welcomeEligible).map(o=>
+        {available.filter(o=>!o.first || plan.welcomeEligible).map(o=>
           <button type="button" key={o.code} aria-pressed={o===active} disabled={!plan.ready}
             onClick={()=>select(o)}>
             <TicketPercent size={22}/><span><strong>{o.code}</strong>
-              <small>{o.percent}% off {o.first ? 'your first ride' : 'any ride'}, up to {money(o.cap)}</small>
+              <small>{o.percent}% off {o.code==='PASS'?'with your monthly pass':(o.first?'your first ride':'any ride')+', up to '+money(o.cap)}</small>
             </span>{active===o ? <CircleCheck size={19}/> : <ChevronRight size={19}/>}
           </button>)}
       </div>

@@ -3,6 +3,7 @@
 const url = 'https://roam-city-rides.vercel.app/api/dispatch'
 const headers = {'Content-Type':'application/json','Cache-Control':'private, no-store'}
 const fail=(error,status)=>Response.json({error},{status,headers})
+const securityActions=['adminTeam','createStaff','revokeStaff','staffQueue','adminSecurity','startAdminTotp','confirmAdminTotp','disableAdminTotp','changeAdminPassword']
 const categoryFields=[
   'id','template','title','description','story','seats','airportEligible',
   'baseCents','perKmCents','perMinuteCents','waitFreeMinutes','waitPerMinuteCents','minimumCents','cancelPercent','cancelFlatCents',
@@ -21,31 +22,46 @@ export function adminGateway(send) {
       if (text.length>5500) return fail('Request is too large.',413)
       body=JSON.parse(text)
     } catch {return fail('Invalid request.',400)}
-    if (!['loginAdmin','logoutAdmin','adminOverview','reviewCase','reviewPayment','adminEndOtp','adminFinish','saveCategory','reviewTopUp','reviewCashTopUp','saveTopUpAccounts','adminAccounts','setSuspension','adminWallet','adminCreditWallet'].includes(body?.action)) return fail('Invalid action.',400)
+    if (![...securityActions,'loginAdmin','logoutAdmin','adminOverview','adminDocuments','viewDocument','reviewDocument','reviewDriverReport','reviewCase','adminRefundRide','reviewPayment','reviewDriverPass','reviewPayout','adminEndOtp','adminFinish','saveRules','saveCategory','reviewTopUp','reviewCashTopUp','saveTopUpAccounts','adminAccounts','setSuspension','adminWallet','adminCreditWallet','publishBulletin','clearBulletin'].includes(body?.action)) return fail('Invalid action.',400)
     const {action,key,id,decision,resolution,replyAt,otp,email,password}=body
     let payload
     if (action==='loginAdmin') {
       if (typeof email!=='string'||!email.trim()||email.length>254||
           typeof password!=='string'||!password||password.length>128) return fail('Enter your admin email and password.',400)
-      payload={action,email:email.trim(),password}
+      payload={action,email:email.trim(),password,code:body.code}
     } else {
       if (typeof key!=='string'||!key.trim()||key.length>256) return fail('Sign in to Roam Admin.',401)
       payload={action,key}
-      if (action==='reviewCase') Object.assign(payload,{id,decision,resolution,replyAt})
+      if (['startAdminTotp','disableAdminTotp','changeAdminPassword'].includes(action)) payload.password=password
+      if (['confirmAdminTotp','disableAdminTotp','changeAdminPassword'].includes(action)) payload.code=body.code
+      if (action==='changeAdminPassword') payload.newPassword=body.newPassword
+      if (action==='createStaff') Object.assign(payload,{password,code:body.code,name:body.name,email,role:body.role,newPassword:body.newPassword})
+      if (action==='revokeStaff') Object.assign(payload,{password,code:body.code,id})
+      if (action==='viewDocument') Object.assign(payload,{id,index:body.index})
+      if (action==='reviewDocument') Object.assign(payload,{id,decision,reason:body.reason})
+      if (action==='reviewDriverReport') Object.assign(payload,{id,decision,resolution})
+      if (action==='reviewCase') Object.assign(payload,{id,decision,resolution,replyAt,expectedRefundCents:body.expectedRefundCents})
+      if (action==='adminRefundRide') Object.assign(payload,{id,amountCents:body.amountCents,reason:body.reason})
       if (action==='setSuspension') {
         const {role,accountId,suspended,reason}=body
         Object.assign(payload,{role,accountId,suspended,reason})
       }
       if (action==='saveTopUpAccounts') payload.accounts=body.accounts
+      if (action==='publishBulletin') Object.assign(payload,{id,audience:body.audience,message:body.message,minutes:body.minutes})
+      if (action==='clearBulletin') payload.id=id
       if (action==='adminWallet' || action==='adminCreditWallet') payload.accountId=body.accountId
       if (action==='adminCreditWallet') {
         const {amountCents,expectedBalanceCents,note}=body
         Object.assign(payload,{id,amountCents,expectedBalanceCents,note})
       }
       if (action==='reviewPayment' || action==='reviewTopUp') Object.assign(payload,{id,decision})
+      if (action==='reviewDriverPass') Object.assign(payload,{id,decision,feeCents:body.feeCents,percent:body.percent,verified:body.verified})
+      if (action==='reviewPayout') Object.assign(payload,{id,decision,amountCents:body.amountCents,
+        verified:body.verified,transferReference:body.transferReference})
       if (action==='reviewCashTopUp') Object.assign(payload,{id,decision,amountCents:body.amountCents,collector:body.collector})
       if (action==='adminEndOtp') payload.id=id
       if (action==='adminFinish') Object.assign(payload,{id,otp})
+      if (action==='saveRules') Object.assign(payload,{revision:body.revision,rules:body.rules})
       if (action==='saveCategory') {
         const {revision,category}=body
         if (!Number.isSafeInteger(revision)||revision<0||!category||typeof category!=='object'||Array.isArray(category)) {
@@ -67,6 +83,7 @@ export function adminGateway(send) {
       if (result.status>=500) throw new Error()
       return new Response(result.body,{status:result.status,headers})
     } catch {
+      if (securityActions.includes(action)) return fail('Couldn’t confirm security settings. Check your account before retrying.',503)
       if (action==='adminWallet') return fail('Couldn’t load this wallet. Try again.',503)
       if (action==='adminCreditWallet') return fail('Couldn’t confirm the credit. Retry this same request or check Wallet top-ups before starting another.',503)
       if (action==='saveCategory') return fail('Couldn’t confirm the update. Refresh the categories before trying again.',503)

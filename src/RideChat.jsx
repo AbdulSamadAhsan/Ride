@@ -1,3 +1,4 @@
+import {tr} from './language.mjs'
 import { useEffect, useId, useRef, useState } from 'react'
 import { ChevronRight, LoaderCircle, MessageCircle, RotateCw, Send, ShieldCheck } from 'lucide-react'
 import { newToken } from './dispatch.js'
@@ -25,7 +26,7 @@ function Conversation({ride, role, send, disabled, onOpenChange}) {
   const rider = role === 'rider'
   const recipient = rider ? 'driver' : 'rider'
   const name = (rider ? ride.driver?.name : ride.riderName) || 'Your ' + recipient
-  const title = 'Message ' + recipient
+  const title = tr('Message ' + recipient)
   const messages = ride.messages?.slice(-40) ?? []
   const latest = messages.at(-1)
   const latestKey = latest && messageKey(latest)
@@ -115,7 +116,7 @@ function Conversation({ride, role, send, disabled, onOpenChange}) {
       <div className="ride-chat">
         <div className="ride-chat-contact">
           <span className="ride-chat-icon"><MessageCircle size={19}/></span>
-          <div><strong dir="auto">{name}</strong><small>Chat closes when this ride ends.</small></div>
+          <div><strong dir="auto">{name}</strong><small>{tr('Chat closes when this ride ends.')}</small></div>
         </div>
         <div ref={log} className="ride-chat-log" role="log" aria-label="Ride messages" tabIndex={0}
           onScroll={event => {
@@ -138,16 +139,16 @@ function Conversation({ride, role, send, disabled, onOpenChange}) {
             onClick={() => {setDraft(reply); input.current?.focus()}}>{reply}</button>)}
         </div>
         <form onSubmit={submit} className="ride-chat-form">
-          <input ref={input} type="text" aria-label="Message" placeholder="Write a message…"
+          <input ref={input} type="text" dir="auto" aria-label={tr('Message')} placeholder={tr('Write a message…')}
             autoComplete="off" spellCheck={false} enterKeyHint="send" maxLength={maxLength}
             value={draft} readOnly={sending} onChange={e => setDraft(e.target.value.replace(/[\x00-\x1f\x7f-\x9f]/g, ''))}/>
-          <button type="submit" disabled={busy || !text} aria-label="Send message" title={error ? 'Retry message' : 'Send message'}>
+          <button type="submit" disabled={busy || !text} aria-label={tr('Send message')} title={error ? 'Retry message' : 'Send message'}>
             {sending ? <LoaderCircle className="spin" size={19}/> : error ? <RotateCw size={19}/> : <Send size={19}/>}
           </button>
         </form>
         {error && !sending && <div className="ride-chat-error" role="alert">{error}</div>}
         <div className="ride-chat-hint"><ShieldCheck size={15}/>
-          <span>{rider ? 'Never send your start PIN in chat.' : 'Only reply when safely parked.'}</span>
+          <span>{tr(rider ? 'Never send your start PIN in chat.' : 'Only reply when safely parked.')}</span>
           {draft.length >= 250 && <span>{draft.length}/{maxLength}</span>}
         </div>
       </div>

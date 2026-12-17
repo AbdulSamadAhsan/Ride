@@ -51,6 +51,12 @@
   background:#1660ce;
   box-shadow:0 1px 4px #102b5b66,0 0 0 7px #1660ce33;
 }
+.rm-driver{
+  display:grid;place-items:center;position:absolute;transform:translate(-50%,-50%);
+  width:31px;height:31px;border-radius:50%;border:2px solid white;
+  box-shadow:0 1px 6px #08332d66,0 0 0 6px #137a6940;color:white;background:#066350;
+  pointer-events:none
+}
 .rm-pin b,.rm-status {
   position:absolute;
   border-radius:9px;

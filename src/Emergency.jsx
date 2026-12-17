@@ -1,3 +1,4 @@
+import {tr} from './language.mjs'
 import { useState } from 'react'
 import { Check, Copy, LocateFixed, Phone } from 'lucide-react'
 import { Modal } from './Shared.jsx'
@@ -59,13 +60,13 @@ export function Emergency({ride,close}) {
   return <Modal title="Emergency SOS" close={close}>
     <div className="roam-sos">
       <h3>Emergency services in Pakistan</h3>
-      <a className="sos-dial" href="tel:15"><Phone size={21} aria-hidden/>Call Police · 15</a>
-      <a className="sos-dial" href="tel:1122"><Phone size={21} aria-hidden/>Call Rescue · 1122</a>
+      <a className="sos-dial" href="tel:15"><Phone size={21} aria-hidden/>{tr('Call Police · 15')}</a>
+      <a className="sos-dial" href="tel:1122"><Phone size={21} aria-hidden/>{tr('Call Rescue · 1122')}</a>
       <p>Rescue 1122 provides ambulance, fire and rescue services where available. Outside Pakistan, call your local emergency number.</p>
-      <p>These buttons open your dialler. If it doesn’t open, dial the number directly. Roam doesn’t send an alert.</p>
+      <p>{tr('These buttons open your dialler. If it doesn’t open, dial the number directly. Roam doesn’t send an alert.')}</p>
 
       <section>
-        <h3>Your location</h3>
+        <h3>{tr('Your location')}</h3>
         <div role="status">
           {fix && <div className="sos-fix">
             <strong>{fix.point}</strong>
@@ -74,14 +75,14 @@ export function Emergency({ride,close}) {
           {error && <p className="error">{error}</p>}
         </div>
         <button type="button" className="secondary" disabled={locating} onClick={locate}>
-          <LocateFixed size={18} aria-hidden="true"/>{locating ? 'Locating…' : fix ? 'Refresh location' : 'Show my location'}
+          <LocateFixed size={18} aria-hidden="true"/>{locating ? 'Locating…' : tr(fix ? 'Refresh location' : 'Show my location')}
         </button>
         <p>Get a one-time location to read to the dispatcher. You can call without it.</p>
       </section>
 
       {text && <section>
         <div className="sos-heading">
-          {ride && <h3>Ride details</h3>}
+          {ride && <h3>{tr('Ride details')}</h3>}
           <button type="button" onClick={copyDetails}>
             {copy?.text===text && copy.ok ? <Check size={17} aria-hidden="true"/> : <Copy size={17} aria-hidden="true"/>}
             Copy details

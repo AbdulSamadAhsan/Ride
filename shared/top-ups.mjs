@@ -13,13 +13,23 @@ const refKey=value=>value.toLowerCase().replace(/[ ._/-]/g,'')
 // wallet deposit, never both. Re-run under the same version lock on approval.
 export function bankReferenceUsed(book,reference) {
   const key=refKey(reference)
-  return !!key && [book.topUps ?? [],book.payments].some(entries=>entries.some(item=>
+  return !!key && [book.topUps ?? [],book.payments??[],book.payouts ?? [],book.driverPasses??[]].some(entries=>entries.some(item=>
     item.status==='confirmed' && ['bank','transfer'].includes(item.method) && refKey(item.reference)===key))
+}
+
+export function cashReferenceUsed(book,reference) {
+  const key=refKey(reference)
+  return !!key && [book.payments??[],book.driverPasses??[]].some(entries=>entries.some(item=>
+    item.status==='confirmed' && item.method==='cash' && refKey(item.reference)===key))
 }
 
 // A rider sees a receipt. Only the fleet can see the internal note. The
 // original balance is retained solely for checking a retry of the same ID.
 function topUpView(entry,admin) {
+  if (entry.method==='group') {
+    const {id,method,groupName,counterpart,amountCents,status,reference,createdAt,reviewedAt}=entry
+    return {id,method,groupName,counterpart,amountCents,status,reference,createdAt,reviewedAt}
+  }
   const {profile,note,expectedBalanceCents,...transfer}=entry
   if (!admin) return transfer
   const riderId=createHash('sha256').update('roam:admin:rider:'+profile).digest('hex').slice(0,16)
@@ -29,8 +39,44 @@ function topUpView(entry,admin) {
 // Never expose the wallet owner hash as an account identifier, even to admin.
 export function transferView(office,profile) {
   if (!office?.topUpAccounts && !office?.topUps?.length) return {}
-  const entries=(office.topUps ?? []).filter(t=>!profile || t.profile===profile)
+  const entries=(office.topUps ?? []).filter(t=>profile ? t.profile===profile : !['group','riderPass'].includes(t.method))
   return {topUpAccounts:office.topUpAccounts,topUps:entries.map(t=>topUpView(t,!profile))}
+}
+
+// A refund belongs to the original booking wallet, including when that account
+// is suspended. Never infer a wallet from an email, name or trip session.
+export function refundableFare(ride) {
+  const fare=ride?.fare
+  if (ride?.status!=='completed' || !Number.isSafeInteger(fare?.paidAt) || fare.paidAt<=0
+      || !['cash','wallet','transfer'].includes(fare.method)
+      || typeof ride.historyOwner!=='string' || !/^[a-f0-9]{64}$/.test(ride.historyOwner)) return 0
+  // The settled total already includes wallet + cash, discounts and waiting.
+  // Exclude earlier debt and never use overpayments or separate cash deposits.
+  const {totalCents,priorFeeCents=0,walletPaidCents=0}=fare
+  if (![totalCents,priorFeeCents,walletPaidCents].every(n=>Number.isSafeInteger(n) && n>=0)
+      || priorFeeCents>=totalCents || walletPaidCents>totalCents
+      || (fare.method==='wallet' && walletPaidCents!==totalCents)) return 0
+  return totalCents-priorFeeCents
+}
+
+export function refundRide(book,ride,amountCents,reason,time,automatic=false) {
+  const maximum=refundableFare(ride)
+  if (!maximum) return {error:'This ride needs a completed payment and an original rider wallet.',status:409}
+  const entries=book.topUps ??= []
+  if (entries.some(t=>t.method==='refund' && t.rideId===ride.id)) {
+    return {error:'This ride has already been refunded. Check the wallet history.',status:409}
+  }
+  if (!Number.isSafeInteger(amountCents) || amountCents<=0 || amountCents>maximum) {
+    return {error:'Enter a refund up to the amount paid for this ride.',status:400}
+  }
+  const profile=ride.historyOwner
+  const credits=entries.reduce((sum,t)=>t.profile===profile && t.status==='confirmed'?sum+t.amountCents:sum,0)
+  if (!Number.isSafeInteger(credits+amountCents)) return {error:'This refund exceeds the wallet limit.',status:409}
+  const entry={id:randomBytes(16).toString('hex'),profile,method:'refund',rideId:ride.id,
+    amountCents,reason,automatic,reference:'Ride #'+ride.id.slice(0,8).toUpperCase(),
+    status:'confirmed',createdAt:time,reviewedAt:time}
+  entries.unshift(entry)
+  return {ok:true,credit:topUpView(entry,true)}
 }
 
 export function creditWallet(book,body,profile,balance,time) {

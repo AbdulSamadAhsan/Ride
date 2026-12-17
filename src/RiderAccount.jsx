@@ -1,3 +1,4 @@
+import {tr} from './language.mjs'
 import { useState } from 'react'
 import { ArrowRight, Eye, EyeOff, LockKeyhole, LogOut, Mail, Pencil, UserRound } from 'lucide-react'
 import { Avatar } from './Avatar.jsx'
@@ -56,8 +57,8 @@ export function RiderAccount({initialMode,profile,active,close,edit,viewRide}) {
         <div><strong dir="auto">{profile.name || 'Rider'}</strong><span>{account.email}</span></div>
       </div>
       {active && <p>Your ride will continue if you sign out. Sign back in with this account to return to it.</p>}
-      <button className="secondary" disabled={busy} onClick={edit}><Pencil size={17}/>Edit profile</button>
-      <button className="ra-plain" disabled={busy} onClick={signOut}><LogOut size={17}/>{busy?'Signing out…':'Sign out'}</button>
+      <button className="secondary" disabled={busy} onClick={edit}><Pencil size={17}/>{tr('Edit profile')}</button>
+      <button className="ra-plain" disabled={busy} onClick={signOut}><LogOut size={17}/>{tr(busy?'Signing out…':'Sign out')}</button>
       {error && <p role="alert" className="error">{error}</p>}
     </div> : active ? <div className="ra-details">
       <p>You have an active guest ride. Once it ends, you can sign in or register and link your guest history.</p>
@@ -65,22 +66,22 @@ export function RiderAccount({initialMode,profile,active,close,edit,viewRide}) {
       <button className="ra-plain" onClick={edit}>Edit guest profile</button>
     </div> : <>
       <div className="ra-modes" role="group" aria-label="Rider account options">
-        <button type="button" aria-pressed={!register} aria-label="Sign in with an existing account" disabled={busy} onClick={()=>mode(false)}>Sign in</button>
-        <button type="button" aria-pressed={register} disabled={busy} onClick={()=>mode(true)}>Register</button>
+        <button type="button" aria-pressed={!register} aria-label="Sign in with an existing account" disabled={busy} onClick={()=>mode(false)}>{tr('Sign in')}</button>
+        <button type="button" aria-pressed={register} disabled={busy} onClick={()=>mode(true)}>{tr('Register')}</button>
       </div>
       <form className="ra-form" aria-busy={busy} onSubmit={submit} onChange={()=>setError('')}>
-        <p>You’ll stay signed in on this browser. Sign out if you’re using a shared device.</p>
-        <label>Email address
+        <p>{tr('You’ll stay signed in on this browser. Sign out if you’re using a shared device.')}</p>
+        <label>{tr('Email address')}
           <span className="ra-field"><Mail size={18} aria-hidden/>
             <input name="email" type="email" required readOnly={busy} maxLength={254} autoComplete="username"
               placeholder="you@example.com" autoCapitalize="none" spellCheck={false}/>
           </span>
         </label>
         <div className="ra-password">
-          <label htmlFor="rider-password">Password</label>
+          <label htmlFor="rider-password">{tr('Password')}</label>
           <div className="ra-field"><LockKeyhole size={18} aria-hidden/>
             <input id="rider-password" name="password" key={register?'new':'current'} type={visible?'text':'password'}
-              placeholder={register?'At least 6 characters':'Enter your password'} required readOnly={busy} minLength={6} maxLength={128}
+              placeholder={tr(register?'At least 6 characters':'Enter your password')} required readOnly={busy} minLength={6} maxLength={128}
               autoComplete={register?'new-password':'current-password'} autoCapitalize="none" spellCheck={false}/>
             <button type="button" aria-label={visible?'Hide password':'Show password'} disabled={busy} onClick={()=>setVisible(!visible)}>
               {visible?<EyeOff size={18}/>:<Eye size={18}/>}
@@ -88,10 +89,10 @@ export function RiderAccount({initialMode,profile,active,close,edit,viewRide}) {
           </div>
         </div>
         {register && <>
-          <label>First name <span className="ra-optional">(optional)</span>
+          <label>{tr('First name')} <span className="ra-optional">(optional)</span>
             <span className="ra-field"><UserRound size={18} aria-hidden/>
               <input name="name" autoComplete="given-name" value={displayName} onChange={e=>setName(e.target.value)}
-                readOnly={busy} maxLength={40} placeholder="First name"/>
+                readOnly={busy} maxLength={40} placeholder={tr('First name')}/>
             </span>
           </label>
           {hasHistory && <label className="ra-link">
@@ -103,7 +104,7 @@ export function RiderAccount({initialMode,profile,active,close,edit,viewRide}) {
         </>}
         {error && <p role="alert" className="error">{error}</p>}
         <button type="submit" className="primary" disabled={busy}>
-          {busy ? register?'Creating account…':'Signing in…' : register?'Create account':'Sign in'}
+          {busy ? register?'Creating account…':'Signing in…' : tr(register?'Create account':'Sign in')}
           {!busy && <ArrowRight size={18} aria-hidden/>}
         </button>
       </form>

@@ -1,3 +1,4 @@
+import {tr} from './language.mjs'
 import { useEffect, useRef, useState } from 'react'
 import { Check, Copy, Link2, LocateFixed, MapPinned, Radio, Share2, ShieldCheck, Siren } from 'lucide-react'
 import { DispatchError } from './dispatch.js'
@@ -12,7 +13,7 @@ export function canShareTrip(ride) {
 export function ShareTripButton({show,active,locationStatus}) {
   return <button type="button" className={'trip-share'+(active?' is-on':'')} aria-haspopup="dialog" onClick={show}>
     {active ? <><Radio size={19} aria-hidden="true"/>{locationStatus || 'Sharing trip'}</> :
-      <><Share2 size={18} aria-hidden="true"/>Share trip</>}
+      <><Share2 size={18} aria-hidden="true"/>{tr('Share trip')}</>}
   </button>
 }
 
@@ -110,7 +111,7 @@ function LinkActions({url}) {
       <input ref={field} aria-label="Live trip link" value={url} readOnly onFocus={e=>e.currentTarget.select()}/>
     </label>
     <div className="trip-link-buttons">
-      {typeof navigator.share==='function' && <button onClick={send}><Share2 size={17}/>Share link</button>}
+      {typeof navigator.share==='function' && <button onClick={send}><Share2 size={17}/>{tr('Share link')}</button>}
       <button onClick={copy}>{feedback==='Link copied' ? <Check size={18}/> : <Copy size={17}/>}Copy link</button>
     </div>
     {feedback && <p role="status" className="trip-copy">{feedback}</p>}
@@ -141,7 +142,7 @@ export function TripSafety({ride,change,emergency,dialog}) {
   }
   return <>
     <div className="trip-safety-bar">
-      <button className="trip-sos" onClick={emergency} aria-haspopup="dialog"><Siren size={19} aria-hidden="true"/>Emergency SOS</button>
+      <button className="trip-sos" onClick={emergency} aria-haspopup="dialog"><Siren size={19} aria-hidden="true"/>{tr('Emergency SOS')}</button>
       {enabled && <ShareTripButton active={!!share} show={dialog.show}
         locationStatus={gps.enabled && gps.notice ? 'GPS delayed' : gps.enabled && gps.last ? 'Sharing GPS' : undefined}/>}
     </div>
@@ -175,7 +176,7 @@ export function TripSafety({ride,change,emergency,dialog}) {
             <div><ShieldCheck size={21}/><div><strong>Driver and vehicle</strong><p>They see the driver’s name, vehicle and plate. Your PIN, OTP, chat and payments stay private.</p></div></div>
           </div>
           <p>GPS is optional. The link expires when the ride ends or after 12 hours. You can stop sharing sooner.</p>
-          <button className="primary" disabled={pending} onClick={()=>manage('start')}><Link2 size={20}/>{pending ? 'Creating…' : 'Create trip link'}</button>
+          <button className="primary" disabled={pending} onClick={()=>manage('start')}><Link2 size={20}/>{pending ? 'Creating…' : tr('Create trip link')}</button>
         </>}
         {error && <p className="error" role="alert">{error}</p>}
       </div>

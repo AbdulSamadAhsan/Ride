@@ -1,7 +1,10 @@
+import {tr} from './language.mjs'
+import {useLanguage} from './Language.jsx'
 import { createRef, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ArrowRight, Check, ChevronDown, Clock3, History, Menu, Plus, Siren, UserRound, X } from 'lucide-react'
 import { LocationInput, fieldFor } from './LocationInput.jsx'
+import { Bulletin } from './Bulletin.jsx'
 import { SwapStops } from './SwapStops.jsx'
 import { swapDestination, swapStops } from './stop-order.mjs'
 import { AddressShortcuts, useAddresses } from './SavedAddresses.jsx'
@@ -52,7 +55,7 @@ function App() {
   const comparing = current==='prices' || current==='details'
   const catalog=useCatalog(driverMode ? 'driver' : current==='review' ? 'review' : comparing ? 'prices' : 'browse')
   const priceStatus = catalog.status==='loading' ? <p role="status">Checking current fares…</p> :
-    catalog.status==='retry' ? <p className="error" role="alert">Couldn’t load ride prices. <button className="text-link" onClick={catalog.retry}>Try again</button></p> : null
+    catalog.status==='retry' ? <p className="error" role="alert">Couldn’t load ride prices. <button className="text-link" onClick={catalog.retry}>{tr('Try again')}</button></p> : null
   const request = useRequest(panel === 'tracking' && !driverMode,catalog.revision)
   const [emergency, setEmergency] = useState(false)
   const [shareFor,setShareFor] = useState('')
@@ -369,7 +372,7 @@ function App() {
     close:()=>setShareFor(''),
   }
   const statusShortcut = <button className="rs-shortcut" onClick={enterRide}>
-    <span/>{activity}<ArrowRight size={18}/>
+    <span/>{tr(activity)}<ArrowRight size={18}/>
   </button>
   const rideShortcut = canShareTrip(request.ride) ? <div className="ride-shortcuts">
     {statusShortcut}
@@ -391,34 +394,35 @@ function App() {
         <RoleSwitch driver={false} count={driver.connectionError ? 0 : driver.badgeCount}
           onTrip={!!driver.trip} riding={request.active}/>
         <nav aria-label="Main navigation" className={menu ? 'open' : ''}>
-          <button className="menu-profile" aria-label="Rider profile" aria-haspopup="dialog" onClick={editProfile}>
-            {avatar}<span>Rider profile</span>
+          <button className="menu-profile" aria-label={tr('Rider profile')} aria-haspopup="dialog" onClick={editProfile}>
+            {avatar}<span>{tr('Rider profile')}</span>
           </button>
           <a href="#how" onClick={() => {
             goHome()
             requestAnimationFrame(() => document.getElementById('how')?.scrollIntoView())
-          }}>How it works</a>
-          <button onClick={safety}>Safety</button>
+          }}>{tr('How it works')}</a>
+          <button onClick={safety}>{tr('Safety')}</button>
         </nav>
         <div className="account">
           <HelpButton onClick={help}/>
-          <button aria-label="My rides" className="my-rides" onClick={showRides}><History size={19}/><span>My rides</span></button>
+          <button aria-label={tr('My rides')} className="my-rides" onClick={showRides}><History size={19}/><span>{tr('My rides')}</span></button>
           <button className={'ra-trigger'+(account?' ra-connected':' ra-signin')} type="button" disabled={request.busy}
-            aria-label={account?'Rider account':'Sign in'} aria-haspopup="dialog" onClick={()=>openAccount('signin')}>
+            aria-label={tr(account?'Rider account':'Sign in')} aria-haspopup="dialog" onClick={()=>openAccount('signin')}>
             {account ? <><Avatar name={rider.name} photo={rider.photo} size={32}/><span dir="auto">{rider.name || 'Account'}</span><ChevronDown size={15}/></> :
-              <>Sign in</>}
+              <>{tr('Sign in')}</>}
           </button>
           {!account && <button className="ra-trigger ra-register" type="button" disabled={request.busy}
-            aria-haspopup="dialog" onClick={()=>openAccount('register')}>Register</button>}
-          {!account && <button className="account-profile" title="Rider profile" aria-label="Rider profile" aria-haspopup="dialog" onClick={editProfile}>
+            aria-haspopup="dialog" onClick={()=>openAccount('register')}>{tr('Register')}</button>}
+          {!account && <button className="account-profile" title="Rider profile" aria-label={tr('Rider profile')} aria-haspopup="dialog" onClick={editProfile}>
             {avatar}
           </button>}
-          <button className="menu-button" aria-label="Menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>
+          <button className="menu-button" aria-label={tr('Menu')} aria-expanded={menu} onClick={() => setMenu(!menu)}>
             {menu ? <X/> : <Menu/>}
           </button>
         </div>
       </div>
     </header>
+    <Bulletin audience="rider"/>
     {screen ? plan ?
       <RideScreen {...store} request={request} plan={plan} tracking={tracking}
         viewActive={enterRide} draft={pendingDraft} resumeDraft={()=>open('review')}
@@ -433,20 +437,20 @@ function App() {
     : <main onClick={() => menu && setMenu(false)}>
       {request.active && rideShortcut}
       {catalog.status==='retry' && <div className="service-banner" role="alert">
-        Live prices and bookings are temporarily unavailable.
-        <button onClick={catalog.retry}>Try again</button>
+        {tr('Live prices and bookings are temporarily unavailable.')}
+        <button onClick={catalog.retry}>{tr('Try again')}</button>
       </div>}
       <section className="hero" aria-labelledby="book-title">
         <div className="landscape" />
         <div className="wrap hero-content">
           <form className="booking" onSubmit={e => {e.preventDefault(); compareRides()}}>
             <div className="booking-title">
-              <h1 id="book-title">Where to?</h1>
+              <h1 id="book-title">{tr('Where to?')}</h1>
               <button className="add-stop" type="button" onClick={addStop} disabled={stops.length >= maxStops}>
-                {stops.length >= maxStops ? maxStops + ' stops' : <><Plus size={17}/>Add stop</>}
+                {stops.length >= maxStops ? maxStops + ' stops' : <><Plus size={17}/>{tr('Add stop')}</>}
               </button>
             </div>
-            <p>Book a ride in Pakistan now or schedule ahead.</p>
+            <p>{tr('Book a ride in Pakistan now or schedule ahead.')}</p>
             {error && <p className="error" role="alert">{error}</p>}
             <div className="route-fields">
               <LocationInput pickup addresses={addresses.places} input={from} field={pickup} onChange={changePickup}
@@ -483,7 +487,7 @@ function App() {
             {preference >= 0 && <button type="button" className="preference" onClick={() => setPreferred(-1)}>
               {vehicles[preference].title} preferred <X size={15}/>
             </button>}
-            <button className="primary" type="submit" disabled={locating}>See prices <ArrowRight size={21} strokeWidth={2.25}/></button>
+            <button className="primary" type="submit" disabled={locating}>{tr('See prices')} <ArrowRight size={21} strokeWidth={2.25}/></button>
           </form>
         </div>
       </section>
@@ -492,7 +496,7 @@ function App() {
     {panel === 'help' && <Modal title="Help & privacy" close={close}><Help/></Modal>}
     {panel === 'safety' && <Modal title="Ride safety" close={close}>
       <button className="trip-sos" aria-haspopup="dialog" onClick={showEmergency}>
-        <Siren aria-hidden="true" size={20}/>Emergency SOS
+        <Siren aria-hidden="true" size={20}/>{tr('Emergency SOS')}
       </button>
       {request.active && rideShortcut}
       <Safety/>
@@ -561,6 +565,7 @@ function App() {
 // A trip link never mounts the rider or driver sessions, even on a device
 // which has used Roam before. Fragments stay out of URL requests and referrers.
 function Route() {
+  useLanguage()
   const [hash,setHash] = useState(location.hash)
   const [session,setSession]=useState(0)
   useEffect(()=>{

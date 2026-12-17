@@ -1,0 +1,55 @@
+# Roam feature guide
+
+[Open Roam](https://roam-city-rides.vercel.app) · [Open the driver dashboard](https://roam-city-rides.vercel.app/#driver) · [Open Roam Admin](https://roam-fleet-admin.vercel.app)
+
+## Driver verification
+
+1. Sign in under **Driver** and open **Documents**. Submit your CNIC, driving licence and vehicle registration separately. Each upload accepts one PDF or up to two JPG or PNG images. The total limit per document is 2.5 MiB after photo resizing.
+2. Open **Driver documents** in Roam Admin. Inspect each page before choosing **Approve** or **Reject**. Include a reason when rejecting a document. Verification staff can review pending submissions. The owner can also inspect prior decisions.
+3. Open **Documents** again for the current status. Drivers can resubmit rejected documents. The dashboard shows a verified status after all three are approved. A car or plate change requires new vehicle proof. A driver can continue to receive rides throughout review unless an admin separately suspends the account.
+
+This is a manual review by the fleet. Roam does not check a national registry, verify expiry automatically or scan PDFs for malware. Use a trusted PDF viewer, keep downloaded files private and delete local copies after review. Never send identity documents through chat, support or a driver report.
+
+The service validates upload sizes and file signatures and uses a separate AES-256-GCM key for each encrypted document. Private Vercel Blob stores the files outside the dispatch queue. Their keys are in the private account record. Keep both stores and their backups restricted. A person who obtains unrestricted access to both can decrypt files. Protect the storage token, limit staff access and set a retention policy before collecting real identity documents. Changing a vehicle or replacing a rejected document removes its key from the current account record and attempts to delete the previous file. Backups have a separate retention period.
+
+## Riders
+
+- **Block driver** and **Report driver** are on assigned trips and on individual receipts in **My rides → History**. A block takes effect for future matching, including stale offers. It leaves the active trip, safety tools, receipts and fares intact. A report goes to **Driver reports** in Roam Admin. Sending a report does not automatically block the driver or suspend the account.
+- **My rides → History → Favourite drivers, blocks & reports** lists favourites, blocks and private report outcomes. Unblocking restores eligibility for future requests. Use Emergency SOS for immediate danger.
+- **Driver preferences** at confirmation can prioritize favourite drivers or the nearest available driver sharing GPS. Other eligible drivers get access after 30 seconds or a rejection. Without eligible location data, nearby priority falls back to everyone immediately. The women-only filter is based on voluntary driver self-identification and stays active for the entire search.
+- Scheduled bookings can start matching 15 minutes before pickup. Turn off automatic dispatch to offer the booking immediately. Drivers still need to accept. Fare comparison uses the selected category, route and applicable pickup rates. Intercity routes within Pakistan use the existing estimated 483 km route limit.
+- **Ride tools** includes monthly expenses, CSV export and a read-only offline history copy on this device. Save it only on a trusted device. Reconnect for live actions. **Print / Save PDF** uses the browser print dialog. Splitting a fare calculates equal shares and lets you share a request with friends. Only one booking wallet pays the ride.
+- **Family & corporate groups** use one-time invitations. Only the owner can allocate an allowance to a member, subject to a configured per-transfer limit. Members keep separate balances. There is no open-ended permission to spend another member’s balance.
+- The language control provides English and Urdu for key rider flows and selected driver controls. Some secondary screens, admin controls, user content and service messages remain in their original language.
+
+## Drivers
+
+- **Matching preferences** lets available drivers share approximate GPS with dispatch and the admin map. The visible dashboard refreshes it every 45 seconds. Positions older than 90 seconds are ignored. Live trip location and arrival estimates are independent choices.
+- **Share live location** sends the current position to the booking rider during an assignment. It disappears after one minute without an update and is excluded from public trip links. A route warning needs repeated readings over 500 metres from available road geometry. GPS errors and detours can trigger it. It never calls emergency services for you.
+- **Demand heatmap** groups current eligible requests by approximate area. **Driver tools** covers pickup patterns from the driver’s own history, goals, expenses, vehicle maintenance, break reminders, automatic offline preferences, decision statistics, and a preferred destination that sorts offers. Personal settings and expense entries are local to this browser. The driver’s SOS control opens emergency actions.
+- Where Roam owes the driver money, request a withdrawal and check its status. Admins use **Payments** to verify a payout after transferring the money separately. The existing **Due to Roam** flow handles money owed to the company.
+
+## Admins
+
+- Use the owner account to change its password, enable authenticator codes and invite or revoke named team members. Verification staff can review pending documents, support staff handle pending driver reports and finance staff review pending payments and top-ups. The owner controls refunds, payouts, rates, staff and account suspension.
+- **Insights** shows a map of opt-in positions, demand by time and pickup area, driver activity, commission and cost estimates, possible anomalies, exports and a rolling log of the latest 200 sign-ins and changes. The log excludes passwords, document files, codes, chat and payment details. It is a recent activity view, not a permanent audit archive. Signals require human review. The forecast compares prior matching weekdays and hours. A fitted trend appears only with enough observations and better historical validation than the average.
+- The in-app announcement can target riders, drivers or both. It expires, can be dismissed and normally updates within a minute while the site is open.
+- **Ride categories → Operating rules → Edit rules** controls the optional programs below. An empty or zero configuration leaves new programs inactive. Existing fares, WELCOME20 and ROAM10 continue to work. Check the full summary before saving. A stale revision requires refreshing the settings.
+
+| Option | What happens when configured |
+| --- | --- |
+| Refund percentage | Upholding an eligible paid dispute credits the configured amount to the booking wallet once. A separate owner-approved refund on a paid receipt also prevents a second refund. |
+| Tips | A rider can confirm one wallet tip on a paid personal trip, up to the available balance and configured cap. The driver receives the full tip. |
+| Loyalty and referrals | Paid bookings earn configured wallet rewards. A qualifying new rider can enter a referral code for the referrer to earn a credit on the first paid personal trip. |
+| Driver bonus | A flat extra amount per paid ride appears in driver earnings. |
+| Group allowances | The confirmed amount moves from the owner’s available wallet to a group member, up to the per-transfer cap. |
+| Rider pass | A one-time wallet purchase gives a 30-day discount via PASS. Choose one code per booking. |
+| Driver pass | Admin confirmation of an external payment starts a 30-day commission cap. A lower regular rate stays lower. A replacement driver gets their own rate. Neither pass auto-renews. |
+| Pickup prices and coverage | The first matching area applies. Admins can limit pickup coverage, set percentage adjustments and choose PKT peak hours. Peak pricing follows the configured schedule. |
+| Custom promotions | Add percentage discounts with caps and optional first-ride eligibility. Roam funds the discount. |
+
+## Operations and limits
+
+- The [backup and recovery guide](scripts/backup/README.md) covers encrypted Blob capture, verification, local recovery and a sample daily schedule. Set up a durable private backup host before enabling recurring capture. PostgreSQL installations need their own database backups plus private document storage.
+- SMS verification, reset email delivery, payment processing and automated bank transfers have no live provider configured. Use verified manual payment records. The web app is installable on supported phones. Native Android and iOS binaries are separate work.
+- Parcel delivery, hourly rentals, shared-ride matching and fare bidding are outside this release. They need agreed driver, passenger, pricing and cancellation rules.

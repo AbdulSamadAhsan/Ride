@@ -1,12 +1,18 @@
+import {currentLanguage,tr} from './language.mjs'
 import { Itinerary, directions } from './Itinerary.jsx'
+import { DriverTools, useDriverTools } from './DriverTools.jsx'
+import { DriverDemand } from './DriverDemand.jsx'
+import { sortedOffers } from './DriverTools.mjs'
 import { callSounds } from './callSounds.js'
 import { useDriverBell } from './DriverBell.jsx'
 import { useEffect, useRef, useState } from 'react'
-import { ArrowRight, Check, Clock3, History, LogOut, MapPinned, Navigation, Pencil, Power, RefreshCw, UserRound } from 'lucide-react'
+import { ArrowRight, Check, Clock3, History, LogOut, MapPinned, Navigation, Pencil, Power, RefreshCw, ShieldCheck, UserRound } from 'lucide-react'
 import { Car, Logo, Modal, Help, HelpButton, RideRates } from './Shared.jsx'
 import { RoleSwitch } from './Accounts.jsx'
 import { Avatar } from './Avatar.jsx'
 import { ProfileEditor } from './ProfileEditor.jsx'
+import { DriverMatching } from './Matching.jsx'
+import { DriverDocuments } from './DriverDocuments.jsx'
 import { driverKey, loadDriver, publicDriver, rememberAccount, restoreAccount, sameProfile, signOut } from './profiles.js'
 import { DriverSignIn } from './DriverSignIn.jsx'
 import { ReceiptDialog, RideHistory } from './Receipts.jsx'
@@ -14,6 +20,8 @@ import { DriverEarnings, money } from './Earnings.jsx'
 import { WalletHold } from './Wallet.jsx'
 import { PersonScore } from './Rating.jsx'
 import { ShareArrival } from './Arrival.jsx'
+import { ShareDriverLocation } from './DriverLocation.jsx'
+import { Bulletin } from './Bulletin.jsx'
 import { usePickupWaiting } from './Waiting.jsx'
 import { PickupInfo, StartPin } from './Pickup.jsx'
 import { FinishRide } from './EndRide.jsx'
@@ -65,7 +73,7 @@ function Deadline({until,compact=false}) {
   },[until])
   if (compact) return <span className="dr-seconds" aria-hidden>{seconds}s</span>
   return <span className={'dr-countdown'+(seconds<=10?' dr-urgent':'')} role="timer" aria-live="off">
-    <Clock3 size={14} aria-hidden/>{seconds}s to accept
+    <Clock3 size={14} aria-hidden/>{currentLanguage()==='ur' ? 'قبول کرنے کے لیے '+seconds+' سیکنڈ' : seconds+'s to accept'}
   </span>
 }
 
@@ -83,8 +91,8 @@ function RequestCard({ ride:bookedRide, pending, act, chat, auth }) {
   const scheduled = plan.when !== null && plan.when > Date.now()
   return <article className="dr-card">
     <div className="dr-title">
-      <h3>{scheduled && status === 'accepted' ? 'Scheduled pickup' : step.title}</h3>
-      {open && (ride.renewing ? <span className="dr-countdown">Checking availability…</span> : <Deadline until={ride.until}/>)}
+      <h3>{scheduled && status === 'accepted' ? 'Scheduled pickup' : tr(step.title)}</h3>
+      {open && (ride.renewing ? <span className="dr-countdown">{tr('Checking availability…')}</span> : <Deadline until={ride.until}/>)}
     </div>
     <div className="dr-reference">Ride reference · {ride.id.slice(0,8).toUpperCase()}</div>
     {waitingNotice}
@@ -103,6 +111,7 @@ function RequestCard({ ride:bookedRide, pending, act, chat, auth }) {
     </div>
     <Itinerary plan={plan} approximate={open} reached={ride.reachedStops}/>
     {status === 'accepted' && auth && <ShareArrival ride={ride} auth={auth}/>}
+    {!open && auth && <ShareDriverLocation key={offerKey(ride)} ride={ride} auth={auth}/>}
     {!open && <PickupInfo ride={ride} driver/>}
     {!open && chat && <RideChat role="driver" ride={ride} disabled={pending} {...chat}/>}
     {(estimate || ride.quoteCents !== undefined) && <div className="dr-estimate">
@@ -138,25 +147,25 @@ function RequestCard({ ride:bookedRide, pending, act, chat, auth }) {
     </>}
     {status === 'arrived' && !ride.pinRequired && <p className="dr-hint">Check the rider’s destination before you start the ride.</p>}
     {open ? <div className="dr-decision">
-      <button className="secondary" disabled={pending || ride.renewing} onClick={()=>setConfirm('reject')}>Reject ride</button>
-      <button className="primary" disabled={pending || ride.renewing} onClick={()=>act('accept',ride.id)}>Accept ride {!ride.renewing && <Deadline until={ride.until} compact/>}</button>
+      <button className="secondary" disabled={pending || ride.renewing} onClick={()=>setConfirm('reject')}>{tr('Reject ride')}</button>
+      <button className="primary" disabled={pending || ride.renewing} onClick={()=>act('accept',ride.id)}>{tr('Accept ride')} {!ride.renewing && <Deadline until={ride.until} compact/>}</button>
     </div> : status === 'riding'
       ? <FinishRide pending={pending} finish={otp=>act('finish',ride.id,otp)}/>
       : status === 'arrived' && ride.pinRequired
       ? <StartPin pending={pending} start={pin=>act('start',ride.id,pin)}/>
       : <button className="primary" disabled={pending} onClick={() => act(steps[status].command, ride.id)}>
-      {pending ? 'Updating…' : <>{steps[status].label} <ArrowRight size={19}/></>}
+      {pending ? 'Updating…' : <>{tr(steps[status].label)} <ArrowRight size={19}/></>}
     </button>}
-    {!open && status !== 'riding' && <button className="dr-cancel" disabled={pending} onClick={() => setConfirm('cancelDriver')}>Cancel ride</button>}
+    {!open && status !== 'riding' && <button className="dr-cancel" disabled={pending} onClick={() => setConfirm('cancelDriver')}>{tr('Cancel ride')}</button>}
     {open && !ride.renewing && confirm === 'reject' && <Modal title="Reject this ride?" close={()=>setConfirm(undefined)}>
-      <p>You won’t see this request again. Other available drivers can still accept it.</p>
-      <button className="primary" onClick={()=>setConfirm(undefined)}>Keep request</button>
-      <button className="secondary" disabled={pending} onClick={()=>{setConfirm(undefined); act('reject',ride.id)}}>Confirm rejection</button>
+      <p>{tr('You won’t see this request again. Other available drivers can still accept it.')}</p>
+      <button className="primary" onClick={()=>setConfirm(undefined)}>{tr('Keep request')}</button>
+      <button className="secondary" disabled={pending} onClick={()=>{setConfirm(undefined); act('reject',ride.id)}}>{tr('Confirm rejection')}</button>
     </Modal>}
     {!open && status !== 'riding' && confirm === 'cancelDriver' && <Modal title="Cancel this ride?" close={() => setConfirm(undefined)}>
       <p>Roam will look for another online driver. The rider keeps their booking and pays no cancellation fee.</p>
-      <button className="primary" onClick={() => setConfirm(undefined)}>Keep ride</button>
-      <button className="secondary" disabled={pending} onClick={() => { setConfirm(undefined); act('cancelDriver', ride.id) }}>Confirm cancellation</button>
+      <button className="primary" onClick={() => setConfirm(undefined)}>{tr('Keep ride')}</button>
+      <button className="secondary" disabled={pending} onClick={() => { setConfirm(undefined); act('cancelDriver', ride.id) }}>{tr('Confirm cancellation')}</button>
     </Modal>}
   </article>
 }
@@ -182,6 +191,7 @@ export function useDriver(driverMode, riderRide, onChange) {
   const callDelay = trip?.call ? trip.call.answered ? 3000 : 1300 : 0
   const riderOffer = riderRide?.status === 'searching' ? offerKey(riderRide) : null
   const profile = session && {...session.driver,...trip?.driver}
+  const tools = useDriverTools(session?.token,offline,tripId)
   const sequence = useRef(0)
 
   // Refresh immediately at the boundary. Disable the old controls until
@@ -277,6 +287,12 @@ export function useDriver(driverMode, riderRide, onChange) {
         const result = await dispatch({ action: 'list', key, token, vehicle: driver.vehicle, previousId: tripId,
           tripOnly:offline || undefined, countOnly:!driverMode || undefined })
         if (version !== sequence.current) return
+        if (!offline && !tripId && !result.ride && tools.pauseDue()) {
+          rememberAvailability(token,true)
+          changeAvailability(true)
+          setNotice('Requests paused after inactivity. Go online when you’re ready.')
+          return
+        }
         failures=0
         resumeAt=0
         setConnectionError('')
@@ -389,6 +405,7 @@ export function useDriver(driverMode, riderRide, onChange) {
     try {
       if (command === 'reject') {
         await dispatch({action:command,id,key,token,vehicle:driver.vehicle,matchRound:offer.matchRound ?? 0,offerRound:offer.offerRound ?? 0})
+        tools.record(command,id)
         setOffers(previous=>previous.filter(request=>request.id!==id))
         setNotice('Request rejected. Other drivers can still accept it.')
         return
@@ -400,6 +417,7 @@ export function useDriver(driverMode, riderRide, onChange) {
           : command === 'finish'
             ? {action:command,id,key,token,otp:code ?? ''}
             : { action: command, id, key, token, pin:code })
+      if (command==='accept' || command==='cancelDriver') tools.record(command,id)
       onChange(ride)
       setOffers([])
       if (ride.status === 'completed' || ride.status === 'cancelled' || ride.status === 'expired') {
@@ -492,19 +510,20 @@ export function useDriver(driverMode, riderRide, onChange) {
     setCheckout(current=>current?.id===ride.id ? ride : current)
     onChange(ride)
   }
-  return {profile,trip,offers,badgeCount:session && !offline ? badgeCount : 0,rideBell,loading,pending,notice,connectionError,signInError,email:session?.email,act,offline,toggleAvailability,logout,signingOut,connect,changeCategory,updateProfile,refresh,signal,share,chat:{send,onOpenChange:setChatOpen},
+  return {profile,trip,tools,offers:sortedOffers(offers,tools.data.destination),badgeCount:session && !offline ? badgeCount : 0,rideBell,loading,pending,notice,connectionError,signInError,email:session?.email,act,offline,toggleAvailability,logout,signingOut,connect,changeCategory,updateProfile,refresh,signal,share,chat:{send,onOpenChange:setChatOpen},
     auth:session && {token:session.token,key:session.key},checkout,dismiss:()=>setCheckout(undefined),onPaid}
 }
 
 export function Driver({account, riding, suggested}) {
   const {profile,trip,offers,loading,pending,notice,connectionError,act,offline,toggleAvailability,logout,signingOut,connect,changeCategory,updateProfile,refresh,auth,checkout,dismiss,onPaid} = account
   const [history,setHistory] = useState(false)
+  const [documents,setDocuments] = useState(false)
   const [helpOpen,setHelpOpen] = useState(false)
   const [editing,setEditing] = useState()
   const suspended = /account is suspended/i.test(connectionError)
   const vehicle = vehicleFor(trip?.plan.vehicle ?? profile?.vehicle ?? 0, trip?.category)
   useEffect(()=>{if (trip) setEditing(undefined)},[trip])
-  useEffect(()=>{if (!auth) {setHistory(false);setEditing(undefined)}},[auth?.token])
+  useEffect(()=>{if (!auth) {setHistory(false);setEditing(undefined);setDocuments(false)}},[auth?.token])
   return <div className="dr-page">
     <header>
       <div className="wrap header-row dr-top">
@@ -516,21 +535,22 @@ export function Driver({account, riding, suggested}) {
         </div>
       </div>
     </header>
+    <Bulletin audience="driver"/>
     {helpOpen && <Modal title="Driver help" close={()=>setHelpOpen(false)}><Help role="driver"/></Modal>}
     {!profile ? <DriverSignIn onConnect={(current,historyOnly)=>{
       connect(current,historyOnly)
       setHistory(historyOnly)
     }} suggested={suggested} initialError={account.signInError}/> : <main className="dr-view">
       <div className="dr-heading">
-        <h1>Driver dashboard</h1>
+        <h1>{tr('Driver dashboard')}</h1>
         {!trip && <div className="dr-availability">
           {account.rideBell}
           <button disabled={pending || loading} onClick={toggleAvailability} className={'dr-off'+(offline?' dr-online':'')}>
-            <Power size={17}/>{offline?'Go online':'Go offline'}
+            <Power size={17}/>{tr(offline?'Go online':'Go offline')}
           </button>
         </div>}
         <button className="dr-logout" disabled={pending || loading || !!trip} onClick={logout}>
-          <LogOut size={17}/>{signingOut?'Signing out…':'Sign out'}
+          <LogOut size={17}/>{tr(signingOut?'Signing out…':'Sign out')}
         </button>
       </div>
       <div className="dr-grid">
@@ -545,21 +565,26 @@ export function Driver({account, riding, suggested}) {
             </span>
           </div>
           <div className="dr-profile-actions">
-            <button className="dr-edit" aria-label="Edit profile" aria-haspopup="dialog" disabled={!!trip || pending || loading}
-              onClick={()=>setEditing(profile)}><Pencil size={17}/>Edit profile</button>
-            <button className="dr-history" aria-label="Ride history" disabled={pending} onClick={()=>setHistory(true)}>
-              <History size={18}/>Ride history
+            <button className="dr-edit" aria-label={tr('Edit profile')} aria-haspopup="dialog" disabled={!!trip || pending || loading}
+              onClick={()=>setEditing(profile)}><Pencil size={17}/>{tr('Edit profile')}</button>
+            <button type="button" aria-haspopup="dialog" disabled={pending} onClick={()=>setDocuments(true)}>
+              <ShieldCheck size={18} aria-hidden/>{tr('Documents')}
+            </button>
+            <button className="dr-history" aria-label={tr('Ride history')} disabled={pending} onClick={()=>setHistory(true)}>
+              <History size={18}/>{tr('Ride history')}
             </button>
           </div>
           {trip && <p className="dr-profile-locked">Finish this ride before editing your profile, going offline or signing out.</p>}
+          {auth && <DriverTools key={'tools-'+auth.token} auth={auth} trip={trip} tools={account.tools}/>}
+          {auth && !trip && !offline && <DriverMatching key={auth.token} auth={auth}/>}
           {auth && <DriverCases key={'cases-'+auth.token} auth={auth}/>}
           {auth && <DriverFunds key={'funds-'+auth.token} auth={auth} refreshKey={[trip?.id,checkout?.id,checkout?.fare?.paidAt,history].join('/')}/>}
           {editing && !trip && <ProfileEditor driver loginEmail={account.email} value={editing} save={next=>updateProfile(next,editing)} close={()=>setEditing(undefined)}/>}
         </aside>
         <section className="dr-feed" aria-label="Ride requests">
           {!offline && !trip && <div className="dr-inbox">
-            <h2>Requests <span>{offers.length}</span></h2>
-            <select aria-label="Ride type" value={profile.vehicle} disabled={pending || loading}
+            <h2>{tr('Requests')} <span>{offers.length}</span></h2>
+            <select aria-label={tr('Ride type')} value={profile.vehicle} disabled={pending || loading}
               onChange={e=>changeCategory(Number(e.target.value))}>
               {vehicles.map((v,i)=><option key={v.id} value={i}>{v.title}</option>)}
             </select>
@@ -567,6 +592,7 @@ export function Driver({account, riding, suggested}) {
               <RefreshCw className={loading ? 'spin' : ''} size={17}/>
             </button>
           </div>}
+          {!offline && !trip && !connectionError && !suspended && !loading && <DriverDemand offers={offers}/>}
           {!offline && !trip && suggested !== undefined && vehicles[suggested] && profile.vehicle !== suggested &&
             <p className="dr-category">Your rider request is for {vehicles[suggested].title}. Choose that ride type if your vehicle qualifies.</p>}
           {connectionError && <div role="alert" className="dr-warning">
@@ -587,13 +613,14 @@ export function Driver({account, riding, suggested}) {
               <RequestCard key={offerKey(offer)} ride={offer} pending={pending} act={act}/>)
             : <div className="dr-empty">
               <span><MapPinned size={32}/></span>
-              <h3>{suspended ? 'Requests paused' : loading || connectionError ? 'Connecting to Roam' : 'Waiting for requests'}</h3>
-              {!suspended && <p>Keep this dashboard open for {vehicle.title} requests. Missed offers return every 30 seconds while the rider is searching. Reject a request to stop seeing it.</p>}
+              <h3>{suspended ? 'Requests paused' : loading || connectionError ? 'Connecting to Roam' : tr('Waiting for requests')}</h3>
+              {!suspended && (currentLanguage()==='ur' ? <p lang="ur" dir="rtl"><bdi>{vehicle.title}</bdi> کی درخواستوں کے لیے ڈیش بورڈ کھلا رکھیں۔ مسافر کی تلاش جاری رہنے تک درخواست ہر 30 سیکنڈ بعد واپس آئے گی۔ دوبارہ نہ دیکھنے کے لیے درخواست رد کریں۔</p> : <p>Keep this dashboard open for {vehicle.title} requests. Missed offers return every 30 seconds while the rider is searching. Reject a request to stop seeing it.</p>)}
             </div>}
           </div>
         </section>
       </div>
     </main>}
+    {auth && documents && <DriverDocuments key={auth.token} auth={auth} close={()=>setDocuments(false)}/>}
     {auth && history && <Modal title="Ride history" close={()=>setHistory(false)}>
       <RideHistory driver={auth} onUpdate={onPaid}/>
     </Modal>}

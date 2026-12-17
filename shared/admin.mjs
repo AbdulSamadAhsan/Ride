@@ -1,18 +1,12 @@
+import {adminPasses} from './passes.mjs'
 import {createHash} from 'node:crypto'
-import {cashEligible,transferView} from './top-ups.mjs'
-import {cashCollector} from './totals.mjs'
+import {filterAvailability} from './matching.mjs'
+import {cashEligible,refundableFare,transferView} from './top-ups.mjs'
+import {cashCollector,withTips} from './totals.mjs'
 import {driverFunds} from './funds.mjs'
 import {isLiveRide} from './customer.mjs'
-import {asciiDigits} from './phone.mjs'
+import {driverReportView,fleetDriverId,label} from './driver-safety.mjs'
 import {defaultCatalog,normalizeCatalog} from './catalog.mjs'
-
-// Labels are typed by users. Keep contact details and coordinate-like labels
-// out of the dashboard even when entered in place of a name.
-function label(value, fallback) {
-  const text = typeof value === 'string' ? value.trim() : ''
-  if (!text || /@|https?:\/\/|(?:\d[\s().+-]*){7,}|\d+\.\d+\s*[, ]\s*\d+\.\d+|[\w-]{32,}/i.test(asciiDigits(text))) return fallback
-  return text
-}
 
 // Explicit projections isolate the dashboard from new dispatch fields.
 function trip(ride, driverId, now) {
@@ -29,6 +23,9 @@ function trip(ride, driverId, now) {
     pickup:label(plan?.pickup?.name,'Pickup'),dropoff:label(plan?.dropoff?.name,'Drop-off'),
     stops:(plan?.stops ?? []).map(stop=>label(stop.name,'Stop')),
     rider:label(ride.riderName,'Rider').split(/\s+/)[0],riderId,driverId,
+    ...(ride.previousDrivers?.length && {cancelledDriverIds:ride.previousDrivers.map(d=>fleetDriverId(d.driverHash))}),
+    ...(fare?.tipCents && {tipCents:fare.tipCents}),
+    ...(fare?.discountCents && {discountCents:fare.discountCents}),
     ...(fare?.waitingCents && {waitingCents:fare.waitingCents,waitingMinutes:fare.waitingMinutes}),
     totalCents,netCents:earnings?.netCents ?? fare?.subtotalCents ?? totalCents,
     commissionCents:earnings?.feeCents ?? 0,km:fare?.km,
@@ -65,11 +62,12 @@ export function adminOverview({rides,office,catalog=defaultCatalog},now) {
   const accounts = new Map()
   const trips = []
   const wallet = transferView(office)
-  for (const ride of rides) {
+  const refunded=new Set(wallet.topUps?.filter(t=>t.method==='refund').map(t=>t.rideId))
+  for (const ride of withTips(rides,office)) {
     const {driverHash} = ride
     if (driverHash && !accounts.has(driverHash)) {
-      const id = createHash('sha256').update('roam:admin:driver:'+driverHash).digest('hex').slice(0,16)
-      accounts.set(driverHash,{id,rides:[],payments:[]})
+      const id = fleetDriverId(driverHash)
+      accounts.set(driverHash,{id,rides:[],payments:[],payouts:[]})
     }
     const account = accounts.get(driverHash)
     if (account) {
@@ -79,6 +77,8 @@ export function adminOverview({rides,office,catalog=defaultCatalog},now) {
       }
     }
     const summary=trip(ride,account?.id,now)
+    const refundableCents=refundableFare(ride)
+    if (refundableCents && !refunded.has(ride.id)) summary.refundableCents=refundableCents
     trips.push(summary)
     // Project the same receipt into the admin queue. Never copy it into
     // office.topUps, which would also count it as a transfer in walletState.
@@ -93,17 +93,30 @@ export function adminOverview({rides,office,catalog=defaultCatalog},now) {
     }
   }
   wallet.topUps?.sort((a,b)=>b.createdAt-a.createdAt)
-  const {payments=[],cases=[]} = office ?? {}
+  const {payments=[],cases=[],driverReports=[]} = office ?? {}
+  const byId=driverReports.length ? new Map(trips.map(t=>[t.id,t])) : undefined
+  const reports=driverReports.map(entry=>{
+    const {riderId,rider}=byId.get(entry.rideId) ?? {}
+    return {...driverReportView(entry),riderId,rider}
+  })
   for (const entry of payments) accounts.get(entry.driverHash)?.payments.push(entry)
+  const payouts=(office?.payouts ?? []).map(({driverHash,id,status,amountCents,createdAt,reviewedAt,reference})=>{
+    const account=accounts.get(driverHash)
+    const summary={id,status,amountCents,createdAt,reviewedAt,...(status==='confirmed' && {reference})}
+    account?.payouts.push(summary)
+    return {...summary,driverId:account?.id}
+  })
   const drivers = Array.from(accounts.values(),account=>{
     const {id,last} = account
     const profile = last?.driver
-    const {balanceCents,pendingCents,netCents} = driverFunds(account.rides,account.payments,now)
+    const {balanceCents,pendingCents,netCents} = driverFunds(account.rides,account.payments,now,account.payouts)
     return {
       id,name:label(profile?.name,'Driver'),car:label(profile?.car,'Unknown'),
       plate:label(profile?.plate,'Unknown'),vehicle:profile?.vehicle ?? last?.plan?.vehicle ?? 0,
       dueCents:balanceCents,pendingCents,netCents,
     }
   })
-  return {now,...wallet,catalog:normalizeCatalog(catalog),rides:trips.sort((a,b)=>b.createdAt-a.createdAt),drivers,payments:payments.map(payment),cases:cases.map(report)}
+  const availableDrivers=filterAvailability(office,now).filter(d=>Number.isFinite(d.lat))
+    .map(d=>({driverId:fleetDriverId(d.driverHash),name:label(d.name,'Driver'),plate:label(d.plate,'Unknown'),at:d.at,lat:d.lat,lon:d.lon}))
+  return {now,...wallet,...adminPasses(office),...(availableDrivers.length && {availableDrivers}),...(payouts.length && {payouts}),...(reports.length && {driverReports:reports}),catalog:normalizeCatalog(catalog),rides:trips.sort((a,b)=>b.createdAt-a.createdAt),drivers,payments:payments.map(payment),cases:cases.map(report)}
 }

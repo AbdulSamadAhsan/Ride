@@ -94,7 +94,7 @@ export function normalizeCatalog(catalog = defaultCatalog) {
   if (catalog === defaultCatalog || catalog.categories.every(c =>
     typeof c.airportEligible === 'boolean' && c.waitFreeMinutes !== undefined && c.waitPerMinuteCents !== undefined &&
     Object.keys(percentageFields).every(key => c[key] !== undefined))) return catalog
-  return {revision:catalog.revision, categories:catalog.categories.map(c => ({
+  return {...(catalog.rules && {rules:catalog.rules}),revision:catalog.revision, categories:catalog.categories.map(c => ({
     ...c, airportEligible:airportEligibility(c), ...percentages(c), ...waitingRates(c),
   }))}
 }
@@ -159,5 +159,5 @@ export function saveCategory(catalog, category) {
     title, description, story, seats, baseCents, perKmCents, perMinuteCents,
     minimumCents, ...waitingRates(category, categories[id]), ...percentages(category, categories[id]),
     cancelPercent, ...(cancelFlatCents !== undefined && {cancelFlatCents})}
-  return {revision: revision + 1, categories: next}
+  return {...(catalog.rules && {rules:catalog.rules}),revision: revision + 1, categories: next}
 }

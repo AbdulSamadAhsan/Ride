@@ -1,4 +1,6 @@
-export const sections = ['Overview','Rides','Drivers','Riders','Accounts','Ride categories','Payments','Wallet top-ups','Disputes','Lost items']
+export const sections = ['Overview','Insights','Rides','Drivers','Riders','Accounts','Ride categories','Payments','Wallet top-ups','Driver documents','Driver reports','Disputes','Lost items']
+export const documentKinds = {cnic:'CNIC',licence:'Driving licence',vehicle:'Vehicle registration'}
+export const reportTopics = {safety:'Safety',conduct:'Conduct',vehicle:'Vehicle',payment:'Payment',other:'Other'}
 export const caseTitle = (item)=>({
   wallet:'Wallet debit',promo:'Missing discount',amount:'Fare amount',
   pickup:'Pickup',route:'Route',service:'Ride service',item:'Lost item',
@@ -16,8 +18,9 @@ export const stamp = (n)=>dateTime.format(n)+' PKT'
 export const labels={
   searching:'Searching',accepted:'Accepted',arrived:'Arrived',riding:'In progress',completed:'Completed',cancelled:'Cancelled',expired:'Expired',
   pending:'Pending',confirmed:'Confirmed',rejected:'Rejected',open:'Open',closed:'Closed',supported:'Supported',
+  approved:'Approved',resolved:'Resolved',dismissed:'Dismissed',
   false:'False claim',inconclusive:'Inconclusive',returned:'Returned',cash:'Cash',transfer:'Bank transfer',wallet:'Wallet',
-  easypaisa:'Easypaisa',jazzcash:'JazzCash',bank:'Bank transfer',admin:'Admin credit',cashTopUp:'Cash top-up',
+  easypaisa:'Easypaisa',jazzcash:'JazzCash',bank:'Bank transfer',admin:'Admin credit',refund:'Ride refund',cashTopUp:'Cash top-up',
 }
 export const active=(ride)=>['searching','accepted','arrived','riding'].includes(ride.status)
 export const paid=(ride)=>ride.status==='completed' && !!ride.paidAt

@@ -1,3 +1,4 @@
+import {tr} from './language.mjs'
 import { useEffect, useId, useState } from 'react'
 import { ArrowLeft, ArrowRightLeft, Banknote, Check, ChevronDown, ChevronRight, Wallet } from 'lucide-react'
 import { dispatch, historyToken } from './dispatch.js'
@@ -52,13 +53,13 @@ export function WalletCredit({fare,driver}) {
 }
 
 export function RiderWallet({balance,held,active,toggle}) {
-  return <section className="rider-wallet" aria-label="Rider wallet">
+  return <section className="rider-wallet" aria-label={tr('Rider wallet')}>
     <div className="wallet-balance">
-      <span><Wallet size={20}/>{held ? 'Available balance' : 'Wallet balance'}</span><strong>{money(balance)}</strong>
+      <span><Wallet size={20}/>{tr(held ? 'Available balance' : 'Wallet balance')}</span><strong>{money(balance)}</strong>
     </div>
     {held > 0 && <small>{money(held)} reserved for active rides</small>}
     <button type="button" onClick={toggle}>
-      {active ? <><ArrowLeft size={15}/>All rides</> : <>View wallet activity<ChevronRight size={16}/></>}
+      {active ? <><ArrowLeft size={15}/>{tr('All rides')}</> : <>{tr('View wallet activity')}<ChevronRight size={16}/></>}
     </button>
   </section>
 }
@@ -70,6 +71,11 @@ export function useWalletPlan(estimate,version,forGuest) {
   // with the same promo and wallet choice. Refresh on a new checkout or conflict.
   const key = [!!estimate,version,attempt].join('/')
   useEffect(()=>{
+    const refresh=()=>retry(n=>n+1)
+    window.addEventListener('roam-pass-changed',refresh)
+    return ()=>window.removeEventListener('roam-pass-changed',refresh)
+  },[])
+  useEffect(()=>{
     if (!estimate) {
       setState(undefined)
       return
@@ -77,9 +83,9 @@ export function useWalletPlan(estimate,version,forGuest) {
     let stopped = false
     async function load() {
       try {
-        const {walletBalanceCents,pendingFeeCents,pendingPenaltyCents,welcomeEligible} =
+        const {riderPass,rewards,walletBalanceCents,pendingFeeCents,pendingPenaltyCents,welcomeEligible,favourites} =
           await dispatch({action:'wallet',token:historyToken(),checkout:true})
-        if (!stopped) setState({key,balance:walletBalanceCents,pendingFeeCents,pendingPenaltyCents,welcomeEligible})
+        if (!stopped) setState({key,riderPass,rewards,balance:walletBalanceCents,pendingFeeCents,pendingPenaltyCents,welcomeEligible,favourites})
       } catch {
         if (!stopped) setState({key,failed:true})
       }
@@ -96,47 +102,69 @@ export function useWalletPlan(estimate,version,forGuest) {
   const useWallet = canChoose && !!current?.chosen
   const expectedWalletCents = total === undefined ? 0 : walletReservation(balance,total,{forGuest,useWallet})
   return {
-    fare, forGuest, canChoose, offer:current?.offer, welcomeEligible:!!current?.welcomeEligible,
+    fare, forGuest, canChoose, favourites:current?.favourites, offer:current?.offer, welcomeEligible:!!current?.welcomeEligible,
     apply:(offer)=>setState(old=>old?.key === key ? {...old,offer} : old),
     ready:total === undefined || current?.balance !== undefined,
     failed:current?.failed, balance,
-    choice:{useWallet,expectedWalletCents,promoCode:current?.offer?.code,expectedPriorFeeCents:priorFees,expectedTotalCents:total},
+    rewards:current?.rewards,
+    passOffer:current?.riderPass?.offer,
+    referral:current?.referral ?? '',
+    refer:(referral)=>setState(old=>old?.key===key ? {...old,referral} : old),
+    choice:{...(!forGuest && current?.rewards?.eligible && current.referral?.trim() && {referralCode:current.referral.trim()}),
+      useWallet,expectedWalletCents,promoCode:current?.offer?.code,expectedPriorFeeCents:priorFees,expectedTotalCents:total},
     select:(chosen)=>setState(old=>old?.key === key ? {...old,chosen} : old),
     retry:()=>retry(n=>n+1),
   }
 }
 
-export function PaymentPlan({plan,total,disabled,waitingEnabled}) {
+export function PaymentPlan(props) {
+  const {plan,disabled}=props
+  const {rewards,forGuest}=plan
+  const referral=rewards?.eligible && !forGuest
+  return <>
+    {(!!rewards?.loyaltyCents || referral) && <section className="ride-rewards" aria-label="Rider rewards">
+      {!!rewards.loyaltyCents && <p>Earn <strong>{money(rewards.loyaltyCents)}</strong> in your wallet after payment.</p>}
+      {referral && <label>{tr('Referral code (optional)')}
+        <input value={plan.referral} onChange={e=>plan.refer(e.target.value.toUpperCase())} maxLength={14}
+          placeholder={tr('A friend’s code')} autoComplete="off" spellCheck="false" disabled={disabled} dir="ltr"/>
+        <span>After your first personal ride is paid, your friend gets {money(rewards.referralCents)}. Your fare stays the same.</span>
+      </label>}
+    </section>}
+    <PaymentDetails {...props}/>
+  </>
+}
+
+function PaymentDetails({plan,total,disabled,waitingEnabled}) {
   const {balance,forGuest,choice:{useWallet,expectedWalletCents}} = plan
   const due = total-expectedWalletCents
-  if (plan.failed) return <div className="error" role="alert">Couldn’t check your wallet. <button className="text-link" onClick={plan.retry}>Retry</button></div>
-  if (!plan.ready) return <div className="rs-pay" role="status"><Wallet size={20}/>Checking your wallet…</div>
+  if (plan.failed) return <div className="error" role="alert">{tr('Couldn’t check your wallet.')} <button className="text-link" onClick={plan.retry}>{tr('Retry')}</button></div>
+  if (!plan.ready) return <div className="rs-pay" role="status"><Wallet size={20}/>{tr('Checking your wallet…')}</div>
   if (!balance) return <div className="rs-pay">
-    <Banknote size={22}/><div><strong>{forGuest ? 'Passenger pays the driver' : 'Pay the driver directly'}</strong>
+    <Banknote size={22}/><div><strong>{tr(forGuest ? 'Passenger pays the driver' : 'Pay the driver directly')}</strong>
       <p>{forGuest ? <>Your wallet is empty. Your passenger pays {money(total)} in cash or by transfer at drop-off.</>
         : 'Pay by cash or transfer after the ride. You can ask your driver to credit cash change to your wallet.'}</p>
     </div>
   </div>
   return <section className="wallet-plan" aria-label="Ride payment">
-    <div className="wallet-balance"><span><Wallet size={19}/>{forGuest ? 'Your wallet' : 'Wallet balance'}</span><strong>{money(balance)}</strong></div>
-    {plan.canChoose && <div className="wallet-options" role="group" aria-label="Payment method">
+    <div className="wallet-balance"><span><Wallet size={19}/>{tr(forGuest ? 'Your wallet' : 'Wallet balance')}</span><strong>{money(balance)}</strong></div>
+    {plan.canChoose && <div className="wallet-options" role="group" aria-label={tr('Payment method')}>
       {[false,true].map(wallet=><button type="button" key={String(wallet)} disabled={disabled}
         onClick={()=>plan.select(wallet)} aria-pressed={wallet===useWallet}>
         {wallet===useWallet && <Check size={16} aria-hidden/>}
-        {forGuest ? (wallet ? 'Use my wallet' : 'Passenger pays') : (wallet ? 'Pay by wallet' : 'Pay driver')}
+        {tr(forGuest ? (wallet ? 'Use my wallet' : 'Passenger pays') : (wallet ? 'Pay by wallet' : 'Pay driver'))}
       </button>)}
     </div>}
     <div aria-live="polite">
       {forGuest ? <>
-        <div className="wallet-line">From your wallet <strong>{money(expectedWalletCents)}</strong></div>
-        <div className="wallet-line cash-due">Passenger pays <strong>{money(due)}</strong></div>
+        <div className="wallet-line">{tr('From your wallet')} <strong>{money(expectedWalletCents)}</strong></div>
+        <div className="wallet-line cash-due">{tr('Passenger pays')} <strong>{money(due)}</strong></div>
         <p>{!useWallet ? 'Your passenger pays the driver in cash or by transfer. We won’t use your wallet for this fare.'
           : due ? 'We’ll reserve your wallet balance now. Your passenger pays the rest in cash at drop-off.'
           : waitingEnabled ? 'We’ll reserve the booked fare now and charge your wallet when the ride ends.'
           : 'We’ll reserve the fare now and charge your wallet when the ride ends. Your passenger pays nothing.'}</p>
       </> : expectedWalletCents > 0 ? <>
-        <div className="wallet-line">From wallet <strong>{money(expectedWalletCents)}</strong></div>
-        <div className="wallet-line cash-due">Cash due to driver <strong>{money(due)}</strong></div>
+        <div className="wallet-line">{tr('From wallet')} <strong>{money(expectedWalletCents)}</strong></div>
+        <div className="wallet-line cash-due">{tr('Cash due to driver')} <strong>{money(due)}</strong></div>
         <p>{useWallet ? 'We’ll reserve the fare and pay it from your wallet when the ride ends.'
           : 'We’ll use your wallet balance first. Pay the rest in cash at the end of the ride.'}</p>
       </> : <p>Pay {money(total)} in cash or by transfer after the ride. Your wallet balance stays available.</p>}

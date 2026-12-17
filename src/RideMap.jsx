@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Minus, Plus, Scan } from 'lucide-react'
+import { CarFront, Minus, Plus, Scan } from 'lucide-react'
 import './ride-map.css'
 
 const clamp = (n, min, max) => Math.max(min, Math.min(n, max))
@@ -34,7 +34,7 @@ function requestRoad(key) {
   return road
 }
 
-export function RideMap({ plan, searching, position }) {
+export function RideMap({ plan, searching, position, driverPosition, onRoad }) {
   const { pickup, stops = [], dropoff } = plan
   const locations = [pickup, ...stops, dropoff]
   const key = locations.map(p => p.lon.toFixed(4) + ',' + p.lat.toFixed(4)).join(';')
@@ -47,6 +47,7 @@ export function RideMap({ plan, searching, position }) {
   const [camera, setCamera] = useState()
   const drag = useRef(null)
   const road = route?.key === key ? route.road : undefined
+  useEffect(()=>{onRoad?.(road)},[road,onRoad])
 
   useEffect(() => {
     const observer = new ResizeObserver(([entry]) => {
@@ -77,9 +78,10 @@ export function RideMap({ plan, searching, position }) {
   // The rider is a marker only. Never include the device location as a
   // waypoint in a route request or assume the rider is on the planned road.
   const rider = position && world([position.lon,position.lat])
+  const driver = driverPosition && world([driverPosition.lon,driverPosition.lat])
   let left = start[0], right = start[0], top = start[1], bottom = start[1]
   // A snapped road can be shorter than the route between the selected pins.
-  for (const [x, y] of [...path, ...waypoints, ...(rider ? [rider] : [])]) {
+  for (const [x, y] of [...path, ...waypoints, ...(rider ? [rider] : []), ...(driver ? [driver] : [])]) {
     left = Math.min(left, x)
     right = Math.max(right, x)
     top = Math.min(top, y)
@@ -95,6 +97,7 @@ export function RideMap({ plan, searching, position }) {
   const pixel = ([px, py]) => [Math.round(px * scale - originX), Math.round(py * scale - originY)]
   const [from, to] = [pixel(start), pixel(end)]
   const riderPixel = rider && pixel(rider)
+  const driverPixel = driver && pixel(driver)
   const stopPixels = waypoints.slice(1, -1).map(pixel)
   const points = path.map(pixel).filter(([a, b], i, arr) =>
     !i || a !== arr[i - 1][0] || b !== arr[i - 1][1]).join(' ')
@@ -149,7 +152,7 @@ export function RideMap({ plan, searching, position }) {
   const riderLabel = position ? '. Rider location at latitude ' + position.lat.toFixed(5) +
     ', longitude ' + position.lon.toFixed(5) : ''
   return <div className={'rm-map' + (compact ? ' rm-compact' : '')} ref={map} role="region"
-    aria-label={'Trip map from ' + pickup.name + via + ' to ' + dropoff.name + riderLabel}>
+    aria-label={'Trip map from ' + pickup.name + via + ' to ' + dropoff.name + riderLabel + (driver ? '. Driver location shown' : '')}>
     {width > 0 && <>
       <div className="rm-move" aria-hidden="true" style={{touchAction: camera ? 'none' : 'pan-y'}}
         onPointerDown={e => {
@@ -192,6 +195,8 @@ export function RideMap({ plan, searching, position }) {
         })}
         {riderPixel && <span className="rm-rider" title="Rider location"
           style={{left:riderPixel[0],top:riderPixel[1]}}/>}
+        {driverPixel && <span className="rm-driver" role="img" aria-label="Driver location" title="Driver location"
+          style={{left:driverPixel[0],top:driverPixel[1]}}><CarFront size={18} aria-hidden/></span>}
       </div>
       {status && <span role="status" className="rm-status">{status}</span>}
       <div className="rm-controls">

@@ -1,0 +1,6 @@
+.driver-gps .eta-options button{min-height:44px}
+.driver-map-status{border-radius:14px;padding:12px 14px;margin:12px 0;background:var(--surface);color:#42494b}
+.driver-map-status.is-live{background:#e5f6ee;color:#105740}
+.driver-map-status strong{display:flex;align-items:center;gap:7px;font-weight:700;font-size:14px}
+.driver-map-status p{font-size:13px;line-height:1.5;margin-top:4px;color:inherit}
+.driver-route-warning{border-radius:12px;background:#fff2d4;color:#733c0b;padding:12px;margin-top:9px;border:1px solid #efc268}

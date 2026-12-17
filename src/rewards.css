@@ -1,0 +1,10 @@
+.ride-rewards{display:grid;gap:9px;min-width:0;padding:15px;margin-block:12px;border-radius:16px;background:var(--surface);font-size:14px;line-height:1.45;text-align:start}
+.ride-rewards>strong,.reward-code,.reward-code button{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.ride-rewards>strong{font-size:16px}
+.ride-rewards p{margin:0}
+.ride-rewards label{display:grid;min-width:0;gap:6px;font-weight:650}
+.ride-rewards label span{font-size:13px;font-weight:400}
+.ride-rewards input{padding:12px;border:1px solid #bcc4c7;border-radius:10px;background:white;color:#161819;min-width:0;width:100%;box-sizing:border-box;font-size:16px}
+.reward-code{justify-content:space-between}
+.reward-code b{user-select:all;font-size:16px;letter-spacing:.04em;overflow-wrap:anywhere}
+.reward-code button{padding:11px 13px;min-height:44px;border-radius:20px;font-size:14px;font-weight:650;background:#ffca34;color:#171717}

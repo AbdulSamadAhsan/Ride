@@ -27,7 +27,7 @@ function periods(paid, now, startOf) {
 // The caller loads all rides and payments for one authenticated driver. A
 // driver holds cash credited as change and approved deposits collected on
 // Roam's behalf. Office deposits and wallet debits bypass the driver.
-export function driverFunds(rides, payments = [], now = Date.now()) {
+export function driverFunds(rides, payments = [], now = Date.now(), payouts = []) {
   const paid = rides.filter(r=>r.status === 'completed' && r.fare?.paidAt && r.fare.paidAt <= now)
   const {netCents} = paidTotals(paid)
   let heldCents = 0
@@ -44,13 +44,24 @@ export function driverFunds(rides, payments = [], now = Date.now()) {
     if (status==='pending') pendingCents += amountCents
     return {id,amountCents,method,reference,status,createdAt,...(reviewedAt!==undefined && {reviewedAt})}
   }).sort((a,b)=>b.createdAt-a.createdAt)
-  const balanceCents = heldCents - netCents - confirmedCents
-  if (![netCents,heldCents,confirmedCents,pendingCents,balanceCents].every(Number.isSafeInteger)) {
+  // An outgoing transfer settles a negative balance. Keep pending requests
+  // separate from both earnings and actual money received by the driver.
+  let confirmedPayoutCents=0, pendingPayoutCents=0
+  const withdrawals=payouts.map(({id,status,amountCents,createdAt,reviewedAt,reference})=>{
+    if (!Number.isSafeInteger(amountCents) || amountCents<=0) throw new Error('Invalid payout')
+    if (status==='confirmed') confirmedPayoutCents+=amountCents
+    if (status==='pending') pendingPayoutCents+=amountCents
+    return {id,status,amountCents,createdAt,...(reviewedAt!==undefined && {reviewedAt}),...(status==='confirmed' && {reference})}
+  }).sort((a,b)=>b.createdAt-a.createdAt)
+  const balanceCents = heldCents - netCents - confirmedCents + confirmedPayoutCents
+  if (![netCents,heldCents,confirmedCents,pendingCents,balanceCents,confirmedPayoutCents,pendingPayoutCents].every(Number.isSafeInteger)) {
     throw new Error('Invalid driver balance')
   }
   return {
     weeks:periods(paid,now,weekStart), months:periods(paid,now,monthStart),
     heldCents,netCents,confirmedCents,pendingCents,balanceCents,
     availableCents:Math.max(0,balanceCents-pendingCents), payments:statements,
+    ...((withdrawals.length || balanceCents<0) && {payouts:withdrawals,confirmedPayoutCents,pendingPayoutCents,
+      payoutAvailableCents:pendingPayoutCents ? 0 : Math.max(0,-balanceCents)}),
   }
 }

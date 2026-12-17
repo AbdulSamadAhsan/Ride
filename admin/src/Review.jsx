@@ -6,10 +6,10 @@ import './review.css'
 
 const replies = {agree:'Agrees', disagree:'Disagrees', unsure:'Unsure', found:'Found', not_found:'Not found'}
 const checks = {supported:'Supported', contradicted:'Contradicted', uncertain:'Uncertain'}
-const isTopUp = entry => entry.method==='admin' || entry.method==='cashTopUp' || 'account' in entry
+const isTopUp = entry => entry.method==='refund' || entry.method==='admin' || entry.method==='cashTopUp' || 'account' in entry
 
 function Summary({entry}) {
-  const direct = entry.method==='admin'
+  const direct = entry.method==='admin' || entry.method==='refund'
   const cash = entry.method==='cashTopUp'
   const topUp = isTopUp(entry)
   const payment = 'method' in entry
@@ -32,6 +32,10 @@ function Summary({entry}) {
         <dt>{direct ? 'Credit reference' : payment && !cash ? 'Payment reference' : 'Ride reference'}</dt>
         <dd dir="auto">{payment ? entry.reference : ref(entry.rideId)}</dd>
       </div>
+      {entry.method==='refund' && <>
+        <div><dt>Source</dt><dd>{entry.automatic?'Approved dispute':'Manual refund'}</dd></div>
+        <div><dt>Reason</dt><dd dir="auto">{entry.reason}</dd></div>
+      </>}
       {direct && entry.note && <div><dt>Internal note</dt><dd dir="auto">{entry.note}</dd></div>}
       {cash && <>
         <div><dt>Rider</dt><dd dir="auto">{entry.rider}</dd></div>
@@ -83,7 +87,7 @@ export function Review(props) {
   return <ReviewPanel key={[entry.method,entry.id,entry.status,revision,entry.collector,entry.amountCents].join('/')} {...props}/>
 }
 
-function ReviewPanel({entry,save,close}) {
+function ReviewPanel({entry,data,save,close}) {
   const [receipt,setReceipt] = useState()
   const [collector,setCollector] = useState(entry.collector)
   const [verified,setVerified] = useState(false)
@@ -100,7 +104,13 @@ function ReviewPanel({entry,save,close}) {
   const editable = payment ? entry.method!=='admin' && entry.status==='pending' : !lost && entry.status==='open'
   const needsCollector = cash && receipt==='confirmed' && !collector
   const ready = payment ? verified && receipt && !needsCollector : outcome && note.trim().length>=5
-  const title = cash ? editable ? 'Review cash top-up' : 'Cash top-up details'
+  const dispute=!payment && !lost
+  const refunded=dispute && data?.topUps?.find(item=>item.method==='refund' && item.rideId===entry.rideId)
+  const ride=dispute && data?.rides.find(r=>r.id===entry.rideId)
+  const percent=data?.catalog.rules?.refundPercent??0
+  const potential=dispute && !refunded && ride?.refundableCents ? Math.round(ride.refundableCents*percent/100) : 0
+  const expectedRefundCents=outcome==='supported'?potential:0
+  const title = entry.method==='refund' ? 'Ride refund' : cash ? editable ? 'Review cash top-up' : 'Cash top-up details'
     : topUp ? editable ? 'Review wallet top-up' : 'Wallet top-up details'
     : payment ? editable ? 'Review payment' : 'Payment details'
     : lost ? 'Lost item report' : editable ? 'Review dispute' : 'Dispute details'
@@ -117,7 +127,7 @@ function ReviewPanel({entry,save,close}) {
       ? receipt && {action:'reviewTopUp',id:entry.id,decision:receipt}
       : payment
       ? receipt && {action:'reviewPayment',id:entry.id,decision:receipt}
-      : outcome && {action:'reviewCase',id:entry.id,decision:outcome,resolution:note.trim(),replyAt:entry.driverReply?.at ?? null}
+      : outcome && {action:'reviewCase',id:entry.id,decision:outcome,resolution:note.trim(),replyAt:entry.driverReply?.at ?? null,expectedRefundCents}
     if (!decision) return
     sending.current = true
     setWorking(true)
@@ -135,6 +145,10 @@ function ReviewPanel({entry,save,close}) {
     <div className="review-panel">
       <Summary entry={entry}/>
       {!payment && <Evidence entry={entry}/>}
+      {refunded && <div className="review-assessment">
+        <strong>Wallet refund · {money(refunded.amountCents)}</strong>
+        <p>{stamp(refunded.createdAt)} · This ride has already been refunded.</p>
+      </div>}
       {editable ? <form onSubmit={submit} autoComplete="off" aria-busy={working}>
         {payment ? <>
           {cash && !entry.collector && <fieldset disabled={working}>
@@ -184,15 +198,21 @@ function ReviewPanel({entry,save,close}) {
             <span>{note.length}/300</span>
             <textarea id={hint+'-note'} dir="auto" rows={3} minLength={5} maxLength={300} required disabled={working}
               value={note} onChange={e=>setNote(e.target.value)} aria-describedby={hint}/>
-            <p id={hint}>Both parties will see your reason. Use at least 5 characters and leave out personal details and codes. Manual decisions leave balances unchanged.</p>
+            <p id={hint}>Both parties will see your reason. Use at least 5 characters and leave out personal details and codes.</p>
           </div>
+          {!refunded && (potential>0 && (!outcome || outcome==='supported')
+            ? <div className="review-assessment">
+              <strong>{money(potential)} wallet refund · {percent}%</strong>
+              <p>Supporting this dispute immediately credits the rider’s wallet. Earlier fees are excluded. Roam covers the refund and driver earnings stay unchanged.</p>
+            </div>
+            : <p>{!percent?'Automatic refunds are off. ':!ride?.refundableCents?'No eligible paid fare is available. ':''}This decision leaves both balances unchanged.</p>)}
         </>}
         {error && <div className="form-error" role="alert">{error}</div>}
         <div className="review-actions">
           <button type="button" className="secondary" disabled={working} onClick={dismiss}>Cancel</button>
           <button type="submit" className={'primary'+(receipt==='rejected' ? ' review-reject' : '')} disabled={!ready || working}>
             {!working && <Check aria-hidden size={17}/>}
-            {working ? 'Saving…' : !payment ? 'Save decision'
+            {working ? 'Saving…' : !payment ? expectedRefundCents>0?'Approve & refund '+money(expectedRefundCents):'Save decision'
               : topUp ? receipt==='rejected' ? 'Reject top-up' : 'Credit wallet'
               : receipt==='rejected' ? 'Reject payment' : 'Confirm receipt'}
           </button>

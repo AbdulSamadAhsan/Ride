@@ -1,0 +1,7 @@
+.monthly-pass{background:#fff7db;color:#453816;border-radius:15px;padding:15px;font-size:14px;line-height:1.45;margin:12px 0;overflow-wrap:anywhere}
+.monthly-pass>strong,.monthly-pass>div{display:flex;align-items:center;gap:7px}
+.monthly-pass>div{flex-wrap:wrap}
+.monthly-pass p{margin-top:6px;color:inherit}
+.monthly-pass p[role=alert]{color:#9a3122}
+.monthly-pass button{background:var(--ink,#191a17);color:white;border-radius:11px;min-height:44px;padding:9px 13px;font-size:14px;font-weight:700;margin-top:9px}
+.monthly-pass button+button{background:white;color:inherit}

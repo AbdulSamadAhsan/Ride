@@ -1,0 +1,69 @@
+.ds-actions,.ds-form,.ds-panel{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.ds-actions{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:12px 0 16px}
+.ds-actions button,.ds-manager,.rp-button,.ds-refresh,.ds-unblock,.ds-cancel{
+  display:flex;align-items:center;justify-content:center;gap:7px;padding:8px 10px;
+  min-height:44px;font-size:14px;line-height:1.3;font-weight:650;border-radius:12px
+}
+.ds-actions button,.ds-unblock,.rp-button,.ds-manager{border:1px solid var(--line)}
+.ds-actions button{color:#8c3325}
+.ds-actions .ds-favourite{grid-column:1/-1;color:#554210;background:#fff7dd;border-color:transparent}
+.ds-manager,.rp-button{width:100%;margin:14px 0;text-align:left}
+.ds-manager{padding:12px;justify-content:flex-start;gap:10px}
+.ds-manager svg:last-child{margin-left:auto}
+.ds-actions button:hover,.ds-manager:hover,.rp-button:hover,.ds-refresh:hover,.ds-unblock:hover,.ds-cancel:hover{background:#f4f5f6}
+.ds-panel{overflow-wrap:anywhere}
+.ds-panel .ds-refresh{justify-self:end;margin:-12px 0}
+.modal-wrap .ds-panel h3{margin:8px 0}
+.ds-panel .ds-card{padding:13px;border-radius:14px;background:#f4f6f7;display:grid;gap:6px;font-size:14px}
+.ds-panel .ds-card+.ds-card{margin-top:10px}
+.ds-panel .ds-card strong{font-size:16px}
+.ds-panel .ds-card small,.ds-form small{display:block;font-size:13px;line-height:1.4;color:var(--muted)}
+.ds-panel .ds-card b{margin-top:4px}
+.ds-row{display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:8px}
+.ds-unblock{background:white}
+.ds-status{background:#ffefbd;color:#624310;border-radius:24px;padding:4px 9px;font-size:13px;font-weight:650}
+.ds-resolved,.ds-success{background:#e0f6eb;color:#0a6044}
+.ds-dismissed{background:#e1e6e7;color:#363c41}
+.ds-review{margin-top:5px;padding-top:10px;border-top:1px solid #d9ddde}
+.ds-panel .ds-success,.ds-panel .ds-warning{padding:12px 14px;border-radius:12px}
+.ds-panel .ds-success{display:flex;align-items:flex-start;gap:8px;font-weight:600;color:#0a6044}
+.ds-panel .ds-warning{background:#fff1ec;color:#873426}
+.ds-panel .ds-warning a{text-decoration:underline;font-weight:700;white-space:nowrap}
+.modal-wrap .ds-panel p:not(.error){font-size:14px;line-height:1.48}
+.ds-form label{display:grid;gap:6px;grid-template-columns:minmax(0,1fr);font-size:14px;font-weight:700}
+.ds-form select,.ds-form textarea{
+  width:100%;min-height:46px;min-width:0;resize:vertical;font:inherit;font-weight:500;font-size:16px;line-height:1.4;
+  border:1px solid #cdd2d4;border-radius:12px;background:white;color:var(--ink);padding:10px
+}
+.ds-form textarea:focus-visible,.ds-form select:focus-visible{outline:3px solid #1883ac;outline-offset:2px}
+.ds-form small{margin-top:-6px}
+.ds-panel button.primary,.ds-panel button.secondary{margin:0;min-height:46px}
+.ds-panel button:disabled{opacity:.6;cursor:default}
+@media(max-width:375px){
+  .ds-actions button{font-size:13px;padding-inline:5px;gap:4px}
+  .ds-manager{font-size:13px;padding-inline:9px;gap:6px}
+}
+@media(max-width:330px){
+  .ds-actions{grid-template-columns:minmax(0,1fr)}
+}
+.rp-receipt{display:none}
+@media print {
+  body:has(> .rp-receipt){overflow:visible!important;min-width:0}
+  body:has(> .rp-receipt)>:not(.rp-receipt),body:has(> .rp-receipt) dialog,
+  body:has(> .rp-receipt) dialog::backdrop{display:none!important}
+  .rp-receipt{display:block;max-width:178mm;margin:0 auto;font-size:10.5pt;color:#151719;overflow-wrap:anywhere;line-height:1.36}
+  .rp-receipt p{color:#34393c;margin:6pt 0}
+  .rp-heading{display:flex;align-items:center;justify-content:space-between;border-bottom:2pt solid #151719;padding-bottom:6pt}
+  .rp-heading strong{font-size:23pt;font-family:var(--heading);letter-spacing:-.06em}
+  .rp-heading span{font-weight:700;font-size:12pt}
+  .rp-receipt h2{font-size:13pt;margin:14pt 0 6pt;break-after:avoid}
+  .rp-receipt dl{display:grid;gap:3pt;margin:0;padding:0;border:none;color:inherit;font-size:10pt}
+  .rp-receipt dl>div{display:flex;gap:10pt;justify-content:space-between;break-inside:avoid}
+  .rp-receipt dt{color:inherit}
+  .rp-receipt dd{margin:0;text-align:right}
+  .rp-receipt .rp-itinerary{padding:7pt 0;border-block:1px solid #aaa}
+  .rp-receipt .rp-itinerary dt{min-width:50pt;flex-shrink:0}
+  .rp-receipt .rp-totals{margin-top:7pt;border-top:1px solid #aaa;padding-top:6pt}
+  .rp-receipt .rp-totals>div:first-child{font-size:13pt;font-weight:750}
+  .rp-receipt .driver-earnings{break-inside:avoid;background:white;border-radius:0}
+}

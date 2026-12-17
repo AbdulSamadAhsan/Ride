@@ -1,3 +1,4 @@
+import {tr} from './language.mjs'
 import { useEffect, useState } from 'react'
 import { ArrowRight, Eye, EyeOff, History, LockKeyhole, Mail, RefreshCw } from 'lucide-react'
 import { dispatch } from './dispatch.js'
@@ -76,33 +77,33 @@ export function DriverSignIn({onConnect,suggested,initialError}) {
   return <main className="dr-welcome">
     <div className="wrap">
       <form className="dr-sign-in" onSubmit={submit} onChange={()=>setError('')} aria-busy={!!pending}>
-        <h1>Drive with Roam</h1>
-        <p>{register?'Create a driver account for your vehicle.':'Sign in to receive ride requests or view past trips.'}</p>
-        <div className="dr-auth-switch" role="group" aria-label="Driver account">
-          <button type="button" disabled={!!pending} aria-pressed={!register} onClick={()=>switchMode(false)}>Sign in</button>
-          <button type="button" disabled={!!pending} aria-pressed={register} onClick={()=>switchMode(true)}>Register</button>
+        <h1>{tr('Drive with Roam')}</h1>
+        <p>{tr(register?'Create a driver account for your vehicle.':'Sign in to receive ride requests or view past trips.')}</p>
+        <div className="dr-auth-switch" role="group" aria-label={tr('Driver account')}>
+          <button type="button" disabled={!!pending} aria-pressed={!register} onClick={()=>switchMode(false)}>{tr('Sign in')}</button>
+          <button type="button" disabled={!!pending} aria-pressed={register} onClick={()=>switchMode(true)}>{tr('Register')}</button>
         </div>
-        <label>Email address
+        <label>{tr('Email address')}
           <span className="dr-credential"><Mail size={18} aria-hidden/>
             <input name="email" required type="email" autoComplete="username" autoCapitalize="none"
               readOnly={!!pending} maxLength={254} spellCheck={false} placeholder="you@example.com"/>
           </span>
         </label>
         <div className="dr-password">
-          <label htmlFor="driver-password">Password</label>
+          <label htmlFor="driver-password">{tr('Password')}</label>
           <div className="dr-credential"><LockKeyhole size={18} aria-hidden/>
             <input id="driver-password" key={register?'new':'current'} name="password" required
               type={showPassword?'text':'password'} autoComplete={register?'new-password':'current-password'}
               readOnly={!!pending} minLength={6} maxLength={128}
-              placeholder={register?'At least 6 characters':'Enter your password'}/>
+              placeholder={tr(register?'At least 6 characters':'Enter your password')}/>
             <button type="button" aria-label={showPassword?'Hide password':'Show password'} disabled={!!pending}
               onClick={()=>setShowPassword(!showPassword)}>{showPassword?<EyeOff size={19}/>:<Eye size={19}/>}</button>
           </div>
         </div>
         {register && <>
           <div className="dr-pair">
-            <label>First name<input name="name" value={name} readOnly={!!pending} onChange={e=>setName(e.target.value)} required maxLength={40} autoComplete="given-name" placeholder="First name"/></label>
-            <label>Number plate<input name="plate" value={plate} readOnly={!!pending} onChange={e=>{setSaved(undefined);setPlate(e.target.value)}}
+            <label>{tr('First name')}<input name="name" value={name} readOnly={!!pending} onChange={e=>setName(e.target.value)} required maxLength={40} autoComplete="given-name" placeholder={tr('First name')}/></label>
+            <label>{tr('Number plate')}<input name="plate" value={plate} readOnly={!!pending} onChange={e=>{setSaved(undefined);setPlate(e.target.value)}}
               required maxLength={16} autoCapitalize="characters" autoComplete="off" placeholder="ABC-123"/></label>
           </div>
           {saved && (saved.name!==name || saved.car!==car || saved.vehicle!==vehicle) &&
@@ -112,11 +113,11 @@ export function DriverSignIn({onConnect,suggested,initialError}) {
               setPlate(saved.plate)
               setSelected(saved.vehicle)
             }}><RefreshCw size={14}/>Use saved details</button>}
-          <label>Vehicle colour, make and model
+          <label>{tr('Vehicle colour, make and model')}
             <input name="car" value={car} readOnly={!!pending} onChange={e=>setCar(e.target.value)}
               required maxLength={60} autoComplete="off" placeholder="White Suzuki Alto"/>
           </label>
-          <label>Ride type
+          <label>{tr('Ride type')}
             <select name="vehicle" value={vehicle} disabled={!!pending} onChange={e=>setSelected(Number(e.target.value))}>
               {vehicles.map((option,i)=><option key={option.title} value={i}>{option.title} · {option.seats} {option.seats===1?'seat':'seats'}</option>)}
             </select>
@@ -124,13 +125,13 @@ export function DriverSignIn({onConnect,suggested,initialError}) {
           <p className="dr-note">Driven with Roam before? Register in your original browser with the same number plate to keep your ride history.</p>
           <LegacyDriverKey onChange={setFileToken}/>
         </>}
-        <p className="dr-note">You’ll stay signed in on this browser. Sign out if you’re using a shared device.</p>
+        <p className="dr-note">{tr('You’ll stay signed in on this browser. Sign out if you’re using a shared device.')}</p>
         {error && <p className="error" role="alert">{error}</p>}
         <button className="primary" type="submit" disabled={!!pending}>
-          {pending==='online'?'Connecting…':<>{register?'Create account':'Sign in'} &amp; go online <ArrowRight size={19}/></>}
+          {pending==='online'?'Connecting…':<>{tr(register?'Create account & go online':'Sign in & go online')} <ArrowRight size={19}/></>}
         </button>
         {!register && <button className="secondary" type="submit" value="history" disabled={!!pending}>
-          <History size={18}/>{pending==='history'?'Opening…':'View ride history offline'}
+          <History size={18}/>{pending==='history'?'Opening…':tr('View ride history offline')}
         </button>}
       </form>
     </div>
