@@ -1,3 +1,7 @@
+import {PoolStatus} from './Carpool.jsx'
+import {NextRide} from './NextRide.jsx'
+import {DriverCounter} from './Negotiation.jsx'
+import {ServiceDetails} from './BookingServices.jsx'
 import {DriverRouteChange} from './RouteChange.jsx'
 import {currentLanguage,tr} from './language.mjs'
 import { Itinerary, directions } from './Itinerary.jsx'
@@ -41,7 +45,7 @@ function message(error) {
 }
 
 const offlineKey=(token)=>'roam.driver.offline.1.'+token
-const offerKey=ride=>ride.id+'.'+(ride.matchRound ?? 0)+'.'+(ride.offerRound ?? 0)+'.'+(ride.manualOfferId??'')
+const offerKey=ride=>ride.id+'.'+(ride.matchRound ?? 0)+'.'+(ride.offerRound ?? 0)+'.'+(ride.manualOfferId??'')+'.'+(ride.pool?.revision??'')
 function isOffline(token) {
   try {return localStorage.getItem(offlineKey(token))==='1'} catch {return false}
 }
@@ -80,13 +84,14 @@ function Deadline({until,compact=false}) {
   </span>
 }
 
-function RequestCard({ ride:bookedRide, pending, act, chat, auth, refresh }) {
+function RequestCard({ ride:bookedRide, pending, act, chat, auth, refresh, plate, asNext }) {
   const [confirm, setConfirm] = useState()
   const {ride,notice:waitingNotice} = usePickupWaiting(bookedRide,true)
   const { status, plan } = ride
   if (status === 'cancelled' || status === 'completed' || status === 'expired') return null
   const step = steps[status]
   const open = status === 'searching'
+  const parcel = ride.service?.type==='parcel'
   const vehicle = vehicleFor(plan.vehicle,ride.category)
   const reached = ride.reachedStops ?? 0
   const nextStop = status === 'riding' && plan.stops?.[reached]
@@ -94,8 +99,8 @@ function RequestCard({ ride:bookedRide, pending, act, chat, auth, refresh }) {
   const scheduled = plan.when !== null && plan.when > Date.now()
   return <article className="dr-card">
     <div className="dr-title">
-      <h3>{open && ride.manualOfferId ? 'Admin offer' : scheduled && status === 'accepted' ? 'Scheduled pickup' : tr(step.title)}</h3>
-      {open && (ride.renewing ? <span className="dr-countdown">{tr('Checking availability…')}</span> : <Deadline until={ride.until}/>)}
+      <h3>{asNext==='reserved' ? 'Next pickup' : open && ride.manualOfferId ? 'Admin offer' : scheduled && status === 'accepted' ? 'Scheduled pickup' : tr(step.title)}</h3>
+      {open && asNext!=='reserved' && (ride.renewing ? <span className="dr-countdown">{tr('Checking availability…')}</span> : <Deadline until={ride.until}/>)}
     </div>
     <div className="dr-reference">Ride reference · {ride.id.slice(0,8).toUpperCase()}</div>
     {!open && (ride.assignedByAdmin || ride.adminOfferAccepted) && <p role="status" className="dr-hint">
@@ -103,9 +108,12 @@ function RequestCard({ ride:bookedRide, pending, act, chat, auth, refresh }) {
       {status==='accepted' && ' Check the pickup and vehicle before heading out.'}
     </p>}
     {waitingNotice}
+    <ServiceDetails ride={ride} driver/>
+    {ride.pool&&<PoolStatus ride={ride} driver/>}
+    {ride.splitFare&&<p className="dr-hint">Split fare · Each passenger can pay separately at drop-off.</p>}
     {!open && auth && <DriverRouteChange ride={bookedRide} auth={auth} refresh={refresh} disabled={pending}/>}
     <div className="dr-person">
-      <div className="dr-rider"><UserRound size={18}/>{!open && (ride.guest?.name || ride.riderName) || 'Rider'}</div>
+      <div className="dr-rider"><UserRound size={18}/>{!open && (ride.guest?.name || ride.riderName) || (parcel?'Sender':'Rider')}</div>
       <PersonScore score={ride.riderScore} role="rider"/>
     </div>
     {!open && ride.guest && <div className="dr-guest">
@@ -114,7 +122,7 @@ function RequestCard({ ride:bookedRide, pending, act, chat, auth, refresh }) {
     </div>}
     <div className="dr-meta">
       <span><Clock3 size={16}/>{timeLabel(plan.when)}</span>
-      <span><UserRound size={16}/>{countLabel(plan.riders)}</span>
+      <span><UserRound size={16}/>{parcel?'No passengers':countLabel(plan.riders)}</span>
       <span>{vehicle.title}</span>
     </div>
     <Itinerary plan={plan} approximate={open} reached={ride.reachedStops}/>
@@ -154,12 +162,17 @@ function RequestCard({ ride:bookedRide, pending, act, chat, auth, refresh }) {
         <Check size={17}/>Mark stop {reached+1} reached
       </button>
     </>}
-    {status === 'arrived' && !ride.pinRequired && <p className="dr-hint">Check the rider’s destination before you start the ride.</p>}
-    {open ? <div className="dr-decision">
+    {status === 'arrived' && !ride.pinRequired && <p className="dr-hint">{parcel?'Check the contents and delivery address with the sender before pickup.':'Check the rider’s destination before you start the ride.'}</p>}
+    {open && !asNext && auth && <DriverCounter ride={ride} auth={auth} plate={plate} disabled={pending||ride.renewing} refresh={refresh}/>}
+    {asNext==='reserved' ? null : asNext==='offer' ?
+      <button type="button" className="primary" disabled={pending || ride.renewing} onClick={()=>act('acceptNext',ride.id)}>
+        Accept next ride {!ride.renewing && <Deadline until={ride.until} compact/>}
+      </button> :
+    open ? <div className="dr-decision">
       <button className="secondary" disabled={pending || ride.renewing} onClick={()=>setConfirm('reject')}>{tr('Reject ride')}</button>
       <button className="primary" disabled={pending || ride.renewing} onClick={()=>act('accept',ride.id)}>{tr('Accept ride')} {!ride.renewing && <Deadline until={ride.until} compact/>}</button>
     </div> : status === 'riding'
-      ? <FinishRide key={ride.routeVersion??0} pending={pending} finish={otp=>act('finish',ride.id,otp)}/>
+      ? <FinishRide parcel={parcel} key={ride.routeVersion??0} pending={pending} finish={otp=>act('finish',ride.id,otp)}/>
       : status === 'arrived' && ride.pinRequired
       ? <StartPin pending={pending} start={pin=>act('start',ride.id,pin)}/>
       : <button className="primary" disabled={pending} onClick={() => act(steps[status].command, ride.id)}>
@@ -187,6 +200,19 @@ export function useDriver(driverMode, riderRide, onChange) {
   const [offers, setOffers] = useState([])
   const [badgeCount,setBadgeCount] = useState(0)
   const [trip, setTrip] = useState()
+  const [companion,setCompanion]=useState()
+  // Keep separate contact and OTP screens for the two booking owners.
+  const otherBooking=trip?.pool?.matched && companion?.forId===trip.id && companion.other?.status===trip.status ?
+    companion.other:undefined
+  function selectCompanion() {
+    if(!otherBooking || pending || trip.call)return
+    ++sequence.current
+    setChatOpen(false)
+    setCompanion({forId:otherBooking.id,other:trip})
+    setTrip(otherBooking)
+  }
+  const [queuedRide,setQueuedRide]=useState()
+  const [nextFor,setNextFor]=useState()
   // A private offer may refer to a ride already seen in the general inbox.
   const bellOffers=useMemo(()=>offers.map(offer=>offer.manualOfferId
     ? {...offer,id:offer.id+'.'+offer.manualOfferId} : offer),[offers])
@@ -200,6 +226,15 @@ export function useDriver(driverMode, riderRide, onChange) {
   const [attempt, setAttempt] = useState(0)
   const [chatOpen,setChatOpen] = useState(false)
   const tripId = trip?.id
+  const nextOpen=!!tripId && nextFor===tripId && trip.status==='riding' && !trip.pool
+  function toggleNext(open) {
+    ++sequence.current
+    if(open)setNotice('')
+    setNextFor(open?tripId:undefined)
+    setOffers([])
+    setLoading(open)
+    setAttempt(a=>a+1)
+  }
   const online=useDriverOnline(session,driverMode && !offline && !tripId && !signingOut)
   const callDelay = trip?.call ? trip.call.answered ? 3000 : 1300 : 0
   const riderOffer = riderRide?.status === 'searching' ? offerKey(riderRide) : null
@@ -236,6 +271,9 @@ export function useDriver(driverMode, riderRide, onChange) {
     try {signOut(session?.key)} catch { /* A private browser may disable storage. */ }
     setOffers([])
     setSession(null)
+    setNextFor(undefined)
+    setCompanion(undefined)
+    setQueuedRide(undefined)
     setOffline(false)
     setCheckAssignment(false)
     setTrip(undefined)
@@ -302,6 +340,7 @@ export function useDriver(driverMode, riderRide, onChange) {
       if (presence) presence.sent=true
       try {
         const result = await dispatch({ action: 'list', key, token, vehicle: driver.vehicle, previousId: tripId,
+          includeNext:nextOpen && driverMode && !document.hidden || undefined,
           tripOnly:offline || undefined, countOnly:!driverMode || undefined, ...presence?.fields })
         if (version !== sequence.current) return
         if (!offline && !tripId && !result.ride && tools.pauseDue()) {
@@ -336,7 +375,10 @@ export function useDriver(driverMode, riderRide, onChange) {
           const ms=(r.acceptBy ?? r.expiresAt)-(result.now ?? localTime)
           return {...r,until:received+ms,alertUntil:localTime+ms}
         }).filter(r=>r.until>received))
-        if (tripId && !result.ride) {
+        setCompanion(result.poolRide?{forId:result.ride.id,other:result.poolRide}:undefined)
+        setQueuedRide(result.queuedRide)
+        if (tripId && (result.ride?.id!==tripId))setNextFor(undefined)
+        if (tripId && (!result.ride || result.completedRide?.id===tripId)) {
           // A fleet admin or another driver tab may have finished this trip.
           const receipt = result.completedRide
           if (receipt?.id === tripId && receipt.status === 'completed' && receipt.fare) {
@@ -381,7 +423,7 @@ export function useDriver(driverMode, riderRide, onChange) {
       window.removeEventListener('online', sync)
       window.removeEventListener('pageshow', sync)
     }
-  }, [session, tripId, pending, attempt, driverMode, riderOffer, chatOpen, callDelay,offline,checkAssignment])
+  }, [session, tripId, nextOpen, pending, attempt, driverMode, riderOffer, chatOpen, callDelay,offline,checkAssignment])
 
   async function share(phone) {
     if (!session || !trip) throw new Error('This ride has ended.')
@@ -414,6 +456,10 @@ export function useDriver(driverMode, riderRide, onChange) {
   async function act(command, id, code) {
     if (!session || pending || (offline && !tripId)) return
     const offer=offers.find(r=>r.id===id)
+    if (command==='acceptNext' && (!offer || performance.now()>=offer.until)) {
+      refresh()
+      return 'This offer has expired. Check the latest requests.'
+    }
     if ((command==='accept'||command==='reject') && (!offer || performance.now()>=offer.until)) {
       setOffers(current=>current.filter(r=>r.id!==id))
       setNotice('This offer has expired. Check your latest requests.')
@@ -425,15 +471,27 @@ export function useDriver(driverMode, riderRide, onChange) {
     setPending(true)
     setNotice('')
     try {
+      if(command==='acceptNext'||command==='releaseNext') {
+        const accepting=command==='acceptNext'
+        await dispatch({action:command,id,key,token,currentId:tripId,...(accepting && {
+          expectedPlate:driver.plate,expectedNetCents:offer.earnings?.netCents,matchRound:offer.matchRound??0,offerRound:offer.offerRound??0,
+        })})
+        setQueuedRide(accepting?offer:undefined)
+        setNextFor(undefined)
+        setOffers([])
+        if(accepting)tools.record('accept',id)
+        else setNotice('Next ride released. Other drivers can now accept it.')
+        return
+      }
       if (command === 'reject') {
-        await dispatch({action:command,id,key,token,manualOfferId:offer.manualOfferId,vehicle:driver.vehicle,matchRound:offer.matchRound ?? 0,offerRound:offer.offerRound ?? 0})
+        await dispatch({action:command,id,key,token,manualOfferId:offer.manualOfferId,poolRevision:offer.pool?.revision,vehicle:driver.vehicle,matchRound:offer.matchRound ?? 0,offerRound:offer.offerRound ?? 0})
         tools.record(command,id)
         setOffers(previous=>previous.filter(request=>request.id!==id))
         setNotice(offer.manualOfferId ? 'Admin offer declined.' : 'Request rejected. Other drivers can still accept it.')
         return
       }
       const { ride, rematching } = await dispatch(command === 'accept'
-        ? { action: command, id, key, token, driver:publicDriver(driver), expectedPlate:driver.plate, manualOfferId:offer.manualOfferId, matchRound:offer.matchRound ?? 0, offerRound:offer.offerRound ?? 0 }
+        ? { action: command, id, key, token, driver:publicDriver(driver), expectedPlate:driver.plate, manualOfferId:offer.manualOfferId,poolRevision:offer.pool?.revision, matchRound:offer.matchRound ?? 0, offerRound:offer.offerRound ?? 0 }
         : command === 'stopReached'
           ? {action:command,id,key,token,routeVersion:trip?.routeVersion,stopNumber:(trip?.reachedStops ?? 0)+1}
           : command === 'finish'
@@ -454,6 +512,10 @@ export function useDriver(driverMode, riderRide, onChange) {
         setTrip(ride)
       }
     } catch (reason) {
+      if (command==='acceptNext' || command==='releaseNext') {
+        setOffers([])
+        return message(reason)
+      }
       if (command === 'finish' || (command === 'start' && code)) return message(reason)
       if ((command==='accept'||command==='reject') && reason.status===409)
         setOffers(current=>current.filter(r=>r.id!==id))
@@ -558,7 +620,7 @@ export function useDriver(driverMode, riderRide, onChange) {
     setCheckout(current=>current?.id===ride.id ? ride : current)
     onChange(ride)
   }
-  return {profile,trip,tools,offers:sortedOffers(offers,tools.data.destination),badgeCount:session && !offline ? badgeCount : 0,rideBell,loading,pending,notice,connectionError,signInError,email:session?.email,act,offline,toggleAvailability,logout,signingOut,connect,changeCategory,updateProfile,refresh,signal,share,chat:{send,onOpenChange:setChatOpen},
+  return {profile,trip,otherBooking,selectCompanion,queuedRide,nextOpen,toggleNext,tools,offers:sortedOffers(offers,tools.data.destination),badgeCount:session && !offline ? badgeCount : 0,rideBell,loading,pending,notice,connectionError,signInError,email:session?.email,act,offline,toggleAvailability,logout,signingOut,connect,changeCategory,updateProfile,refresh,signal,share,chat:{send,onOpenChange:setChatOpen},
     auth:session && {token:session.token,key:session.key},checkout,dismiss:()=>setCheckout(undefined),onPaid,vehicleRequest}
 }
 
@@ -652,6 +714,17 @@ export function Driver({account, riding, suggested}) {
           {notice && <p role="status" className="dr-message">{notice}
             {notice==='Ride completed.' && <> <button className="text-link" onClick={()=>setHistory(true)}>View fares in Ride history</button></>}
           </p>}
+          {account.otherBooking&&<section aria-label="Other carpool booking" className="pool-switch-booking">
+            <strong>Carpool · {trip.riderName||'Rider'} · #{trip.id.slice(0,8).toUpperCase()}</strong>
+            <p>{trip.status==='riding'?'Use each booking’s own OTP and collect its fare separately.':
+              'Arrival and start apply to both bookings. Check that everyone is ready.'}</p>
+            {account.otherBooking.call&&<p role="status">Call on the other booking</p>}
+            <button type="button" disabled={!!pending||!!trip.call} onClick={account.selectCompanion}>
+              Switch to {account.otherBooking.riderName||'rider'} · #{account.otherBooking.id.slice(0,8).toUpperCase()}
+            </button>
+          </section>}
+          {trip?.status==='riding' && !trip.pool && <NextRide key={trip.id} account={account} render={(ride,asNext,decide)=>
+            <RequestCard key={offerKey(ride)} ride={ride} asNext={asNext} pending={pending} act={decide}/>}/>}
           <div className="dr-feed" aria-live="polite">
             {trip ? <RequestCard key={offerKey(trip)} ride={trip} pending={pending} act={act} chat={account.chat} auth={auth ?? undefined} refresh={refresh}/>
             : offline ? <div className="dr-empty dr-offline">
@@ -660,7 +733,7 @@ export function Driver({account, riding, suggested}) {
               <p>You’re still signed in. Ride requests and sounds are paused until you go online.</p>
             </div>
             : !connectionError && offers.length ? offers.map(offer =>
-              <RequestCard key={offerKey(offer)} ride={offer} pending={pending} act={act}/>)
+              <RequestCard key={offerKey(offer)} ride={offer} pending={pending} act={act} auth={auth} plate={profile.plate} refresh={refresh}/>)
             : <div className="dr-empty">
               <span><MapPinned size={32}/></span>
               <h3>{suspended ? 'Requests paused' : loading || connectionError ? 'Connecting to Roam' : tr('Waiting for requests')}</h3>

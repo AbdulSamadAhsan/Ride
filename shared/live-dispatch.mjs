@@ -1,3 +1,5 @@
+import {reservedNext} from './next-ride.mjs'
+import {poolEligible,poolLock} from './pool.mjs'
 import {createHash,randomBytes} from 'node:crypto'
 import {fleetDriverId,label} from './driver-safety.mjs'
 import {canMatch} from './matching.mjs'
@@ -13,6 +15,15 @@ const sessionId=hash=>digest('roam:online:'+hash)
 const recent=(item,now)=>item.at<=now && now-item.at<45000
 const validId=value=>typeof value==='string' && /^[a-f0-9]{32}$/.test(value)
 const available=(snapshot,now)=>snapshot.office?.onlineDrivers?.filter(item=>recent(item,now))??[]
+
+// Stale counteroffers cannot become actionable again when a driver
+// reopens their dashboard or quickly cancels a different assignment.
+function withdrawProposals(snapshot,owner) {
+  for(const ride of snapshot.rides) {
+    if(ride.manualOffer?.owner===owner)delete ride.manualOffer
+    if(ride.counters)ride.counters=ride.counters.filter(c=>c.owner!==owner)
+  }
+}
 
 // Online and sharing GPS are independent choices. A visible driver inbox
 // renews its short lease without logging the session handle or any GPS.
@@ -35,7 +46,7 @@ export function updateOnline(snapshot,identity,instance,now,online) {
   const book=snapshot.office??={cases:[],payments:[]}
   book.onlineDrivers=rest
   if(!online && !rest.some(row=>row.owner===owner)) {
-    for(const ride of snapshot.rides)if(ride.manualOffer?.owner===owner)delete ride.manualOffer
+    withdrawProposals(snapshot,owner)
   }
   return true
 }
@@ -47,7 +58,7 @@ export function pendingOffer(ride,time) {
 }
 
 export function canAssign(snapshot,ride,owner,driver,time) {
-  if(!allowed(ride.status) || !isLiveRide(ride,time) || ride.driverHash===owner ||
+  if(!allowed(ride.status) || !isLiveRide(ride,time) || reservedNext(ride,time) || !poolEligible(snapshot,ride,owner,time) || ride.driverHash===owner ||
     ride.plan.vehicle!==driver?.vehicle || ride.rejectedBy?.includes(owner) ||
     ride.previousDrivers?.some(d=>d.driverHash===owner) || airportRestricted(ride.plan,ride.category))return false
   // Priority is a brief head start in the public queue. An assigned trip
@@ -64,7 +75,7 @@ export function startAssignment(snapshot,ride,owner) {
   const book=snapshot.office
   if(book?.available)book.available=book.available.filter(d=>d.driverHash!==owner)
   if(book?.onlineDrivers)book.onlineDrivers=book.onlineDrivers.filter(d=>d.owner!==owner)
-  for(const entry of snapshot.rides)if(entry.manualOffer?.owner===owner)delete entry.manualOffer
+  withdrawProposals(snapshot,owner)
   delete ride.manualOffer
 }
 
@@ -73,7 +84,7 @@ export function startAssignment(snapshot,ride,owner) {
 export function proposedRide(ride) {
   const {id,plan,createdAt,riderScore,rewards,fare,category,earnings,previousDrivers}=ride
   return {id,plan,createdAt,riderScore,rewards,fare,category,earnings,previousDrivers,
-    ...ride.priorTerms,status:'searching'}
+    service:ride.service,pool:ride.pool,splitFare:ride.splitFare,...ride.priorTerms,status:'searching'}
 }
 
 function versionOf(ride,time) {
@@ -90,6 +101,7 @@ function inventory(snapshot,accounts,time) {
     if(ride.driverHash && isLiveRide(ride,time))busy.add(ride.driverHash)
     const offer=pendingOffer(ride,time)
     if(offer)busy.add(offer.owner)
+    if(reservedNext(ride,time))busy.add(ride.nextRide.owner)
   }
   const drivers=[]
   for(const {owner,driverId,driver,sessions} of accounts) {
@@ -106,6 +118,8 @@ const descriptor=driver=>({name:label(driver.name,'Driver'),plate:driver.plate,c
 const waypoint=p=>({name:label(p.name,'Location'),lat:+p.lat.toFixed(3),lon:+p.lon.toFixed(3)})
 function lock(ride,time) {
   if(!allowed(ride.status))return 'The ride has started. Driver changes are locked.'
+  if(reservedNext(ride,time))return 'Reserved as a driver’s next pickup.'
+  if(ride.pool && poolLock(ride))return poolLock(ride)
   if(ride.dispatchAt>time && ride.status==='searching')return 'Matching has not opened for this scheduled ride.'
   if(pendingOffer(ride,time))return 'Waiting for the selected driver to respond.'
 }
@@ -158,6 +172,7 @@ export async function manageDispatch({body,request,accounts,read,write,now,assig
       if(!chosen || expectedPlate!==chosen.driver.plate || !canAssign(snapshot,ride,chosen.owner,chosen.driver,time))
         return fail('This driver or vehicle is no longer eligible. Refresh Live rides.',409)
       if(mode==='offer') {
+        delete ride.counters
         ride.manualOffer={id:randomBytes(16).toString('hex'),owner:chosen.owner,plate:chosen.driver.plate,
           name:chosen.driver.name,routeVersion:ride.routeVersion??0,expiresAt:time+30000}
       } else {

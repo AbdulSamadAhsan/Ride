@@ -27,12 +27,17 @@ export function cashReferenceUsed(book,reference) {
 // A rider sees a receipt. Only the fleet can see the internal note. The
 // original balance is retained solely for checking a retry of the same ID.
 function topUpView(entry,admin) {
+  if (entry.method==='split' || entry.method==='splitRefund') {
+    const {id,method,amountCents,status,reference,createdAt,reviewedAt}=entry
+    return {id,method,amountCents,status,reference,createdAt,reviewedAt}
+  }
   if (entry.method==='group') {
     const {id,method,groupName,counterpart,amountCents,status,reference,createdAt,reviewedAt}=entry
     return {id,method,groupName,counterpart,amountCents,status,reference,createdAt,reviewedAt}
   }
   const {profile,note,expectedBalanceCents,...transfer}=entry
-  if (!admin) return transfer
+  if (!admin) return entry.distributedCents
+    ? {...transfer,amountCents:entry.amountCents-entry.distributedCents} : transfer
   const riderId=createHash('sha256').update('roam:admin:rider:'+profile).digest('hex').slice(0,16)
   return {...transfer,riderId,...(note && {note})}
 }
@@ -40,12 +45,12 @@ function topUpView(entry,admin) {
 // Never expose the wallet owner hash as an account identifier, even to admin.
 export function transferView(office,profile) {
   if (!office?.topUpAccounts && !office?.topUps?.length) return {}
-  const entries=(office.topUps ?? []).filter(t=>profile ? t.profile===profile : !['group','riderPass'].includes(t.method))
+  const entries=(office.topUps ?? []).filter(t=>profile ? t.profile===profile : !['group','riderPass','split','splitRefund'].includes(t.method))
   return {topUpAccounts:office.topUpAccounts,topUps:entries.map(t=>topUpView(t,!profile))}
 }
 
-// A refund belongs to the original booking wallet, including when that account
-// is suspended. Never infer a wallet from an email, name or trip session.
+// Refunds are tied to the original wallets, including when suspended.
+// Never infer a wallet from an email, name or trip session.
 export function refundableFare(ride) {
   const fare=ride?.fare
   if (ride?.status!=='completed' || !Number.isSafeInteger(fare?.paidAt) || fare.paidAt<=0
@@ -72,12 +77,32 @@ export function refundRide(book,ride,amountCents,reason,time,automatic=false) {
     return {error:'Enter a refund up to the amount paid for this ride.',status:400}
   }
   const profile=ride.historyOwner
-  const credits=entries.reduce((sum,t)=>t.profile===profile && t.status==='confirmed'?sum+t.amountCents:sum,0)
+  const credits=entries.reduce((sum,t)=>t.profile===profile && t.status==='confirmed'?sum+t.amountCents-(t.distributedCents??0):sum,0)
   if (!Number.isSafeInteger(credits+amountCents)) return {error:'This refund exceeds the wallet limit.',status:409}
   const entry={id:randomBytes(16).toString('hex'),profile,method:'refund',rideId:ride.id,
     amountCents,reason,automatic,reference:'Ride #'+ride.id.slice(0,8).toUpperCase(),
     status:'confirmed',createdAt:time,reviewedAt:time}
-  entries.unshift(entry)
+  // Keep a single full refund for admin reporting and duplicate detection.
+  // Return each wallet's proportional part to its original payer. The
+  // booking wallet gets the rest, including the portion settled in cash.
+  const returns=[]
+  if (ride.fare.passengerWalletCents) {
+    const payments=entries.filter(t=>t.method==='split' && t.rideId===ride.id && t.status==='confirmed')
+      .sort((a,b)=>a.number-b.number)
+    let paid=0,distributed=0
+    for (const payment of payments) {
+      paid-=payment.amountCents
+      const running=Number((BigInt(paid)*BigInt(amountCents)+BigInt(Math.floor(maximum/2)))/BigInt(maximum))
+      if (running>distributed) returns.push({
+        id:randomBytes(16).toString('hex'),profile:payment.profile,method:'splitRefund',rideId:ride.id,
+        amountCents:running-distributed,reference:payment.reference,status:'confirmed',createdAt:time,reviewedAt:time,
+      })
+      distributed=running
+    }
+    if (paid!==ride.fare.passengerWalletCents || paid>maximum) return {error:'Check the passenger payments before refunding.',status:409}
+    if (distributed) entry.distributedCents=distributed
+  }
+  entries.unshift(entry,...returns)
   return {ok:true,credit:topUpView(entry,true)}
 }
 

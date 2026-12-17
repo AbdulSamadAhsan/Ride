@@ -27,8 +27,10 @@ function clean(row) {
   const total=amount(row.total)
   const wallet=Math.min(total,amount(row.wallet))
   const paid=!!row.paid
+  const cash=row.split ? Math.min(amount(row.cash),total-wallet) : 0
   return {ref:row.ref,at:row.at,kind:row.kind,total,wallet,paid,
-    due:paid?0:total-wallet,transfer:paid && row.transfer===true,
+    ...(row.split && {split:true,cash}),
+    due:paid?0:total-wallet-cash,transfer:paid && row.transfer===true,
     earlier:Math.min(amount(row.earlier),total)}
 }
 
@@ -41,10 +43,14 @@ export function financeRows(rides) {
       // Split one payment for reporting. Apply wallet funds to the fare
       // first and allocate the remainder to the tip, including on mixed rides.
       const tip=amount(fare.bookingTipCents)
-      const total=fare.totalCents-tip
+      const shares=ride.split?.shares
+      const total=(shares ? shares[0].amountCents+shares.reduce((sum,s)=>s.covered?sum+s.cashCents:sum,0) : fare.totalCents)-tip
       const payment={ref,at:fare.paidAt || ride.expiresAt,paid:!!fare.paidAt,transfer:fare.method==='transfer'}
-      rows.push({...payment,kind:'Ride',total,wallet:fare.walletPaidCents,earlier:fare.priorFeeCents})
-      if (tip) rows.push({...payment,kind:'Tip',total:tip,wallet:Math.max(0,amount(fare.walletPaidCents)-total)})
+      const wallet=shares ? shares[0].walletCents : fare.walletPaidCents
+      const cash=shares ? shares.reduce((sum,s,i)=>i===0||s.covered?sum+s.cashCents:sum,0) : 0
+      rows.push({...payment,kind:'Ride',total,wallet,earlier:fare.priorFeeCents,...(shares && {split:true,cash})})
+      if (tip) rows.push({...payment,kind:'Tip',total:tip,wallet:Math.max(0,amount(wallet)-total),
+        ...(shares && {split:true,cash:Math.min(tip,Math.max(0,cash+amount(wallet)-total))})})
     }
     if (ride.status==='completed' && fare?.tipCents && fare.tippedAt) {
       rows.push({ref,kind:'Tip',at:fare.tippedAt,paid:true,total:fare.tipCents,wallet:fare.tipCents})

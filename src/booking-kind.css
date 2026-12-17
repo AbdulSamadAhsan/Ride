@@ -1,0 +1,25 @@
+.booking-kind {
+  display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;
+  background:#f3f4f5;padding:5px;border-radius:16px;margin:0 0 17px;
+}
+.booking-kind button {
+  color:#4e5458;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  min-width:0;gap:4px;border-radius:12px;min-height:58px;font-size:12px;font-weight:650;line-height:1.15;
+}
+.booking-kind button:hover {background:#fff}
+.booking-kind button[aria-pressed=true] {background:#ffc72c;color:#171819;box-shadow:0 2px 5px #85560418}
+.booking-kind button:focus-visible {outline:2px solid #151616;outline-offset:1px}
+.booking .booking-kind+.error {margin-top:0}
+.booking .pool-join {margin-block:0 18px}
+.pool-switch-booking {padding:14px 16px;margin-bottom:12px;border:1px solid #afd9c8;border-radius:15px;background:#f0fbf6}
+.pool-switch-booking p {font-size:14px;line-height:1.45;margin-block:4px 10px}
+.pool-switch-booking button {padding:10px 12px;border-radius:12px;background:#13372a;color:white;font-size:14px;font-weight:650;overflow-wrap:anywhere;min-height:44px}
+@media(max-width:370px) {
+  .booking-kind {gap:2px;padding:4px}
+  .booking-kind button {font-size:11px}
+}
+.ride-settings .parcel-count {
+  display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;
+  padding:0 14px;font-size:14px;font-weight:650;border-radius:12px;background:#f3f4f5;
+}
+.ride-settings .parcel-count svg {margin:0}

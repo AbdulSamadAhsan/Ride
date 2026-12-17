@@ -81,11 +81,12 @@ function categoryFor(vehicle, category = defaultCatalog.categories[vehicle]) {
   return {...defaultCatalog.categories[category.template], ...category}
 }
 
-function fareComponents(plan, legacy, rates) {
+function fareComponents(plan, legacy, rates, bookedMinutes) {
   const points = routePoints(plan)
   if (!points.every(validPoint)) throw new RangeError('Invalid route coordinates.')
   const trip = travel(points)
-  const { minutes } = trip
+  // A rental reserves the entire window, even on a short itinerary.
+  const minutes = bookedMinutes ?? trip.minutes
   const distance = tenths(legacy ? trip.miles : trip.miles * 1.609344)
   const { base, perKm, perMinute, minimum } = legacy
     ? { base:450, perKm:173, perMinute:38, minimum:800 }
@@ -114,9 +115,23 @@ export function calculateLegacyFare(plan) {
   return { ...components, totalCents, price }
 }
 
-export function calculateFare(plan, category) {
+export function calculateFare(plan, category, {bookedMinutes,farePercent}={}) {
   const rates = categoryFor(plan.vehicle, category)
-  const components = fareComponents(plan, false, rates)
+  if (bookedMinutes!==undefined && (!Number.isSafeInteger(bookedMinutes) || bookedMinutes<=0)) {
+    throw new RangeError('Choose a valid rental duration.')
+  }
+  const components = fareComponents(plan, false, rates, bookedMinutes)
+  // Apply an agreed price to the quoted subtotal once. All tax, insurance,
+  // airport and driver calculations then use that same agreed amount.
+  if (farePercent!==undefined) {
+    if (!Number.isInteger(farePercent) || farePercent<80 || farePercent>120 || bookedMinutes!==undefined) {
+      throw new RangeError('Choose a valid fare offer.')
+    }
+    const subtotal=charge(components.subtotalCents,farePercent)
+    components.bidPercent=farePercent
+    components.adjustmentCents=subtotal-components.subtotalCents
+    components.subtotalCents=subtotal
+  }
   const {riderCommissionPercent: commissionPercent, riderGstPercent: gstPercent,
     riderInsurancePercent: insurancePercent, riderAirportPercent: airportPercent} = rates
   const airport = isAirportTrip(plan)

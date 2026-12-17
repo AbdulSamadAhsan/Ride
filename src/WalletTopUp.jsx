@@ -7,7 +7,7 @@ import { dateStamp } from './time.js'
 import './wallet-top-up.css'
 
 const methods = ['easypaisa','jazzcash','bank']
-const labels = {easypaisa:'Easypaisa',jazzcash:'JazzCash',bank:'Bank transfer',admin:'Admin credit',refund:'Ride refund',group:'Group allowance',riderPass:'Monthly rider pass'}
+const labels = {easypaisa:'Easypaisa',jazzcash:'JazzCash',bank:'Bank transfer',admin:'Admin credit',refund:'Ride refund',group:'Group allowance',riderPass:'Monthly rider pass',split:'Fare share',splitRefund:'Fare share refund'}
 const statuses = {pending:'Pending',confirmed:'Credited',rejected:'Rejected'}
 
 function Destination({account}) {
@@ -90,18 +90,19 @@ function TopUpHistory({items,onRefresh}) {
   const [limit,setLimit] = useState(5)
   return <div className="topup-history">
     <div>
-      <strong>{items.some(item=>['group','riderPass'].includes(item.method))?'Wallet transactions':items.some(item=>item.method==='refund')?'Top-ups and refunds':'Wallet top-ups'}</strong>
+      <strong>{items.some(item=>['group','riderPass','split','splitRefund'].includes(item.method))?'Wallet transactions':items.some(item=>item.method==='refund')?'Top-ups and refunds':'Wallet top-ups'}</strong>
       <button type="button" onClick={onRefresh} aria-label="Refresh top-ups"><RefreshCw size={15}/>Refresh</button>
     </div>
     {!items.length && <p>No wallet top-ups yet.</p>}
     {items.slice(0,limit).map(item=><div key={item.id} className="topup-row">
       <strong>{item.status==='confirmed' && (item.amountCents<0?'−':'+')}{money(Math.abs(item.amountCents))}</strong>
-      <span className={'topup-status '+item.status}>{item.method==='riderPass'?'Paid':item.method==='group' && item.amountCents<0?'Sent':statuses[item.status]}</span>
+      <span className={'topup-status '+item.status}>{['riderPass','split'].includes(item.method)?'Paid':item.method==='group' && item.amountCents<0?'Sent':statuses[item.status]}</span>
       <span>{labels[item.method]} · {dateStamp(item.createdAt)}</span>
       <span>Reference · {item.reference}</span>
       {item.method==='riderPass' && <span>{item.percent}% off · Valid until {dateStamp(item.expiresAt)}</span>}
       {item.method==='group' && <span dir="auto">{item.groupName} · {item.amountCents<0?'To':'From'} {item.counterpart}</span>}
       {item.method==='refund' && <span dir="auto">{item.reason}</span>}
+      {!!item.distributedCents && <span>{money(item.distributedCents)} also returned to passenger wallets.</span>}
       {item.status==='rejected' && <span>No credit added. Contact Help with your receipt if you paid.</span>}
     </div>)}
     {items.length>limit && <button type="button" onClick={()=>setLimit(limit+5)}>Show more transactions</button>}

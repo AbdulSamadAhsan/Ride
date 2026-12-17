@@ -7,7 +7,9 @@ import { dispatch, displayRating, historyToken } from './dispatch.js'
 import { countLabel, vehicleFor } from './rides.js'
 import { DriverEarnings, EarningsSummary, money } from './Earnings.jsx'
 import { PersonScore, RideRating } from './Rating.jsx'
-import { cashPortion } from '../shared/totals.mjs'
+import { bookingWalletPaid,cashPortion,remainingCash } from '../shared/totals.mjs'
+import { PayShare,PrintedShares,SplitReceipt } from './SplitPayments.jsx'
+import { ServiceDetails } from './BookingServices.jsx'
 import { HistoryAccess } from './HistoryAccess.jsx'
 import { riderSession } from './rider-scope.mjs'
 import { dateStamp as stamp } from './time.js'
@@ -32,11 +34,11 @@ function PaymentStatus({fare}) {
     : <span className="payment-tag"><Clock3 size={14}/>{tr('Due')}</span>
 }
 
-function Total({fare,driver=false}) {
-  const partial = !!fare.walletPaidCents && !fare.paidAt
-  const label = partial ? (driver ? 'Cash to collect' : 'Cash due to driver') : (fare.bookingTipCents ? 'Total including tip' : driver ? 'Rider total' : 'Total fare')
+function Total({fare,driver=false,split}) {
+  const partial = !!(fare.walletPaidCents || fare.splitCashCents) && !fare.paidAt
+  const label = partial ? (split?'All shares remaining':driver ? 'Cash to collect' : 'Cash due to driver') : (fare.bookingTipCents ? 'Total including tip' : driver ? 'Rider total' : 'Total fare')
   return <div className={'fare-total' + (fare.paidAt ? ' settled' : '')} aria-live="polite">
-    <div><span>{tr(label)} · PKR</span><strong>{money(partial ? cashPortion(fare) : fare.totalCents)}</strong></div>
+    <div><span>{tr(label)} · PKR</span><strong>{money(partial ? remainingCash(fare) : fare.totalCents)}</strong></div>
     <PaymentStatus fare={fare}/>
   </div>
 }
@@ -44,6 +46,8 @@ function Total({fare,driver=false}) {
 export function RiderCharges({fare,driver=false,print=false}) {
   if (fare.subtotalCents === undefined) return null
   return <>
+    {!!fare.bidPercent && <div><dt>Negotiated fare · {fare.bidPercent}% of regular fare</dt>
+      <dd>{fare.adjustmentCents<0?'−':'+'}{money(Math.abs(fare.adjustmentCents))}</dd></div>}
     <div className="receipt-subtotal"><dt>{tr('Fare before tax')}</dt><dd>{money(fare.subtotalCents)}</dd></div>
     {fare.commissionCents !== undefined &&
       <div><dt>{driver ? 'Rider commission' : 'Commission'} · {fare.commissionPercent}%</dt><dd>{money(fare.commissionCents)}</dd></div>}
@@ -111,7 +115,8 @@ function ReceiptPaper({ride,driver}) {
       <div><dt>{tr(fare.bookingTipCents?'Total including tip':'Total fare')}</dt><dd>{money(fare.totalCents)}</dd></div>
       {!!fare.walletPaidCents && <div><dt>{tr('Paid from wallet')}</dt><dd>{money(fare.walletPaidCents)}</dd></div>}
       {!!fare.walletPaidCents && !!balance && fare.paidAt && <div><dt>Paid in cash</dt><dd>{money(balance)}</dd></div>}
-      {!fare.paidAt && <div><dt>Amount due</dt><dd>{money(balance)}</dd></div>}
+      {ride.split && <PrintedShares split={ride.split}/>}
+      {!fare.paidAt && <div><dt>Amount due</dt><dd>{money(remainingCash(fare))}</dd></div>}
       {!driver && !!fare.tipCents && <div><dt>{tr('Separate wallet tip')}</dt><dd>{money(fare.tipCents)}</dd></div>}
       {!driver && fare.driverTipPercent && <>
         <div><dt>{tr('Driver’s tip share')} · {fare.driverTipPercent}%</dt><dd>{money(fare.driverTipCents)}</dd></div>
@@ -167,11 +172,12 @@ function PaymentNote({fare,forGuest}) {
     : 'Pay your driver directly. Your receipt updates when the driver records payment.'}</p>
 }
 
-export function RiderFare({fare,forGuest}) {
+export function RiderFare({fare,forGuest,ride}) {
   return <section className="rider-receipt">
-    <Total fare={fare}/>
+    <Total fare={fare} split={ride?.splitFare}/>
+    {ride?.split && <SplitReceipt ride={ride}/>}
     <WalletPayment fare={fare}/>
-    <PaymentNote fare={fare} forGuest={forGuest}/>
+    {(!ride?.split || fare.paidAt) && <PaymentNote fare={fare} forGuest={forGuest}/>}
     {!!fare.loyaltyCents && <p className="history-credit">Loyalty credit to wallet <b>+{money(fare.loyaltyCents)}</b></p>}
     {!!fare.referralRewardCents && <p className="payment-note">Your referrer received {money(fare.referralRewardCents)} from Roam.</p>}
     <WalletCredit fare={fare} driver={false}/>
@@ -212,12 +218,13 @@ export function ReceiptDialog({ride,driver,close,back,onUpdate,rebook,riderAcces
   const fare = ride.fare
   const due = fare ? cashPortion(fare) : 0
   const entry = cashEntry(method === 'cash' ? cash : undefined, due)
-  const guestChange = ride.guest ? entry.credit : undefined
+  const returnChange=!!ride.guest || ride.service?.type==='parcel'
+  const guestChange = returnChange ? entry.credit : undefined
   const passengerChange = guestChange && returned?.amountCents===guestChange
     ? {method:returned.method,amountCents:guestChange,confirmed:true} : undefined
   const ready = entry.valid && (!guestChange || !!passengerChange)
-  const canCollect = driver && fare && !fare.paidAt
-  const title = canCollect ? (confirm ? 'Confirm payment' : 'Collect fare')
+  const canCollect = driver && fare && !fare.paidAt && !ride.splitFare
+  const title = driver && ride.split && !fare?.paidAt ? 'Collect split fare' : canCollect ? (confirm ? 'Confirm payment' : 'Collect fare')
     : driver && fare?.paidAt && confirm ? 'Fare collected' : fare ? 'Ride receipt' : 'Ride details'
 
   function changeCash(value) {
@@ -246,8 +253,10 @@ export function ReceiptDialog({ride,driver,close,back,onUpdate,rebook,riderAcces
   const previous = confirm && canCollect ? () => {setConfirm(false);changeCash()} : back
   return <Modal key={title} title={title} close={()=>{if(!busy)close()}} back={busy ? undefined : previous}>
     <div className="receipt">
-      {fare ? <Total fare={fare} driver={!!driver}/> : !driver && ride.cancellation ? <CancellationSummary ride={ride}/>
+      {fare ? <Total fare={fare} driver={!!driver} split={ride.splitFare}/> : !driver && ride.cancellation ? <CancellationSummary ride={ride}/>
         : <b>{ride.status === 'expired' ? 'Expired' : ride.status === 'cancelled' ? 'Cancelled' : 'Completed'}</b>}
+      {ride.split && <SplitReceipt ride={ride} driver={driver} onUpdate={onUpdate}/>}
+      {ride.service && <ServiceDetails ride={ride} driver={!!driver}/>}
       {!driver && <WalletTip ride={ride}/>}
       {fare && <WalletPayment fare={fare}/>}
       {ride.status==='completed' && !driver && riderAccess && refreshCases &&
@@ -266,7 +275,7 @@ export function ReceiptDialog({ride,driver,close,back,onUpdate,rebook,riderAcces
               </button>)}
           </div>
         </>}
-        {method==='cash' && <CashChange input={cash} entry={entry} setInput={changeCash} disabled={busy} forGuest={!!ride.guest}/>}
+        {method==='cash' && <CashChange input={cash} entry={entry} setInput={changeCash} disabled={busy} forGuest={returnChange}/>}
         {guestChange ? <PassengerTransfer amountCents={guestChange} disabled={busy} confirmed={returned}
           onConfirm={change=>{setReturned(change);setError('')}}/> :
           entry.credit && entry.amount ? <p className="note">Confirm you received {money(entry.amount)} and the rider agreed to put {money(entry.credit)} in their wallet. This is a final credit. The fleet handles settlement.</p>
@@ -278,7 +287,7 @@ export function ReceiptDialog({ride,driver,close,back,onUpdate,rebook,riderAcces
       </> : <>
         {fare && <>
           {differentPayment && <p className="error" role="alert">This payment was already recorded with different details. Check the receipt before returning any change.</p>}
-          {(!driver || fare.paidAt) && <PaymentNote fare={fare} forGuest={!!ride.guest}/>}
+          {((!driver && !ride.split) || fare.paidAt) && <PaymentNote fare={fare} forGuest={!!ride.guest}/>}
           <WalletCredit fare={fare} driver={!!driver}/>
           <PassengerChangeReceipt fare={fare}/>
           <CashTopUp ride={ride} driver={driver} access={riderAccess} onUpdate={onUpdate}/>
@@ -333,8 +342,10 @@ function HistoryItem({ride,select,walletOnly,driver}) {
     {!!cancellation?.releasedCents && <span className="history-credit">Wallet hold released <b>{money(cancellation.releasedCents)}</b></span>}
     {!!fare?.bookingTipCents && <span className="history-credit">{tr('Tip included')} <b>{money(fare.bookingTipCents)}</b></span>}
     {!!fare?.tipCents && <span className={driver?'history-credit':'history-credit history-debit'}>{tr('Wallet tip')} <b>{driver?'+':'−'}{money(driver ? fare.driverTipCents ?? fare.tipCents : fare.tipCents)}</b></span>}
-    {!!fare?.walletPaidCents && <span className="history-credit history-debit">Wallet payment <b>−{money(fare.walletPaidCents)}</b></span>}
-    {!!fare?.walletPaidCents && !fare.paidAt && <span className="history-credit">Cash due <b>{money(cashPortion(fare))}</b></span>}
+    {fare && !!bookingWalletPaid(fare) && <span className="history-credit history-debit">Wallet payment <b>−{money(bookingWalletPaid(fare))}</b></span>}
+    {!!fare?.passengerWalletCents && <span className="history-credit">Passenger wallets <b>{money(fare.passengerWalletCents)}</b></span>}
+    {ride.split && <span className="history-credit">Split fare · {ride.split.shares.length} passengers<b>{fare.paidAt?'Paid':money(remainingCash(fare))+' due'}</b></span>}
+    {!!fare?.walletPaidCents && !fare.paidAt && !ride.split && <span className="history-credit">Cash due <b>{money(cashPortion(fare))}</b></span>}
     {deposit && <span className="history-credit">
       Cash top-up · {collectorLabel(deposit) && collectorLabel(deposit)+' · '}{deposit.status==='pending' ? 'Pending admin approval' : deposit.status==='confirmed' ? 'Credited' : 'Rejected'}
       <b>{!driver && deposit.status==='confirmed' && '+'}{money(deposit.amountCents)}</b>
@@ -463,6 +474,7 @@ function HistoryList({driver,onUpdate,rebook,latest,access,walletOnly,toggleWall
       <PersonScore role={driver ? 'driver' : 'rider'} score={ratings}/>
     </div>}
     {rides && !driver && <RiderWallet balance={balance} held={held} active={walletOnly} toggle={toggleWallet}/>}
+    {rides && !driver && access===historyToken() && <PayShare token={access} signedIn={!!riderSession()} onPaid={()=>setRefresh(n=>n+1)}/>}
     {rides && !driver && riderPass && riderSession()?.id===access && <RiderPass key={'pass-'+access} token={access}
       pass={riderPass} balance={balance} refresh={()=>setRefresh(n=>n+1)}/>}
     {rides && !driver && access===historyToken() && riderSession() && <ReferralPanel {...referrals} walletOnly={walletOnly}/>}

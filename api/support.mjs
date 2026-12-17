@@ -21,6 +21,12 @@ ${help.map(([title,answer])=>title+' '+answer).join('\n')}`
 // remain available directly in the existing help dialog.
 function guide(role,question) {
   const choices = [
+    [/split (?:a |my |the )?(?:ride|fare|payment|bill)|separate payments?|pay (?:a |my )?(?:fare )?share|passenger payment/i,/passengers split a fare/],
+    [/negotiat|bargain|bid fare|fare bid|counter[ -]?offer|offer (?:a |my )?fare/i,/negotiate a fare/],
+    [/car[ -]?pool|shared rides?|ride sharing|co-rider/i,/join a carpool/],
+    [/hourly|rent(?:al| a vehicle| a car)|by the hour/i,/rent a vehicle/],
+    [/parcel|courier|delivery|deliver (?:a |my )?package/i,/parcel delivery/],
+    [/next (?:ride|pickup|trip)|queued (?:ride|pickup)|next in line/i,/accept my next ride/],
     [/reassign|admin (?:offer|assign)|(?:replace|change) (?:my |the )?driver|driver (?:changed|replaced|assignment)/i,/assigns or replaces a driver/],
     [role==='driver'?/who (?:can )?see.*location|live location|share.*gps|admin.*(?:track|location)/i:/driver.*location.*privacy/i,/Who sees my location/],
     [/suspend|suspension|account (?:blocked|disabled)/i,/account is suspended/],
@@ -104,7 +110,10 @@ export function makeSupport({env=process.env,fetchImpl=fetch,now=Date.now}={}) {
           'When safe, contact your fleet operator.')})
     }
     const key = env.GEMINI_API_KEY?.trim()
-    if (privateContent.test(normalized) || /\b\d(?:[\s-]*\d){5}\b/.test(normalized) || (key && message.includes(key))) {
+    // Payment and carpool invitations are private, even in support chat.
+    const invite=/(?:^|[^a-zA-Z0-9_-])(?:[A-HJ-NP-Z2-9]{12}|(?=[a-zA-Z0-9_-]{0,15}[A-Z0-9_-])[a-zA-Z0-9_-]{16})(?![a-zA-Z0-9_-])/.test(message)
+      || /\b(?:code|invite)\s*(?:is |[=:]\s*)?[a-z0-9_-]{12}(?:[a-z0-9_-]{4})?(?![a-z0-9_-])/i.test(message)
+    if (invite || privateContent.test(normalized) || /\b\d(?:[\s-]*\d){5}\b/.test(normalized) || (key && message.includes(key))) {
       return fail('Please remove personal details, OTPs, PINs, numbers and keys from your question.')
     }
     if (!key) return guide(role,message)

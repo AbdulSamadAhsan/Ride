@@ -20,6 +20,32 @@ The default Standard fare starts at Rs 100 plus Rs 35 per kilometre and Rs 4 per
 
 Saving a plan, downloading a calendar reminder or opening Google Maps does not send a ride request. The map link shares route coordinates with Google.
 
+## Services and separate payments
+
+**Ride** is the default. Select a different booking type under **Where to?** or at confirmation. Use one option at a time. Repeat schedules, multi-passenger split payments, negotiation, carpools, rentals and deliveries each have separate terms.
+
+### Passenger payments
+
+1. Select at least two riders for a regular booking. At checkout choose **Split fare** and review the shares. Roam divides the trip fare in whole paisa, including any pickup waiting charge once it is known. The booker pays the tip and earlier debts. The booking wallet reservation is limited to the booker’s share.
+2. At completion the booker can send each other passenger a separate code from the receipt. The passenger signs in and opens **My rides → History → Pay a fare share**. Verify the reference and amount before paying. Each passenger wallet can pay once per trip. Codes expire 30 minutes after completion. Any amount above the available wallet balance remains payable in cash.
+3. The driver confirms cash only after receiving it, per passenger or for the full remaining balance from the booker. Return any change directly. A receipt becomes paid after all shares settle. Approved refunds return a proportional amount to contributing passenger wallets and the rest to the original booker’s wallet.
+
+### Negotiated and shared rides
+
+- Select **Bid fare** for an immediate personal booking. Choose 80–120% of the standard quote for that category before taxes and fees. Drivers can accept the displayed offer or counter within the same range. An eligible online driver’s counter lasts 30 seconds. Check the revised wallet and cash amounts, then accept or decline. A higher fare adds cash due. A lower fare releases any excess wallet reservation.
+- Select **Carpool** and choose **Public** or **Invite** at confirmation. Public listings show meeting and destination pins to signed-in users. Pick public landmarks. To join, open **Carpool → Join a carpool** and choose a listing or enter a private invitation. Both bookings must be immediate, in the same vehicle category, have compatible driver preferences, fit the seat capacity, and share pickup and destination points within 50 metres. Extra stops, pickup PINs and additional promo codes are unavailable.
+- Each booking receives a fleet-funded 20% discount on its ride fare. Tips and earlier debts are separate. Driver matching starts once both bookings pair. The driver reviews both amounts and accepts them together. Use **Switch to** to contact each booking separately. Mark arrival and start for both groups together. Finish each booking separately using its own end OTP. If one group cancels before assignment, the other resumes matching. After assignment the other group keeps its driver and discount.
+
+### Hourly rentals and parcel delivery
+
+- **Hourly** uses the selected category’s base, distance and time rates. Choose 1–9 hours, allowing enough time for the planned route. The reserved minutes replace the estimated minutes in the fare. Both screens show the clock once the driver starts. Ending early keeps the reviewed price. Additional time needs another booking.
+- **Parcel** uses the regular route fare. Select a parcel size, describe the contents and enter the recipient’s name and phone with their permission. The driver sees the size before acceptance and receives the details after assignment. Arrange cash due with the recipient. Only after receipt should the sender share the end OTP privately for the recipient to give to the driver. Contact and contents are removed when the booking closes. Return any change to the recipient.
+- Negotiated fares, carpools and deliveries keep their original route. Rentals permit route changes that fit the reserved time when approved by the driver.
+
+### Next pickup
+
+While safely parked during a ride, drivers can open **Find next ride** and accept one eligible regular request. The next rider sees **Next in line** and may cancel free until the current trip completes. A driver can release the reservation. When the current trip finishes, Roam rechecks eligibility before activating the next pickup. If the reservation falls through, the request returns to matching. Drivers on carpools must finish both bookings before finding another ride.
+
 ## Multi-stop rides
 
 Use **Add stop** next to **Where to?** for up to three intermediate stops. The destination arrow exchanges the final two places. With one stop, it keeps the pickup fixed and swaps that stop with the destination. On the booking form, price list or confirmation screen, choose a numbered stop to swap with the destination or use **Swap stops** to exchange two numbered stops. **1 ↔ 3** keeps the middle stop in place. On the booking form, **Reverse route** reverses the whole trip. Without intermediate stops, the destination arrow swaps pickup and drop-off. Review the new order, time, distance and fare before requesting a ride. After a driver accepts, the rider can request changes as described below.

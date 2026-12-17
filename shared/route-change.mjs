@@ -1,5 +1,7 @@
 import {createHmac,randomBytes} from 'node:crypto'
-import {calculateFare,routePoints} from './fare.mjs'
+import {estimateTrip,routePoints} from './fare.mjs'
+import {minimumRentalHours,serviceFare} from './services.mjs'
+import {splitWalletTotal} from './totals.mjs'
 import {airportRestricted} from './airport.mjs'
 import {isPakistanPoint} from './region.mjs'
 import {customerFare,withBookingTip} from './customer.mjs'
@@ -11,13 +13,16 @@ export const riderRouteActions=['quoteRoute','requestRoute','withdrawRoute']
 // the proposal. Only the assigned driver sees the projected net payment.
 export function routeView(ride,rider,change=ride.routeChange) {
   const {id,plan,fare,earnings,walletCents}=change
-  return {id,plan,km:fare.km,minutes:fare.minutes,totalCents:fare.totalCents,walletCents,
+  // The comparison shows travel time for both routes. The rental charge
+  // still uses the entire reserved window from the original booking.
+  const minutes=ride.service?.type==='rental' ? estimateTrip(routePoints(plan)).minutes : fare.minutes
+  return {id,plan,km:fare.km,minutes,totalCents:fare.totalCents,walletCents,
     ...(!rider && {netCents:earningsWithBonus({earnings,rewards:ride.rewards}).netCents})}
 }
 
 function reprice(ride,plan,bookedEarnings) {
   const old=ride.fare
-  const base=calculateFare(plan,ride.category)
+  const base=serviceFare(plan,ride.category,ride.service)
   // Pre-upgrade promo bookings have only a saved discount. Preserve that
   // credit up to the new fare instead of guessing a rate from today's rules.
   const offer=ride.routeOffer ?? (old.promoCode && {code:old.promoCode,percent:100,cap:old.discountCents})
@@ -26,7 +31,7 @@ function reprice(ride,plan,bookedEarnings) {
   const earnings=bookedEarnings(plan.vehicle,fare,ride.category)
   // A lower fare releases excess credit. An increase or pickup waiting
   // never silently reserves a second payment from the rider's balance.
-  const walletCents=Math.min(ride.walletReservedCents??0,fare.totalCents)
+  const walletCents=Math.min(ride.walletReservedCents??0,ride.splitFare ? splitWalletTotal(fare,plan.riders) : fare.totalCents)
   if (old.waitingCents) {
     const {waitingCents,waitingMinutes}=old
     const totalCents=fare.totalCents+waitingCents
@@ -50,6 +55,8 @@ export function editRoute({ride,body,owner,parsePlan,bookedEarnings,fail,reply})
   if (driver && ride.driverHash!==owner) return fail('You are not assigned to this ride.',403)
   if (!['accepted','arrived','riding'].includes(ride.status) || !ride.driverHash ||
       !ride.category || ride.fare?.currency!=='PKR') return fail('This trip can’t be edited right now.',409)
+  if(ride.pool || ride.service?.type==='parcel' || ride.fare.bidPercent!==undefined)
+    return fail('Shared rides, parcel deliveries and negotiated fares have a fixed route.',409)
   const pending=ride.routeChange
   if(driver || action==='withdrawRoute') {
     if(!pending || pending.id!==proposalId)return fail('This route request is no longer pending.',409)
@@ -82,6 +89,8 @@ export function editRoute({ride,body,owner,parsePlan,bookedEarnings,fail,reply})
   if(!plan || !routePoints(plan).every(isPakistanPoint))return fail('Choose distinct locations in Pakistan within the route limit.')
   plan.when=original.when
   if(airportRestricted(plan,ride.category))return fail('This ride category can’t serve an airport.')
+  if(ride.service?.type==='rental' && minimumRentalHours(plan)>ride.service.hours)
+    return fail('The proposed route takes longer than your booked rental. Choose a shorter route.')
   for(let i=0;i<(ride.reachedStops??0);i++) {
     if(JSON.stringify(plan.stops?.[i])!==JSON.stringify(original.stops[i]))return fail('You can’t change a stop already reached.',409)
   }

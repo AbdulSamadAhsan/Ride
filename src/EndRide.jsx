@@ -9,7 +9,7 @@ import './end-ride.css'
 
 // OTPs belong only to the mounted rider screen. Never attach them to the
 // shared ride object, browser storage, status polling or a driver session.
-export function RiderEndOtp({id,guest}) {
+export function RiderEndOtp({id,guest,recipient}) {
   const [code,setCode]=useState()
   const [sharing,setSharing]=useState(false)
   const [seconds,setSeconds]=useState(0)
@@ -78,18 +78,19 @@ export function RiderEndOtp({id,guest}) {
       </button>
     </div>
     {code && !sharing && <OtpValue code={code} seconds={seconds}/>}
-    {guest ? <>
-      <p>Wait until <bdi>{guest.name}</bdi> confirms arrival at the final stop. This OTP authorizes ride completion and any wallet payment.</p>
+    {guest || recipient ? <>
+      {recipient ? <p>Wait until <bdi>{recipient}</bdi> confirms they have the parcel. Share this OTP privately with them to confirm delivery and authorize any wallet payment.</p>
+        : <p>Wait until <bdi>{guest.name}</bdi> confirms arrival at the final stop. This OTP authorizes ride completion and any wallet payment.</p>}
       <button className="share-code-trigger" type="button" disabled={pending} aria-haspopup="dialog" onClick={()=>reveal(true)}>
         <Share2 size={17} aria-hidden/>{tr('Share end OTP')}
       </button>
-      {code && sharing && <ShareRideCode name={guest.name} code={{kind:'end',...code,seconds}} close={conceal}/>}
+      {code && sharing && <ShareRideCode name={recipient||guest.name} parcel={!!recipient} code={{kind:'end',...code,seconds}} close={conceal}/>}
     </> : <p>{tr('Give this code to your driver only at your final stop. It authorizes ride completion and any wallet payment.')}</p>}
     {message && <p role="alert" className="error">{tr(message)}</p>}
   </section>
 }
 
-function VerifyOtp({pending,finish,close}) {
+function VerifyOtp({pending,finish,close,parcel}) {
   const [digits,setDigits]=useState('')
   const [error,setError]=useState('')
   const input=useRef(null)
@@ -109,7 +110,9 @@ function VerifyOtp({pending,finish,close}) {
         }
       } finally {working.current=false}
     }}>
-      <p id="otp-instructions">Once parked at the final destination, ask the rider to tap <b>{tr('Show OTP')}</b> on their ride screen. The code is valid for five minutes.</p>
+      <p id="otp-instructions">{parcel
+        ? 'Hand the parcel to the recipient and ask them for the OTP shared by the sender.'
+        : <>Once parked at the final destination, ask the rider to tap <b>{tr('Show OTP')}</b> on their ride screen.</>} The code is valid for five minutes.</p>
       <label htmlFor="end-otp"><KeyRound size={18} aria-hidden/>{tr('Six-digit OTP')}</label>
       <input id="end-otp" ref={input} type="text" inputMode="numeric" autoComplete="off" required
         pattern="[0-9]{6}" placeholder="000000" value={digits} disabled={pending}
@@ -124,13 +127,13 @@ function VerifyOtp({pending,finish,close}) {
   </Modal>
 }
 
-export function FinishRide({pending,finish}) {
+export function FinishRide({pending,finish,parcel}) {
   const [open,setOpen]=useState(false)
   return <>
     <button className="primary" disabled={pending} aria-haspopup="dialog" onClick={()=>setOpen(true)}>
-      {tr('Complete ride')} <ShieldCheck size={19} aria-hidden/>
+      {parcel?'Confirm delivery':tr('Complete ride')} <ShieldCheck size={19} aria-hidden/>
     </button>
-    <p className="end-otp-hint">{tr('The rider’s six-digit OTP is required at drop-off.')}</p>
-    {open && <VerifyOtp pending={pending} finish={finish} close={()=>setOpen(false)}/>}
+    <p className="end-otp-hint">{parcel?'Ask the recipient for the six-digit OTP after handover.':tr('The rider’s six-digit OTP is required at drop-off.')}</p>
+    {open && <VerifyOtp pending={pending} finish={finish} parcel={parcel} close={()=>setOpen(false)}/>}
   </>
 }

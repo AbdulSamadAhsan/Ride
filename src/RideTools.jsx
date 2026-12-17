@@ -171,7 +171,7 @@ function ToolsPanel({access}) {
             tags:business ? old.tags.filter(t=>t!==ride.ref) : [...old.tags,ride.ref]}))}/>
           {tr('Business trip on this device')}
         </label>
-        {!readOnly && <Split key={ride.ref} ride={ride}/>}
+        {!readOnly && !ride.split && <Split key={ride.ref} ride={ride}/>}
       </>}
       <button type="button" className="secondary" onClick={exportCSV}><Download size={17} aria-hidden/>{tr('Export all months (CSV)')}</button>
       <p>{tr('Includes amounts and business labels. Names, locations and payment details stay private.')}</p>

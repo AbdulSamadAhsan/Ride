@@ -27,7 +27,7 @@ export function OtpValue({code,seconds}) {
   </div>
 }
 
-export function ShareRideCode({name,code,close}) {
+export function ShareRideCode({name,code,parcel,close}) {
   const [feedback,setFeedback]=useState('')
   const [busy,setBusy]=useState(false)
   const panel=useRef(null)
@@ -48,6 +48,7 @@ export function ShareRideCode({name,code,close}) {
         await navigator.share({
           text:start
             ? 'Roam start PIN '+code.digits+'. At pickup, check the vehicle and number plate before giving this PIN to your driver in person.'
+            : parcel ? 'Roam delivery OTP '+code.digits+'. Give it to the driver only after receiving your parcel. It expires at '+liveClock.format(code.expiresAt)+' PKT.'
             : 'Roam end ride OTP '+code.digits+'. Give it to your driver only at your final stop. It expires at '+liveClock.format(code.expiresAt)+' PKT.',
         })
       }
@@ -66,7 +67,7 @@ export function ShareRideCode({name,code,close}) {
   return <Modal title={start?'Share start PIN':'Share end OTP'} close={close}>
     <div className={'share-ride-code '+(start?'share-start-pin':'share-end-otp')} ref={panel}>
       <p>Share only with <strong><bdi>{name}</bdi></strong>{start
-        ? ' in a private message.' : ' after they confirm they’ve reached their final stop.'}</p>
+        ? ' in a private message.' : parcel ? ' after they confirm receipt of the parcel.' : ' after they confirm they’ve reached their final stop.'}</p>
       {start ? <div className="start-pin-value">
         <strong aria-label={code.digits.split('').join(' ')}>{code.digits}</strong>
       </div> : <OtpValue code={code} seconds={code.seconds}/>}

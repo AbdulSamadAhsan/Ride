@@ -3,7 +3,7 @@ import {tr} from './language.mjs'
 import {useLanguage} from './Language.jsx'
 import { createRef, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ArrowRight, Check, ChevronDown, Clock3, History, Menu, Plus, Siren, UserRound, X } from 'lucide-react'
+import { ArrowRight, Check, ChevronDown, Clock3, History, Menu, Package, Plus, Siren, UserRound, X } from 'lucide-react'
 import { LocationInput, fieldFor } from './LocationInput.jsx'
 import { Bulletin } from './Bulletin.jsx'
 import { SwapStops } from './SwapStops.jsx'
@@ -18,6 +18,8 @@ import { FollowTrip } from './FollowTrip.jsx'
 import { Office } from './Office.jsx'
 import { Emergency } from './Emergency.jsx'
 import { canShareTrip, ShareTripButton } from './TripSafety.jsx'
+import { BookingKind,bookingHint } from './BookingKind.jsx'
+import { PoolJoin } from './Carpool.jsx'
 import { RoleSwitch, RiderProfile } from './Accounts.jsx'
 import { RiderAccount } from './RiderAccount.jsx'
 import { RememberedAccounts } from './RememberedAccounts.jsx'
@@ -74,6 +76,14 @@ function App() {
   },[])
   const [pickupOptions,setPickupOptions] = useState({})
   const [passenger,setPassenger] = useState({})
+  const [kind,setKind]=useState('ride')
+  const [invitation,setInvitation]=useState()
+  function changeKind(value) {
+    if(value===kind)return
+    setInvitation(undefined)
+    setKind(value)
+    setError('')
+  }
   useEffect(()=>{
     if (request.active || driverMode) setPassenger({})
   },[request.active,driverMode])
@@ -236,6 +246,12 @@ function App() {
 
   function compareRides() {
     if (locating) return
+    if(kind==='pool'&&!account)return openAccount('signin')
+    if(kind==='pool'&&stops.length)return setError('Choose a direct route without stops to share a ride.')
+    if((kind==='pool'||kind==='bid')&&when)return setError('Choose Pickup now for a carpool or fare offer.')
+    if(kind==='parcel'&&riders!==1)return setError('Set the rider count to 1 for a parcel delivery.')
+    if(kind!=='ride'&&guest)return setError('Select Myself in the rider menu to use this booking option.')
+    setInvitation(undefined)
     if (!trip) {
       if (pickup.place && missingStop >= 0) {
         setError('Choose a place for stop ' + (missingStop+1) + ' or remove it.')
@@ -271,9 +287,11 @@ function App() {
     setWhen(plan.when)
   }
 
-  function selectPlan(plan) {
+  function selectPlan(plan,pool,womenOnly) {
+    setKind(pool?'pool':'ride')
+    setInvitation(pool?{pool,womenOnly}:undefined)
     setPassenger({})
-    fromSaved.current = true
+    fromSaved.current = !pool
     setQuote(plan)
     populate(plan)
     if (!routePoints(plan).every(isPakistanPoint)) {
@@ -347,7 +365,7 @@ function App() {
     if (!plan || request.active) return
     if (!vehicles[plan.vehicle] || plan.riders>vehicles[plan.vehicle].seats ||
       airportRestricted(plan,vehicles[plan.vehicle])) return chooseAgain()
-    const result = await request.confirm(plan,rider.name,pickupOptions,payment,guest)
+    const result = await request.confirm(plan,rider.name,payment.pool?{}:pickupOptions,payment,guest)
     if (result === 'failed') return
     if (result === 'existing') {
       setQuote(plan)
@@ -360,6 +378,8 @@ function App() {
     setQuote(result === 'booked' ? undefined : plan)
     setPassenger({})
     setPickupOptions({})
+    setInvitation(undefined)
+    setKind('ride')
     enterRide()
   }
   const shareAssignment = request.ride && request.ride.id+':'+(request.ride.matchRound??0)
@@ -425,7 +445,7 @@ function App() {
     </header>
     <Bulletin audience="rider"/>
     {screen ? plan ?
-      <RideScreen {...store} request={request} plan={plan} tracking={tracking}
+      <RideScreen {...store} kind={kind} changeKind={changeKind} invitation={invitation} signIn={()=>openAccount('signin')} request={request} plan={plan} tracking={tracking}
         viewActive={enterRide} draft={pendingDraft} resumeDraft={()=>open('review')}
         emergency={showEmergency} shareDialog={shareDialog}
         pickupOptions={pickupOptions} setPickupOptions={setPickupOptions}
@@ -433,7 +453,7 @@ function App() {
         rider={riderDisplay} editProfile={editProfile}
         close={goHome} confirm={confirm} showRides={showRides} chooseAgain={chooseAgain}
         edit={() => {setPassenger({guest}); populate(plan); focusField(from)}}
-        back={tracking ? goHome : () => open(fromSaved.current ? 'saved' : 'prices')} />
+        back={tracking || invitation ? goHome : () => open(fromSaved.current ? 'saved' : 'prices')} />
       : <Recover request={request} close={goHome} emergency={showEmergency}/>
     : <main onClick={() => menu && setMenu(false)}>
       {request.active && rideShortcut}
@@ -451,7 +471,9 @@ function App() {
                 {stops.length >= maxStops ? maxStops + ' stops' : <><Plus size={17}/>{tr('Add stop')}</>}
               </button>
             </div>
-            <p>{tr('Book a ride in Pakistan now or schedule ahead.')}</p>
+            <p>{tr(bookingHint[kind])}</p>
+            <BookingKind value={kind} onChange={changeKind} disabled={request.busy}/>
+            {kind==='pool' && <PoolJoin disabled={request.active||request.busy||catalog.status!=='ready'} signIn={()=>openAccount('signin')} onJoin={selectPlan}/>}
             {error && <p className="error" role="alert">{error}</p>}
             <div className="route-fields">
               <LocationInput pickup addresses={addresses.places} input={from} field={pickup} onChange={changePickup}
@@ -480,10 +502,11 @@ function App() {
               <button type="button" onClick={() => open('time')} aria-haspopup="dialog" className={when ? 'scheduled' : ''}>
                 <Clock3 size={19}/><span>{timeLabel(when)}</span><ChevronDown size={17}/>
               </button>
+              {kind==='parcel'&&riders===1&&!guest?<span className="parcel-count"><Package size={19}/>1 parcel</span>:
               <button type="button" onClick={() => open('riders')} aria-haspopup="dialog"
                 className={guest ? 'guest-count' : undefined} aria-label={guest ? countLabel(riders)+' · Booking for '+guest.name : undefined}>
                 <UserRound size={19}/><span>{guest ? 'For '+guest.name : countLabel(riders)}</span><ChevronDown size={17}/>
-              </button>
+              </button>}
             </div>
             {preference >= 0 && <button type="button" className="preference" onClick={() => setPreferred(-1)}>
               {vehicles[preference].title} preferred <X size={15}/>
@@ -514,8 +537,8 @@ function App() {
           close()
         }}>{countLabel(n)} {n === riders && <Check size={16}/>}</button>)}
       </div>
-      <p className="note">We’ll show ride types with room for your group.</p>
-      {!request.active && <GuestChoice guest={guest} update={value=>{chooseGuest(value);close()}}/>}
+      <p className="note">We’ll show ride types with room for your group. {kind==='ride'&&'Select two or more riders to split the fare at checkout.'}</p>
+      {!request.active && (kind==='ride'||guest) && <GuestChoice guest={guest} update={value=>{chooseGuest(value);close()}}/>}
     </Modal>}
     {panel === 'details' && <Modal title={vehicles[vehicle].title} close={close}>
       {priceStatus ?? <CarDetail index={vehicle} riders={riders} airport={airport} editRoute={close} changeRiders={()=>open('riders')} onChoose={i => {
@@ -527,7 +550,7 @@ function App() {
       }}/>}
     </Modal>}
     {panel === 'prices' && quote && <Modal key="prices" title="Choose a ride" close={close}>
-      {priceStatus ?? <Prices plan={quote} preferred={preference} swap={swapQuotedStops} editRoute={close} changeRiders={()=>open('riders')} choose={selected => {
+      {priceStatus ?? <Prices kind={kind} plan={quote} preferred={preference} swap={swapQuotedStops} editRoute={close} changeRiders={()=>open('riders')} choose={selected => {
         // A fast second tap may select a card while a reorder is pending.
         // Apply its category to the latest order in the same update queue.
         setQuote(latest=>latest && latest.stops!==selected.stops ? {...latest,vehicle:selected.vehicle} : selected)

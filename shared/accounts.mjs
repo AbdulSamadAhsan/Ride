@@ -216,6 +216,16 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
   }
   // Internal dispatch lookup only. The owner hash is a server-side matching
   // key, never a field in a dashboard response.
+  // Recheck the account when another participant confirms a pending
+  // arrangement. Never rely on a vehicle supplied by the booking rider.
+  async function activeDriver(owner) {
+    const {data}=await storage.read(false)
+    const time=now()
+    const user=data.users.find(u=>u.owner===owner)
+    if(!user || isSuspended(user,time) || !data.sessions.some(s=>s.id===user.id && s.role==='driver' && s.until>time))return
+    const {name,car,plate,vehicle}=user.driver
+    return {name,car,plate,vehicle}
+  }
   async function dispatchDrivers(body,request) {
     const {data}=await storage.read(false)
     const time=now()
@@ -645,5 +655,5 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
     const matches=data.riders.filter(r=>identifier(r.profile) && referralCode(r.profile)===code)
     if (matches.length===1 && !isSuspended(matches[0],now())) return matches[0].profile
   }
-  return {handle,authorize,claimed,manage,dispatchDrivers,activeRider,repeatAccess,walletRecipient,documents,referrer}
+  return {handle,authorize,claimed,manage,dispatchDrivers,activeDriver,activeRider,repeatAccess,walletRecipient,documents,referrer}
 }

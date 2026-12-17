@@ -1,3 +1,10 @@
+import {BookingKind} from './BookingKind.jsx'
+import {BookingServices,ServiceDetails} from './BookingServices.jsx'
+import {PoolChoice,PoolStatus,poolError} from './Carpool.jsx'
+import {poolOffer} from '../shared/pool-price.mjs'
+import {BidPicker,CounterOffers} from './Negotiation.jsx'
+import {bidFare} from '../shared/bids.mjs'
+import {serviceError,serviceFare,minimumRentalHours} from '../shared/services.mjs'
 import {RiderRouteChange} from './RouteChange.jsx'
 import {RepeatBooking,validRepeat} from './RepeatBooking.jsx'
 import {currentLanguage,tr} from './language.mjs'
@@ -28,7 +35,8 @@ import { CancellationSummary, RiderCharges, RiderFare, PrintReceipt } from './Re
 import { PaymentPlan, useWalletPlan, WalletHold } from './Wallet.jsx'
 import { money } from './Earnings.jsx'
 import { PersonScore, RideRating } from './Rating.jsx'
-import { countLabel, ratesFor, directionsLink, getEstimate, samePlan, timeLabel, tripCalendar, vehicleFor, vehicles } from './rides.js'
+import { countLabel, ratesFor, directionsLink, samePlan, timeLabel, tripCalendar, vehicleFor, vehicles } from './rides.js'
+import {riderSession} from './rider-scope.mjs'
 import { activeRide } from './dispatch.js'
 import { PickupInfo, PickupSettings } from './Pickup.jsx'
 import { RideChat } from './RideChat.jsx'
@@ -74,10 +82,16 @@ function SearchProgress({ride}) {
   </div>
 }
 
-export function RideScreen({plan, request, tracking, saved, update, storageError, edit, chooseAgain, confirm, back, close,showRides,rider,editProfile,pickupOptions,setPickupOptions,emergency,shareDialog,guest,chooseGuest,swap,viewActive,draft,resumeDraft}) {
-  const [match,setMatch]=useState({autoDispatch:true,priority:'all',womenOnly:false})
+export function RideScreen({kind='ride',changeKind,invitation,signIn,plan, request, tracking, saved, update, storageError, edit, chooseAgain, confirm, back, close,showRides,rider,editProfile,pickupOptions,setPickupOptions,emergency,shareDialog,guest,chooseGuest,swap,viewActive,draft,resumeDraft}) {
+  const [match,setMatch]=useState({autoDispatch:true,priority:'all',womenOnly:!!invitation?.womenOnly})
+  const [pool,setPool]=useState(()=>invitation?.pool??{mode:'public'})
+  const [bidPercent,setBid]=useState(100)
+  const [rental,setRental]=useState(()=>({type:'rental',hours:minimumRentalHours(plan)}))
+  const [parcel,setParcel]=useState({type:'parcel'})
+  const bidding=kind==='bid',pooling=kind==='pool'
+  const service=kind==='rental'?rental:kind==='parcel'?parcel:undefined
   const [schedule,setSchedule]=useState()
-  const repeat=!tracking && plan.when && schedule?.when===plan.when ? schedule.repeat : undefined
+  const repeat=kind==='ride' && !tracking && plan.when && schedule?.when===plan.when ? schedule.repeat : undefined
   const [checking, setChecking] = useState(false)
   const {ride,notice:waitingNotice} = usePickupWaiting(tracking ? request.ride : undefined)
   const status = ride?.status
@@ -93,23 +107,34 @@ export function RideScreen({plan, request, tracking, saved, update, storageError
   const vehicle = vehicleFor(plan.vehicle,booking ? undefined : ride.category)
   const airportUnavailable = booking && airportRestricted(plan,vehicles[plan.vehicle])
   const needsChoice = booking && (airportUnavailable || !vehicles[plan.vehicle] || vehicle.seats < plan.riders)
-  const estimate = booking && !needsChoice ? getEstimate(plan) : undefined
-  const payment = useWalletPlan(request.active ? undefined : estimate, request.walletVersion, !!guest, plan.vehicle)
+  const estimate = booking && !needsChoice ? (bidding ? bidFare(plan,ratesFor(plan),bidPercent) :
+    serviceFare(plan,ratesFor(plan),service)) : undefined
+  const payment = useWalletPlan(request.active ? undefined : estimate, request.walletVersion, !!guest, plan.vehicle,
+    kind==='ride'&&!repeat&&plan.riders>1?plan.riders:0,pooling?poolOffer:undefined)
+  const selectionError=kind!=='ride'&&guest?'Choose Myself to book this service.':
+    bidding&&plan.when?'Choose Pickup now to make a fare offer.':undefined
+  const issue=selectionError || (pooling?poolError(pool,plan):serviceError(service,plan))
+  const waitingForPool=searching&&ride.pool&&!ride.pool.matched&&!ride.pool.solo
+  const sending=booking ? kind==='parcel' : ride?.service?.type==='parcel'
+  const confirmText=pooling?'Confirm shared ride':bidding?'Send fare offer':
+    kind==='rental'?'Confirm rental':sending?'Confirm delivery':
+    repeat?'Confirm schedule':guest?'Confirm guest ride':'Confirm ride'
   const changePassenger = (next) => {
     // A tip and wallet choice belong only to the passenger who was selected.
     if (next?.name !== guest?.name || next?.phone !== guest?.phone) payment.resetPassenger()
     chooseGuest(next)
   }
   const reviewedFare = payment.fare ?? estimate
-  const canSubmit = !request.busy && payment.ready && !payment.tip?.error && validRepeat(plan.when,repeat)
+  const canSubmit = !issue && !request.busy && payment.ready && !payment.tip?.error && validRepeat(plan.when,repeat)
   const submit = () => {
     if (!canSubmit) return
     callSounds.prime()
-    confirm({...payment.choice,...match,...(repeat && {repeat:{...repeat,expectedCents:estimate.totalCents}}),
+    confirm({...payment.choice,...match,...(service&&{service}),...(pooling&&{pool}),...(bidding&&{bidPercent}),...(repeat && {repeat:{...repeat,expectedCents:estimate.totalCents}}),
       priority:match.priority==='favourite'&&!payment.favourites?'all':match.priority})
   }
   const { km, minutes } = estimate ?? estimateTrip(routePoints(plan))
   const charges = reviewedFare ?? {
+    bidPercent:ride?.bidPercent, adjustmentCents:ride?.adjustmentCents,
     promoCode:ride?.quotePromoCode, discountCents:ride?.quoteDiscountCents, priorFeeCents:ride?.quotePriorFeeCents,
     priorPenaltyCents:ride?.quotePriorPenaltyCents,
     bookingTipCents:ride?.quoteTipCents,
@@ -121,7 +146,7 @@ export function RideScreen({plan, request, tracking, saved, update, storageError
     waitingCents:ride?.waitingCents, waitingMinutes:ride?.waitingMinutes,
   }
   const previewOnly = !tracking && request.active
-  const title = status ? titles[status] : previewOnly ? 'Route preview' : 'Confirm your ride'
+  const title = ride?.queuedDriver?'Next in line':waitingForPool?'Waiting for a co-rider':status ? titles[status] : previewOnly ? 'Route preview' : 'Confirm your ride'
   const canCancel = canCancelRide(status)
   const validTime = !plan.when || plan.when > Date.now()
 
@@ -148,9 +173,26 @@ export function RideScreen({plan, request, tracking, saved, update, storageError
           {driver && <span className="rs-check"><CircleCheck size={26}/></span>}
           <h1 tabIndex={-1} id="ride-title">{tr(title)}</h1>
         </div>
+        {estimate && !request.active && <>
+          <BookingKind value={kind} disabled={request.busy} onChange={changeKind}/>
+          {selectionError&&<p className="rs-note" role="alert">{selectionError}</p>}
+          {pooling&&<PoolChoice value={pool} onChange={setPool} plan={plan} disabled={request.busy}/>}
+          {pooling&&!riderSession()&&<button type="button" className="secondary" onClick={signIn}>Sign in for carpools</button>}
+          {bidding&&<BidPicker value={bidPercent} onChange={setBid} plan={plan} category={ratesFor(plan)} disabled={request.busy}/>}
+          {service&&<BookingServices value={service} onChange={sending?setParcel:setRental} plan={plan} disabled={request.busy}/>}
+        </>}
+        {ride&&!canRetry&&<>
+          <PoolStatus ride={ride}/>
+          <ServiceDetails ride={ride}/>
+          {searching&&<CounterOffers ride={ride} token={request.token} refresh={request.retry} disabled={request.busy}/>}
+          {ride.queuedDriver&&<div className="rs-draft" role="status">
+            <strong>{ride.queuedDriver.name} accepted your pickup</strong>
+            <p>Your driver is finishing another trip. You can cancel for free until they finish. We’ll show their pickup estimate when available.</p>
+          </div>}
+        </>}
         {ride?.repeat && <p className="rs-note">{ride.repeat.frequency==='daily'?'Daily':'Weekly'} ride {ride.repeat.number} of {ride.repeat.count} · <button className="text-link" onClick={showRides}>Manage upcoming rides</button></p>}
         {ride && activeRide(ride) && <TripSafety key={ride.id+':'+(ride.matchRound??0)} ride={ride} change={request.shareTrip} emergency={emergency} dialog={shareDialog}/>}
-        {driver && <RiderRouteChange key={'route-'+ride.id+':'+(ride.matchRound??0)} ride={request.ride} token={request.token} refresh={request.retry} disabled={request.busy}/>}
+        {driver && !ride.pool && !sending && !ride.bidPercent && <RiderRouteChange key={'route-'+ride.id+':'+(ride.matchRound??0)} ride={request.ride} token={request.token} refresh={request.retry} disabled={request.busy}/>}
         {driver && <DriverMapStatus tracking={driverMap} riding={status==='riding'}/>}
         {waitingNotice}
         {previewOnly && <div className="rs-draft" role="status">
@@ -164,16 +206,16 @@ export function RideScreen({plan, request, tracking, saved, update, storageError
               <button type="button" className="text-link" disabled={request.busy} onClick={resumeDraft}>Return to edited route <ArrowRight size={16}/></button></>}
         </div>}
         {ride && status === 'completed' && <CompletedRideCases key={'reports-'+ride.id} ride={ride}/>}
-        {ride && status === 'riding' && <RiderEndOtp key={'otp-'+ride.id+':'+(ride.routeVersion??0)} id={ride.id} guest={ride.guest}/>}
+        {ride && status === 'riding' && <RiderEndOtp key={'otp-'+ride.id+':'+(ride.routeVersion??0)} id={ride.id} guest={ride.guest} recipient={ride.service?.recipient}/>}
         {ride && !canRetry && <GuestTrip ride={ride}/>}
-        {(!tracking || canRetry) && !request.active && <GuestChoice guest={guest} update={changePassenger} disabled={request.busy}/>}
-        {ride && searching && <SearchProgress ride={ride}/>}
+        {(!tracking || canRetry) && !request.active && (kind==='ride'||guest) && <GuestChoice guest={guest} update={changePassenger} disabled={request.busy}/>}
+        {ride && searching && !waitingForPool && !ride.queuedDriver && <SearchProgress ride={ride}/>}
         {ride && searching && <CallAlertControl disabled={request.busy}/>}
         {ride && canRetry && <CancellationSummary ride={ride}/>}
         {canRetry && <p className="rs-note">{status === 'expired'
           ? ride.matchRound ? 'No replacement driver accepted in time. You can search again.' : 'No driver accepted this request. Try searching again.'
           : 'This request is closed. You can search again when you’re ready.'}</p>}
-        {status === 'completed' && (ride?.fare ? <RiderFare fare={ride.fare} forGuest={!!ride.guest}/> :
+        {status === 'completed' && (ride?.fare ? <RiderFare ride={ride} fare={ride.fare} forGuest={!!ride.guest}/> :
           <p className="rs-note">Your driver marked this trip complete. Thanks for riding with Roam.</p>)}
         {status==='completed' && <WalletTip ride={ride}/>}
         {status==='completed' && ride.fare && <PrintReceipt ride={ride}/>}
@@ -191,13 +233,13 @@ export function RideScreen({plan, request, tracking, saved, update, storageError
           <strong>{ride.adminOfferAccepted
             ? (ride.matchRound ? 'Your new driver' : 'Your driver') + ' accepted an offer from Roam admin.'
             : ride.matchRound ? 'Roam admin assigned a new driver.' : 'Roam admin assigned your driver.'}</strong>
-          <p>{ride.guest ? 'Ask your passenger to check the vehicle and plate.' : 'Check the vehicle and plate before getting in.'}
+          <p>{sending ? 'Check the driver and plate before handing over the parcel.' : ride.guest ? 'Ask your passenger to check the vehicle and plate.' : 'Check the vehicle and plate before getting in.'}
             {!!ride.matchRound && <> Any earlier trip link has ended.{ride.pinRequired && ' Use the new start PIN.'}</>}</p>
         </div>}
         {driver && !officeMatch && status !== 'riding' && !!ride.matchRound && <p className="rs-note" role="status">
           A new driver accepted your ride. Check the new plate{ride.pinRequired ? ' and use the new start PIN' : ''}. Any earlier trip link has ended.
         </p>}
-        {driver && !officeMatch && status !== 'riding' && !ride.matchRound && <p className="rs-note">{ride.guest
+        {driver && !officeMatch && status !== 'riding' && !ride.matchRound && !sending && <p className="rs-note">{ride.guest
           ? 'Ask your passenger to check the vehicle and plate before getting in.'
           : status === 'arrived'
             ? 'Check the vehicle and plate before getting in.'
@@ -218,22 +260,22 @@ export function RideScreen({plan, request, tracking, saved, update, storageError
           {estimate && estimate.minimumCents > 0 && <div><dt>Minimum fare adjustment</dt><dd>+{money(estimate.minimumCents)}</dd></div>}
           <RiderCharges fare={charges}/>
         </dl>}
-        {estimate && !request.active && <PromoCode plan={payment} disabled={request.busy}/>}
+        {estimate && !request.active && !pooling && <PromoCode plan={payment} disabled={request.busy}/>}
         <Itinerary plan={plan} reached={ride?.reachedStops}/>
         {booking && <SwapStops names={plan.stops?.map(stop=>stop.name) ?? []} destination={plan.dropoff.name} swap={swap}
           disabled={request.busy} summary={reviewedFare && `Updated trip · ${minutes} min · ${km} km · ${money(reviewedFare.totalCents)}`}/>}
         <div className="rs-meta">
           <span><Clock3 size={17}/>{ride?.fare ? timeLabel(ride.expiresAt) : timeLabel(plan.when)}</span><i/>
-          <span><UserRound size={17}/>{countLabel(plan.riders)}</span>
+          <span><UserRound size={17}/>{sending?'Parcel':countLabel(plan.riders)}</span>
           {(!tracking || canRetry) && <button className="text-link" onClick={edit} disabled={request.busy}>{tr('Edit')}</button>}
         </div>
         {!tracking && !request.active && !guest && <RiderProfile value={rider} edit={editProfile}/>}
-        {(!tracking || canRetry) && !request.active && !needsChoice &&
+        {(!tracking || canRetry) && !request.active && !needsChoice && !pooling &&
           <PickupSettings forGuest={!!guest} value={pickupOptions} update={setPickupOptions}/>}
         {estimate && !request.active && <MatchChoice choice={match} change={setMatch} scheduled={!!plan.when} favourites={payment.favourites}/>}
         {plan.when>Date.now()+900000 && match.autoDispatch && estimate && !request.active && <p>Matching starts automatically 15 minutes before pickup. Your wallet balance stays reserved until cancellation or payment.</p>}
         {reviewedFare && !request.active && <PaymentPlan plan={payment} total={reviewedFare.totalCents} disabled={request.busy} waitingEnabled={!!vehicle.waitPerMinuteCents}/>}
-        {estimate && !tracking && !request.active && !!plan.when && <RepeatBooking plan={plan} value={repeat}
+        {kind==='ride' && estimate && !tracking && !request.active && !!plan.when && <RepeatBooking plan={plan} value={repeat}
           onChange={value=>setSchedule({when:plan.when,repeat:value})} estimate={estimate} fare={reviewedFare}
           disabled={request.busy} useWallet={payment.choice.useWallet} forGuest={!!guest}/>}
         {ride && <WalletHold ride={ride}/>}
@@ -253,9 +295,9 @@ export function RideScreen({plan, request, tracking, saved, update, storageError
         {!tracking && !request.active && !needsChoice && <>
           <button className="primary" disabled={!canSubmit} onClick={submit}>
             {request.busy ? <><LoaderCircle size={19} className="spin"/>{tr('Sending request…')}</> :
-              <>{tr(repeat ? 'Confirm schedule' : guest ? 'Confirm guest ride' : 'Confirm ride')} <ArrowRight size={20}/></>}
+              <>{tr(confirmText)} <ArrowRight size={20}/></>}
           </button>
-          <p className="rs-disclaimer">{tr('The search continues even if you close Roam, until a registered driver accepts or you cancel. Check the vehicle and plate before boarding.')}</p>
+          <p className="rs-disclaimer">{sending?'Check the vehicle and driver before handing over your parcel. Only share the end OTP when the recipient has received it.':pooling?'Your route is fixed. Each booking has its own payment and end OTP. Pickup PINs are unavailable for carpools.':tr('The search continues even if you close Roam, until a registered driver accepts or you cancel. Check the vehicle and plate before boarding.')}</p>
         </>}
         {ride && (status === 'accepted' || status === 'arrived') && <CancellationLimit ride={ride}/>}
         {canCancel && <button className="secondary rs-cancel" onClick={() => setChecking(true)} disabled={request.busy}>
@@ -264,7 +306,7 @@ export function RideScreen({plan, request, tracking, saved, update, storageError
         {status === 'riding' && !!plan.stops?.length && <strong role="status" className="next-destination">
           {plan.stops[reached] ? 'Next stop · ' + plan.stops[reached].name : 'Final destination · ' + plan.dropoff.name}
         </strong>}
-        {status === 'riding' && !ride?.guest && <p className="rs-note">{tr('At your final destination, tap Show OTP above. Give the driver the six digits in person to complete your ride.')}</p>}
+        {status === 'riding' && !ride?.guest && !sending && <p className="rs-note">{tr('At your final destination, tap Show OTP above. Give the driver the six digits in person to complete your ride.')}</p>}
         {ride && status === 'completed' && <>
           <RideRating key={ride.id} ride={ride} onRated={request.onRated}/>
           <button className="primary" onClick={close}>{tr('Done')} <Check size={18}/></button>

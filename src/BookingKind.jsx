@@ -1,0 +1,28 @@
+import {CarFront,Clock3,Handshake,Package,UsersRound} from 'lucide-react'
+import './booking-kind.css'
+
+const choices=[
+  ['ride','Ride','Regular ride',CarFront],
+  ['bid','Bid fare','Negotiate fare',Handshake],
+  ['pool','Carpool','Shared ride',UsersRound],
+  ['rental','Hourly','Hourly rental',Clock3],
+  ['parcel','Parcel','Parcel delivery',Package],
+]
+
+export function BookingKind({value,onChange,disabled}) {
+  return <div className="booking-kind" role="group" aria-label="Booking type">
+    {choices.map(([id,title,label,Icon])=>
+      <button key={id} type="button" aria-label={label} title={label} aria-pressed={value===id}
+        disabled={disabled} onClick={()=>onChange(id)}>
+        <Icon size={20} aria-hidden/><span>{title}</span>
+      </button>)}
+  </div>
+}
+
+export const bookingHint={
+  ride:'Book a ride in Pakistan now or schedule ahead.',
+  bid:'Offer 80–120% of the fare and review driver counteroffers.',
+  pool:'Share a pickup and destination. Both bookings save 20%.',
+  rental:'Choose a route, then book a vehicle for 1–9 hours.',
+  parcel:'Send a parcel and share the delivery OTP with the recipient.',
+}

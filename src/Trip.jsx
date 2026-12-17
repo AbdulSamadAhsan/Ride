@@ -1,19 +1,22 @@
 import { ArrowRight, ChevronRight, Clock3, MapPinned, Plane, Trash2, UserRound } from 'lucide-react'
 import { Car, NoMatchingRides, RideRates } from './Shared.jsx'
 import { SwapStops } from './SwapStops.jsx'
+import { customerFare } from '../shared/customer.mjs'
+import { poolOffer } from '../shared/pool-price.mjs'
+import { minimumRentalHours,serviceFare } from '../shared/services.mjs'
 import { estimateTrip, routePoints } from '../shared/fare.mjs'
 import { canServeAirport, isAirportTrip } from '../shared/airport.mjs'
 import { served } from '../shared/rules.mjs'
 import { countLabel, getEstimate, ratesFor, rideRules, timeLabel, vehicleFor, vehicles } from './rides.js'
 
-function Route({ plan }) {
+function Route({ plan,parcel }) {
   return <div className="route-info">
     {plan.stops?.length ? <strong className="route-order">
       <span>Pickup · <b>{plan.pickup.name}</b></span>
       {plan.stops.map((stop,i)=><small key={i}>Stop {i+1} · <b>{stop.name}</b></small>)}
       <span>Destination · <b>{plan.dropoff.name}</b></span>
     </strong> : <strong>{plan.pickup.name} <ArrowRight size={17}/> {plan.dropoff.name}</strong>}
-    <small>{timeLabel(plan.when)} · {countLabel(plan.riders)}</small>
+    <small>{timeLabel(plan.when)} · {parcel?'1 parcel':countLabel(plan.riders)}</small>
   </div>
 }
 
@@ -30,19 +33,27 @@ export function rideOptions(plan) {
     .sort((a,b)=>a.quote.totalCents-b.quote.totalCents)
 }
 
-export function Prices({ plan, preferred, choose, changeRiders, editRoute, swap }) {
+export function Prices({ plan, kind='ride', preferred, choose, changeRiders, editRoute, swap }) {
   const { km, minutes } = estimateTrip(routePoints(plan))
   const airport = isAirportTrip(plan)
-  const options = rideOptions(plan)
+  const hours=kind==='rental'?minimumRentalHours(plan):0
+  const options = rideOptions(plan).filter(v=>kind!=='pool'||v.seats>plan.riders).map(v=>{
+    if(kind==='pool')return {...v,quote:customerFare(v.quote,poolOffer)}
+    if(hours)return {...v,quote:serviceFare(v.plan,v,{type:'rental',hours})}
+    return v
+  }).sort((a,b)=>a.quote.totalCents-b.quote.totalCents)
   if(!served(plan.pickup,rideRules))return <div className="empty">
     <h3>Outside our pickup area</h3>
     <p>Pickups are available in {rideRules.areas.map(a=>a.name).join(', ')}.</p>
     <button className="primary" onClick={editRoute}>Change pickup</button>
   </div>
   return <>
-    <div className="route-summary"><MapPinned size={24}/><Route plan={plan}/></div>
+    <div className="route-summary"><MapPinned size={24}/><Route plan={plan} parcel={kind==='parcel'}/></div>
     <SwapStops names={plan.stops?.map(stop=>stop.name) ?? []} destination={plan.dropoff.name} swap={swap}/>
     <div className="distance"><Clock3 size={16}/> About {minutes} min · {km} km</div>
+    {kind==='rental'&&<p className="note">Starting prices for {hours} {hours===1?'hour':'hours'}. Choose a duration at checkout.</p>}
+    {kind==='pool'&&<p className="note">Includes 20% off. Shared rides need room for at least one more passenger.</p>}
+    {kind==='bid'&&<p className="note">Choose a category to offer 80–120% of its regular fare.</p>}
     {airport && options.length>0 && <div className="airport-note"><Plane size={18} aria-hidden/>
       <span>Showing only rides available for airport trips. Each estimate includes the airport fee shown below.</span>
     </div>}

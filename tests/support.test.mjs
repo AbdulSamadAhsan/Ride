@@ -89,6 +89,7 @@ test('support rejects cross-site requests, non-JSON content and oversized bodies
 test('sensitive questions are kept out of Gemini', async () => {
   const { calls, send } = fixture()
   for (const question of [
+    'Carpool code ABCDEFGHJKLM', 'Pay for a share aBBc-dEf2xjkM_no', 'code is zwxjhmvqrsff',
     '123456', 'My code is 123 456', 'Finish with 012-345',
     'My pickup PIN is 1234', 'Email me at rider@example.invalid',
     'Call ۰۳۰۰ ۱۲۳۴۵۶۷', 'OTP ۱۱۲۲', 'نجی کوڈ ۱۲۳۴۵۶', 'رقم ٠٣٠٠١٢٣٤٥٦٧',
@@ -152,6 +153,14 @@ test('without a key the guide answers rider and driver questions locally', async
   assert.match((await send({ ...rider, question:'How can I dispute a fare?' })).data.answer, /10% penalty/)
   assert.match((await send({ ...rider, question:'I lost my phone' })).data.answer, /Report lost item/)
   assert.match((await send({ ...rider, question:'Book for someone else' })).data.answer, /Passenger pays.*Use my wallet.*remaining balance in cash/)
+  for (const [role,question,expected] of [
+    ['rider','Can passengers split a fare?',/Pay a fare share/],
+    ['rider','Can I bid for a fare or negotiate?',/80–120%/],
+    ['rider','How do I join a carpool?',/20% off/],
+    ['rider','Hourly rates?',/booked minutes/],
+    ['rider','How does parcel delivery work?',/Share end OTP/],
+    ['driver','Accept next ride?',/Find next ride/],
+  ])assert.match((await send({role,question})).data.answer,expected)
   assert.match((await send({ ...rider, question:'Can I top up with JazzCash?' })).data.answer, /Top up wallet.*admin verification.*cash top-up/i)
   assert.match((await send({ ...driver, question:'Waiting charges after arrival' })).data.answer, /started minute.*driver keeps/i)
   assert.match((await send({ ...driver, question:'My account is suspended' })).data.answer, /ends automatically.*admin can restore/i)

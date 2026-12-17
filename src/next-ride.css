@@ -1,0 +1,21 @@
+.next-ride>button{width:100%;display:flex;align-items:center;gap:14px;padding:16px 20px;text-align:start;color:var(--ink);border-radius:18px;background:#fff6dc;border:1px solid #f4d174}
+.next-ride>button:hover:enabled{background:#ffefbc}
+.next-ride-ready>button,.next-ride-ready>button:hover:enabled{color:#10533f;background:#eef9f5;border-color:#a5d9c7}
+.next-ride>button span{flex:1;overflow-wrap:anywhere}
+.next-ride>button svg{flex:none}
+.next-ride>button strong,.next-ride>button small{display:block}
+.next-ride>button small{font-size:13px;line-height:1.45;margin-top:2px}
+.next-ride-feed{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+.next-ride-count{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.next-ride-feed .dr-card{padding:16px;border-radius:18px}
+.next-ride-feed .dr-title h3{margin:0;font-size:18px}
+.next-ride-feed .dr-title{flex-wrap:wrap}
+.next-ride-feed .dr-offer .driver-earnings .dr-net{flex-wrap:wrap}
+.next-ride-feed section .primary{margin-top:12px}
+.next-ride-feed .dr-estimate{flex-wrap:wrap;gap:4px}
+@media(max-width:414px){
+  .next-ride-feed .dr-card{padding:12px}
+  .next-ride-feed .dr-meta{gap:6px 10px;font-size:14px}
+  .next-ride-feed .dr-offer{padding:10px}
+  .next-ride>button{padding:14px;gap:10px}
+}

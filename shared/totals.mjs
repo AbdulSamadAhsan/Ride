@@ -1,4 +1,4 @@
-import {isLiveRide} from './customer.mjs'
+import {isLiveRide,tripFareCents} from './customer.mjs'
 
 // Cash change is recorded on the paid receipt. It never enters fare or earnings
 // math. A missing cash amount means the driver collected the exact fare.
@@ -19,6 +19,18 @@ export function hasWalletCredit({status, fare}) {
 export function cashPortion(fare) {
   return fare.totalCents - (fare.walletPaidCents ?? 0)
 }
+
+// Earlier debts and tips belong to the booker. Divide the actual ride in
+// whole paisa, assigning any extra paisa in seat order for an exact total.
+export function splitAmounts(fare,count) {
+  const trip=tripFareCents(fare)
+  const each=Math.floor(trip/count)
+  return Array.from({length:count},(_,index)=>each+(index<trip%count?1:0)
+    +(index===0 ? fare.totalCents-trip : 0))
+}
+export const splitWalletTotal=(fare,count)=>splitAmounts(fare,count)[0]
+export const bookingWalletPaid=fare=>(fare.walletPaidCents??0)-(fare.passengerWalletCents??0)
+export const remainingCash=fare=>fare.paidAt ? 0 : cashPortion(fare)-(fare.splitCashCents??0)
 
 // Guest bookings require an explicit opt-in even for a partial balance.
 // On personal bookings a partial balance still applies automatically.
@@ -73,7 +85,7 @@ export function withTips(rides,office) {
 export function walletState(rides, now, transfers=[], profile) {
   let balance = 0
   for (const t of transfers) {
-    if (profile && t.profile===profile && t.status==='confirmed') balance += t.amountCents
+    if (profile && t.profile===profile && t.status==='confirmed') balance += t.amountCents-(t.distributedCents??0)
   }
   let reserved = 0
   for (const ride of rides) {
@@ -84,7 +96,8 @@ export function walletState(rides, now, transfers=[], profile) {
       for (const report of ride.cases ?? []) balance -= report.penalty?.walletPaidCents ?? 0
       balance += confirmedCash(ride)
       if (hasWalletCredit(ride)) balance += ride.fare.walletCreditCents
-      balance -= ride.fare?.walletPaidCents ?? 0
+      // Fellow passengers have their own separate, confirmed wallet entries.
+      if (ride.fare) balance -= bookingWalletPaid(ride.fare)
       // Only a legacy, separately sent tip is an additional wallet debit.
       balance -= ride.fare?.tipCents ?? 0
     } else if (ride.status === 'cancelled') {

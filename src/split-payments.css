@@ -1,0 +1,30 @@
+.sp-box{margin:16px 0;padding:14px 16px;border:1px solid #c9e3d6;border-radius:15px;background:#f3faf6;color:#143b2e;font-size:14px;line-height:1.45;overflow-wrap:anywhere;text-align:start}
+.sp-box p{margin:7px 0;color:#425a50;font-size:13px}
+.sp-box p:last-child{margin-bottom:0}
+.sp-choice label,.sp-open,.sp-line,.sp-line strong,.sp-settled,.sp-actions,.sp-action,.sp-invite{display:flex;align-items:center;gap:7px}
+.sp-choice label,.sp-open{font-weight:700;cursor:pointer}
+.sp-choice label svg,.sp-open svg,.sp-action svg{flex-shrink:0}
+.sp-choice input{margin-inline-start:auto;width:21px;height:21px;flex-shrink:0;accent-color:#146c50}
+.sp-line,.sp-actions,.sp-invite{flex-wrap:wrap}
+.sp-line{justify-content:space-between;margin:4px 0;font-variant-numeric:tabular-nums}
+.sp-line b,.sp-line strong{font-size:14px}
+.sp-share,.sp-info{margin-top:10px;padding-top:8px;border-top:1px solid #c9e3d6}
+.sp-invite{margin-top:7px}
+.sp-invite code{user-select:all;letter-spacing:.02em;padding:8px;background:white;border-radius:7px;font-size:14px}
+.sp-invite small{flex-basis:100%}
+.sp-action{border:1px solid #bfdccc;border-radius:10px;min-height:38px;padding:6px 10px;font-size:13px;line-height:1.35;background:white;color:#143b2e;font-weight:700;justify-content:center;text-align:start}
+.sp-action:hover{border-color:#146c50}
+.sp-action:disabled{opacity:.6}
+.sp-action.sp-yes{background:#145640;color:white;border-color:#145640}
+.sp-settled{color:#166d4d}
+.sp-confirm,.sp-pay input{border-radius:10px;border:1px solid #c9e3d6;padding:10px 12px;background:white;width:100%}
+.sp-confirm p{margin-top:0}
+.sp-pay{margin:0 0 12px;padding:0}
+.sp-open{padding:14px 16px;width:100%;font-size:14px;text-align:start}
+.sp-open svg:last-child{margin-inline-start:auto}
+.sp-open[aria-expanded=true] svg:last-child{transform:rotate(180deg)}
+.sp-pay>form,.sp-pay>p,.sp-pay>div{padding:0 16px 14px}
+.sp-pay input{margin:6px 0 3px;font-size:16px}
+.sp-pay .primary{width:100%;margin-top:9px;min-height:43px;height:auto;padding:10px}
+.sp-box .error{color:#a02717}
+@media(max-width:380px){.sp-box:not(.sp-pay){padding:12px}.sp-action{padding:6px 8px}}

@@ -1,0 +1,57 @@
+.bid-box {
+  margin:14px 0;
+  padding:15px;
+  border-radius:16px;
+  border:1px solid #bedecf;
+  background:#f2faf6;
+  color:var(--ink);
+  font-size:15px;
+  overflow-wrap:anywhere;
+}
+.bid-heading,.bid-price,.bid-expand,.bid-timer,.bid-picker label>span,.bid-price>div {
+  display:flex;
+  align-items:center;
+  gap:8px;
+}
+.bid-heading {font-size:16px;font-weight:750;letter-spacing:-.015em}
+.bid-heading svg {flex-shrink:0;color:#126247}
+.bid-box p {margin:6px 0 0;font-size:14px;line-height:1.5;color:#465650}
+.bid-box p.error {color:#ad2b21}
+.bid-picker {margin-top:13px}
+.bid-picker label {display:block;font-size:14px;font-weight:600}
+.bid-picker label b {font-size:18px}
+.bid-picker label>span,.bid-price,.bid-expand {justify-content:space-between}
+.bid-picker input[type=range] {
+  display:block;
+  width:100%;
+  height:36px;
+  margin:0;
+  padding:0;
+  border:none;
+  cursor:pointer;
+  accent-color:#087254;
+}
+.bid-presets {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.bid-presets button,.bid-expand {
+  background:white;
+  color:#14573f;
+  border:1px solid #b7d4c7;
+  border-radius:11px;
+  min-height:40px;
+  padding:6px 9px;
+  font-size:14px;
+  font-weight:700;
+}
+.bid-presets button[aria-pressed=true] {background:#11694e;border-color:#11694e;color:white}
+.bid-expand {width:100%;margin-top:10px;text-align:left}
+.bid-expand[aria-expanded=true] svg {transform:rotate(180deg)}
+.bid-price,.bid-price>div {flex-wrap:wrap;gap:4px 10px}
+.bid-price {margin-top:10px}
+.bid-price b {font-weight:750}
+.bid-price s {font-size:14px;color:#626c69}
+.bid-timer {color:#126247;gap:4px;font-weight:650;font-size:14px;font-variant-numeric:tabular-nums}
+.bid-counter {margin-top:11px;padding-top:1px;border-top:1px solid #c7dcd4}
+.bid-decision {margin-top:12px;display:flex;gap:8px;flex-wrap:wrap}
+.bid-box .bid-decision button {margin:0;min-height:44px;height:auto;padding:9px 12px;font-size:14px;flex:1 0 auto;max-width:100%;white-space:normal}
+.bid-box button:disabled {cursor:default;opacity:.6}
+.bid-box button:enabled:hover {filter:brightness(.95)}

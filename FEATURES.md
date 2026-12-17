@@ -12,6 +12,16 @@ This is a manual review by the fleet. Roam does not check a national registry, v
 
 The service validates upload sizes and file signatures and uses a separate AES-256-GCM key for each encrypted document. Private Vercel Blob stores the files outside the dispatch queue. Their keys are in the private account record. Keep both stores and their backups restricted. A person who obtains unrestricted access to both can decrypt files. Protect the storage token, limit staff access and set a retention policy before collecting real identity documents. Changing a vehicle or replacing a rejected document removes its key from the current account record and attempts to delete the previous file. Backups have a separate retention period.
 
+## Booking options
+
+Choose the service under **Where to?** or change it when reviewing a fare. Each option has its own confirmation. The original **Ride** remains the default.
+
+- **Ride → Split fare** appears at checkout with two or more riders. Each passenger can pay by wallet, cash or a combination. The booker covers earlier debts, the tip and any unpaid balance. Use **My rides → History → Pay a fare share** for a passenger wallet code.
+- **Bid fare** lets riders offer 80–120% of the regular fare before taxes. Drivers see net earnings and can accept or counter within the same range. A counteroffer lasts 30 seconds and needs the rider’s approval.
+- **Carpool** matches two signed-in bookings, publicly or by a single-use private invitation. Choose **Join a carpool** to browse or enter a code. Each booking receives 20% off its own ride fare. Both groups must fit in one vehicle. Each group has its own payment and end OTP.
+- **Hourly** reserves a vehicle for 1–9 whole hours. The quote uses the category’s per-minute rate for the reserved time plus base fare, planned distance and applicable charges. The clock starts at trip start.
+- **Parcel** sends an envelope, small bag or small box at the normal route fare. Only the assigned driver gets the recipient’s contact information. Share the end OTP privately with the recipient once they confirm delivery.
+
 ## Riders
 
 - **Change destination or stops** opens after driver acceptance. Review the updated quote and send the proposed route to the driver. Until the driver accepts, both parties keep the existing itinerary and fare. The pickup and reached stops cannot be edited.
@@ -21,11 +31,14 @@ The service validates upload sizes and file signatures and uses a separate AES-2
 - **My rides → History → Favourite drivers, blocks & reports** lists favourites, blocks and private report outcomes. Unblocking restores eligibility for future requests. Use Emergency SOS for immediate danger.
 - **Driver preferences** at confirmation can prioritize favourite drivers or the nearest available driver sharing GPS. Other eligible drivers get access after 30 seconds or a rejection. Without eligible location data, nearby priority falls back to everyone immediately. The women-only filter is based on voluntary driver self-identification and stays active for the entire search.
 - Scheduled bookings can start matching 15 minutes before pickup. Turn off automatic dispatch to offer the booking immediately. Drivers still need to accept. Fare comparison uses the selected category, route and applicable pickup rates. Intercity routes within Pakistan use the existing estimated 483 km route limit.
-- **Ride tools** includes monthly expenses, CSV export and a read-only offline history copy on this device. Save it only on a trusted device. Reconnect for live actions. **Print / Save PDF** uses the browser print dialog. Splitting a fare calculates equal shares and lets you share a request with friends. Only one booking wallet pays the ride.
+- **Ride tools** includes monthly expenses, CSV export and a read-only offline history copy on this device. Save it only on a trusted device. Reconnect for live actions. **Print / Save PDF** uses the browser print dialog. The reimbursement calculator remains available for ordinary receipts. Choose split payments during booking to settle passenger shares directly.
 - **Family & corporate groups** use one-time invitations. Only the owner can allocate an allowance to a member, subject to a configured per-transfer limit. Members keep separate balances. There is no open-ended permission to spend another member’s balance.
 - The language control provides English and Urdu for key rider flows and selected driver controls. Some secondary screens, admin controls, user content and service messages remain in their original language.
 
 ## Drivers
+
+- While safely parked during an active trip, open **Find next ride**. Accept one eligible pickup. A rider can cancel free or the driver can release it while the current trip continues. Contact and the cancellation clock start when Roam promotes the reservation after completion.
+- On a shared ride, **Switch to** opens the other booking. Arrival and start apply to both. Check that everyone is ready before starting. Verify each booking’s end OTP and settle each receipt separately.
 
 - **My vehicles** lets a driver register multiple vehicles and switch between rides. The active plate determines which registration proof is shown in **Documents**. Each vehicle keeps its own review status. Earnings and trip history stay with the driver.
 - When a rider requests a change, check the revised route and net earnings while safely parked. Select **Accept change** or **Decline change**. Reopen directions after accepting.
@@ -63,4 +76,4 @@ The service validates upload sizes and file signatures and uses a separate AES-2
 
 - The [backup and recovery guide](scripts/backup/README.md) covers encrypted Blob capture, verification, local recovery and a sample daily schedule. Set up a durable private backup host before enabling recurring capture. PostgreSQL installations need their own database backups plus private document storage.
 - SMS verification, reset email delivery, payment processing and automated bank transfers have no live provider configured. Use verified manual payment records. The web app is installable on supported phones. Native Android and iOS binaries are separate work.
-- Parcel delivery, hourly rentals, shared-ride matching and fare bidding are outside this release. They need agreed driver, passenger, pricing and cancellation rules.
+- Shared trips, negotiated fares and deliveries have fixed routes. Rentals permit driver-approved route edits within the reserved duration. Repeat schedules and passenger splits use separate regular bookings.
