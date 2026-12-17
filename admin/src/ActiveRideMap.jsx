@@ -10,7 +10,7 @@ const fresh=(ride,now)=>ride.status!=='searching'&&valid(ride.position)&&Number.
 
 // Project locally. Only ordinary map tile requests leave the admin page.
 // Dashed segments connect the itinerary and never imply a measured GPS path.
-function world({lon,lat}) {
+export function world({lon,lat}) {
   return {x:(lon+180)/360,y:(1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)/2}
 }
 function fit(points,width,height) {
@@ -20,7 +20,7 @@ function fit(points,width,height) {
   return {x:(west+east)/2,y:(north+south)/2,zoom:clamp(Math.log2(scale/256),3,14)}
 }
 
-function MapTiles({left,top,width,height,zoom,scale}) {
+export function MapTiles({left,top,width,height,zoom,scale}) {
   const [failed,fail]=useState(false)
   const z=Math.round(zoom),tiles=[],count=2**z,size=scale/count
   for(let x=Math.max(0,Math.floor(left/size));x*size<left+width && x<count;x++) {

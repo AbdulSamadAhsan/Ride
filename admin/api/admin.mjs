@@ -44,8 +44,8 @@ export function adminGateway(send) {
       if (action==='reviewCase') Object.assign(payload,{id,decision,resolution,replyAt,expectedRefundCents:body.expectedRefundCents})
       if (action==='adminRefundRide') Object.assign(payload,{id,amountCents:body.amountCents,reason:body.reason})
       if (action==='adminRegisterDriver') {
-        const {name,car,plate,vehicle}=body.driver??{}
-        Object.assign(payload,{email,password,gender:body.gender,driver:{name,car,plate,vehicle}})
+        const {name,car,plate,vehicle,busOnly}=body.driver??{}
+        Object.assign(payload,{email,password,gender:body.gender,driver:{name,car,plate,vehicle,busOnly}})
       }
       if (action==='setSuspension') {
         const {role,accountId,suspended,reason,durationMinutes,suspendedUntil,expectedChangedAt}=body
@@ -68,7 +68,7 @@ export function adminGateway(send) {
         const {id,revision,status,name,city,plate,driverId,capacity,fareCents,departsAt,stops}=body.trip??{}
         if(!Array.isArray(stops) || stops.length>20)return fail('Check the bus stops.',400)
         payload.trip={id,revision,status,name,city,plate,driverId,capacity,fareCents,departsAt,
-          stops:stops.map(stop=>({name:stop?.name,minutes:stop?.minutes}))}
+          stops:stops.map(stop=>({name:stop?.name,minutes:stop?.minutes,lat:stop?.lat,lon:stop?.lon}))}
       }
       if (action==='cancelBusTrip'||action==='advanceBusTrip') payload.expectedTicketCount=body.expectedTicketCount
       if (action==='cancelBusTrip') Object.assign(payload,{id,revision:body.revision})

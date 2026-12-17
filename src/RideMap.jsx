@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { CarFront, Minus, Plus, Scan } from 'lucide-react'
+import { BusFront, CarFront, Minus, Plus, Scan } from 'lucide-react'
 import './ride-map.css'
 
 const clamp = (n, min, max) => Math.max(min, Math.min(n, max))
@@ -34,9 +34,16 @@ function requestRoad(key) {
   return road
 }
 
-export function RideMap({ plan, searching, position, driverPosition, onRoad }) {
-  const { pickup, stops = [], dropoff } = plan
-  const locations = [pickup, ...stops, dropoff]
+export function BusMap({position,pickup}) {
+  const stop = Number.isFinite(pickup?.lat) && Number.isFinite(pickup?.lon) ? pickup : undefined
+  return <div className="bus-map"><RideMap bus plan={{pickup:stop}} driverPosition={position}/></div>
+}
+
+export function RideMap({ plan, searching, position, driverPosition, onRoad, bus=false }) {
+  // Live vehicle coordinates remain local to the map. A bus has no road
+  // request, and a stop without a pin must never appear at the driver's GPS.
+  const { pickup = driverPosition, stops = [], dropoff = pickup } = plan
+  const locations = bus ? [pickup] : [pickup, ...stops, dropoff]
   const key = locations.map(p => p.lon.toFixed(4) + ',' + p.lat.toFixed(4)).join(';')
   const via = stops.map((stop,i) => ' via stop ' + (i+1) + ' ' + stop.name).join('')
   const roundTrip = pickup.lat === dropoff.lat && pickup.lon === dropoff.lon
@@ -59,6 +66,7 @@ export function RideMap({ plan, searching, position, driverPosition, onRoad }) {
   }, [])
 
   useEffect(() => {
+    if (bus) return
     let active = true
     setCamera(undefined)
     setTilesFailed(false)
@@ -66,7 +74,11 @@ export function RideMap({ plan, searching, position, driverPosition, onRoad }) {
       if (active) setRoute({ key, road })
     })
     return () => { active = false }
-  }, [key])
+  }, [key,bus])
+
+  // Retry a failed basemap when the next live bus update arrives.
+  const busUpdate = bus && driverPosition.at
+  useEffect(() => { if (busUpdate) setTilesFailed(false) }, [busUpdate])
 
   const { width, height } = size
   const compact = height < 300 || width < 420
@@ -88,7 +100,7 @@ export function RideMap({ plan, searching, position, driverPosition, onRoad }) {
     bottom = Math.max(bottom, y)
   }
   const fit = Math.min(Math.max(40, width - (compact ? 104 : 154)) / (right - left),
-    Math.max(40, height - (compact ? 98 : 140)) / (bottom - top))
+    Math.max(40, height - (bus ? 126 : compact ? 98 : 140)) / (bottom - top))
   const autoZoom = clamp(Math.log2(fit / 256), 2, 17)
   const { zoom, x, y } = camera ?? { zoom: autoZoom, x: (left + right) / 2, y: (top + bottom) / 2 }
   const scale = 256 * 2 ** zoom
@@ -125,14 +137,15 @@ export function RideMap({ plan, searching, position, driverPosition, onRoad }) {
     setCamera({ zoom: clamp(zoom + delta, 2, 19), x, y })
   }
   function pin([px, py], first) {
-    const label = roundTrip ? 'Pickup & drop-off' : first ? 'Pickup' : 'Drop-off'
+    const label = bus ? 'Pickup' : roundTrip ? 'Pickup & drop-off' : first ? 'Pickup' : 'Drop-off'
     const align = px > width / 2 - 20 ? 'left' : 'right'
     const labelWidth = roundTrip ? 175 : 112
     const crowded = stopPixels.some(([sx, sy]) => Math.abs(py-sy) < 36 &&
       Math.abs(px-sx) < labelWidth && (align === 'left' ? sx < px : sx > px))
-    return <span className={'rm-pin ' + (roundTrip ? 'rm-from rm-to' : first ? 'rm-from' : 'rm-to')} style={{ left: px, top: py }} title={label}>
+    return <span className={'rm-pin ' + (!bus && roundTrip ? 'rm-from rm-to' : first ? 'rm-from' : 'rm-to')} style={{ left: px, top: py }} title={label}>
+      {bus && <b className={py < driverPixel[1] ? 'above' : 'below'}>Pickup</b>}
       {first && searching && <i className="rm-search"/>}
-      {!compact && !crowded && <b className={align}>{label}</b>}
+      {!bus && !compact && !crowded && <b className={align}>{label}</b>}
     </span>
   }
   // A trip may visit a location more than once. Keep all visit numbers
@@ -145,14 +158,18 @@ export function RideMap({ plan, searching, position, driverPosition, onRoad }) {
     else markers.set(key,{point,visits:[index+1]})
   })
   const status = [
-    tilesFailed && 'Map unavailable',
-    road === undefined ? 'Loading route…' : !road && 'Direct line only',
+    tilesFailed && (bus ? 'Bus GPS · ' + driverPosition.lat + ', ' + driverPosition.lon : 'Map unavailable'),
+    !bus && (road === undefined ? 'Loading route…' : !road && 'Direct line only'),
   ].filter(Boolean).join(' · ')
 
+  const vehicleLabel = bus ? 'Bus location' : 'Driver location'
+  const Vehicle = bus ? BusFront : CarFront
+  const busLabel = bus && 'Live bus location at ' + driverPosition.lat + ', ' + driverPosition.lon +
+    (plan.pickup ? '. Pickup at ' + pickup.name : '')
   const riderLabel = position ? '. Rider location at latitude ' + position.lat.toFixed(5) +
     ', longitude ' + position.lon.toFixed(5) : ''
   return <div className={'rm-map' + (compact ? ' rm-compact' : '')} ref={map} role="region"
-    aria-label={'Trip map from ' + pickup.name + via + ' to ' + dropoff.name + riderLabel + (driver ? '. Driver location shown' : '')}>
+    aria-label={busLabel || 'Trip map from ' + pickup.name + via + ' to ' + dropoff.name + riderLabel + (driver ? '. Driver location shown' : '')}>
     {width > 0 && <>
       <div className="rm-move" aria-hidden="true" style={{touchAction: camera ? 'none' : 'pan-y'}}
         onPointerDown={e => {
@@ -174,7 +191,7 @@ export function RideMap({ plan, searching, position, driverPosition, onRoad }) {
         }}
         onPointerCancel={e => {drag.current = null; e.currentTarget.style.transform = ''}}>
         <div className="rm-tiles">{tiles}</div>
-        <svg width="100%" height="100%" fill="none" strokeLinejoin="round" strokeLinecap="round">
+        {!bus && <svg width="100%" height="100%" fill="none" strokeLinejoin="round" strokeLinecap="round">
           {road ? <>
             <path d={'M' + from + 'L' + pixel(path[0]) + 'M' + to + 'L' + pixel(path[path.length-1])}
               stroke="#292929" strokeWidth="3" strokeDasharray="2 5"/>
@@ -182,8 +199,8 @@ export function RideMap({ plan, searching, position, driverPosition, onRoad }) {
             <polyline points={points} stroke="#171a1c" strokeWidth="7.5"/>
             <polyline points={points} stroke="#ffc328" strokeWidth="3.5"/>
           </> : <polyline points={points} stroke="#25282a" strokeDasharray="5 7" strokeWidth="3.5"/>}
-        </svg>
-        {pin(from, true)}
+        </svg>}
+        {plan.pickup && pin(from, true)}
         {!roundTrip && pin(to, false)}
         {[...markers].map(([key,{point:[px,py],visits}])=>{
           const diameter = compact ? 24 : 30
@@ -195,8 +212,8 @@ export function RideMap({ plan, searching, position, driverPosition, onRoad }) {
         })}
         {riderPixel && <span className="rm-rider" title="Rider location"
           style={{left:riderPixel[0],top:riderPixel[1]}}/>}
-        {driverPixel && <span className="rm-driver" role="img" aria-label="Driver location" title="Driver location"
-          style={{left:driverPixel[0],top:driverPixel[1]}}><CarFront size={18} aria-hidden/></span>}
+        {driverPixel && <span className="rm-driver" role="img" aria-label={vehicleLabel} title={vehicleLabel}
+          style={{left:driverPixel[0],top:driverPixel[1]}}><Vehicle size={18} aria-hidden/></span>}
       </div>
       {status && <span role="status" className="rm-status">{status}</span>}
       <div className="rm-controls">

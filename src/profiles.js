@@ -8,6 +8,9 @@ const accountKey = 'roam.driver.account.2'
 export const driverKey = (token) => 'roam.driver.profile.1.' + token
 const validToken = (token) => !!token && /^[a-f0-9]{64}$/.test(token)
 const validCategory = (value) => Number.isSafeInteger(value) && value >= 0
+const validVehicle = driver => driver.busOnly===true
+  ? driver.vehicle===null && driver.plate==='' && driver.car==='Bus'
+  : validCategory(driver.vehicle)
 const storageError = 'Couldn’t save your profile. Allow browser storage and check available space.'
 
 function personal(value) {
@@ -53,8 +56,8 @@ export async function driverToken(plate) {
 }
 
 // Explicitly limit the fields that leave this device when accepting a ride.
-export function publicDriver({name,plate,car,vehicle}) {
-  return {name,plate,car,vehicle}
+export function publicDriver({name,plate,car,vehicle,busOnly}) {
+  return {name,plate,car,vehicle,...(busOnly===true && {busOnly:true})}
 }
 
 const serializeDriver = (driver) => JSON.stringify({...personal(driver),...publicDriver(driver)})
@@ -63,7 +66,7 @@ export function loadDriver(token) {
   try {
     const value = JSON.parse(localStorage.getItem(driverKey(token)) || 'null')
     if (value && typeof value.name === 'string' && typeof value.plate === 'string' &&
-        typeof value.car === 'string' && validCategory(value.vehicle)) {
+        typeof value.car === 'string' && validVehicle(value)) {
       return {...personal(value), ...publicDriver(value)}
     }
   } catch { /* Fall back to the existing tab session. */ }
@@ -97,8 +100,10 @@ export function restoreAccount() {
     if (typeof value?.key === 'string' && /^ds_[a-f0-9]{64}$/.test(value.key) &&
         validToken(value.token) && typeof value.email === 'string' && value.expiresAt > Date.now() &&
         (!value.persistent || deviceSession('driver')?.key===value.key) &&
-        value.driver?.name && validCategory(value.driver.vehicle)) {
-      return {...value,driver:loadDriver(value.token) ?? value.driver}
+        value.driver?.name && validVehicle(value.driver)) {
+      const local=loadDriver(value.token)
+      // Use the signed-in account type, even if the local profile is stale.
+      return {...value,driver:local && local.busOnly===value.driver.busOnly ? local : value.driver}
     }
     sessionStorage.removeItem(accountKey)
   } catch { /* Signing in still works when this browser blocks storage. */ }

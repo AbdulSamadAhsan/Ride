@@ -9,6 +9,7 @@ const amounts = new Intl.NumberFormat('en-PK')
 const withPaisa = new Intl.NumberFormat('en-PK',{minimumFractionDigits:2,maximumFractionDigits:2})
 export const money = (cents)=>'Rs '+(cents%100?withPaisa:amounts).format(cents/100)
 export const ref = (id)=>'#'+id.slice(0,8).toUpperCase()
+export const busDriverRef = id=>'#'+id.slice(-8).toUpperCase()
 export const cashCollectors={company:'Roam office',driver:'Ride driver'}
 const dateFormat=(options)=>new Intl.DateTimeFormat('en-GB',{...options,timeZone:'Asia/Karachi'})
 export const shortDay=dateFormat({day:'numeric',month:'short'}).format

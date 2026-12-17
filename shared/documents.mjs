@@ -114,6 +114,7 @@ export async function handleDocuments({storage,archive,authenticate,fleetId,body
         if(!upload) return response(driverView(user))
         if(isSuspended(user,time)) return fail('This account is suspended. Contact Roam support.',403)
         if(!kinds.includes(kind))return fail('Select a document type.')
+        if (kind==='vehicle' && user.driver.busOnly)return fail('Your bus is assigned on each departure.',403)
         if (kind==='vehicle' && (user.otherVehicles?.length || body.expectedPlate!==undefined) &&
             body.expectedPlate!==user.driver.plate) return fail(staleVehicle,409)
         const existing=user.documents?.[kind]

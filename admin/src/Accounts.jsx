@@ -1,19 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
-import { CarFront, ChevronLeft, ChevronRight, CircleAlert, Inbox, LoaderCircle, Search, SquareCheck, UserRound, UserRoundPlus, Wallet, X } from 'lucide-react'
+import { BusFront, CarFront, ChevronLeft, ChevronRight, CircleAlert, Inbox, LoaderCircle, Search, SquareCheck, UserRound, UserRoundPlus, Wallet, X } from 'lucide-react'
 import { AccessError, adminAccounts, setSuspension } from './client.js'
 import { pickupFields, pickupTimestamp } from '../../shared/pakistan-time.mjs'
 import { Dialog } from './Dialog.jsx'
-import { matches, money, ref, stamp } from './model.js'
+import { busDriverRef, matches, money, ref, stamp } from './model.js'
 import { WalletCredit } from './WalletCredit.jsx'
 import { RegisterDriver } from './RegisterDriver.jsx'
 import './accounts.css'
 
 const pageSize=12
 const expired='Your session ended. Sign in again.'
-const roleName=(account)=>account.role==='driver'?'Driver':'Rider'
+const roleName=account=>account.busOnly?'Bus driver':account.role==='driver'?'Driver':'Rider'
+const accountRef=account=>account.busOnly?busDriverRef(account.id):ref(account.id)
 
 function Identity({account}) {
-  const Icon=account.role==='driver'?CarFront:UserRound
+  const Icon=account.busOnly?BusFront:account.role==='driver'?CarFront:UserRound
   return <div className="access-identity">
     <span className={'access-icon '+account.role}><Icon size={19} aria-hidden/></span>
     <div><b dir="auto">{account.name}</b><small dir="ltr">{account.email}</small></div>
@@ -59,11 +60,12 @@ function AccessDialog({account,access,logout,close,updated}) {
     <form className="access-form" onSubmit={submit} aria-busy={busy}>
       <div className="access-summary">
         <Identity account={account}/>
-        <small>{roleName(account)} · {ref(account.id)}{account.plate&&' · '+account.plate}</small>
+        <small>{roleName(account)} · {accountRef(account)}{account.plate&&' · '+account.plate}</small>
       </div>
       {suspend?<>
+        {account.busOnly?<p>Suspension blocks access to bus departures, including boarding in progress. Use Bus routes to manage an affected trip.</p>:
         <p>This {roleName(account).toLowerCase()} can still finish an existing trip. Suspension blocks other sign-ins,
-          profile changes and {account.role==='driver'?'new ride requests':'new bookings and wallet top-ups'}.</p>
+          profile changes and {account.role==='driver'?'new ride requests':'new bookings and wallet top-ups'}.</p>}
         <label>Suspension duration
           <select disabled={busy} value={duration} onChange={e=>{setDuration(e.target.value);setError('')}}>
             <option value="">Until manually restored</option>
@@ -92,7 +94,7 @@ function AccessDialog({account,access,logout,close,updated}) {
       </>:<>
         {account.suspendedUntil&&<p>Access will return automatically on {stamp(account.suspendedUntil)}. You can restore it now.</p>}
         {account.reason&&<p><b>Suspension reason</b><br/><bdi>{account.reason}</bdi></p>}
-        <p>This {roleName(account).toLowerCase()} can sign in again and {account.role==='driver'?'accept':'book'} new rides.</p>
+        <p>This {roleName(account).toLowerCase()} can sign in again and {account.busOnly?'manage assigned departures':account.role==='driver'?'accept new rides':'book new rides'}.</p>
       </>}
       {error&&<p className="form-error" role="alert">{error}</p>}
       <div className="access-actions">
@@ -162,8 +164,8 @@ export function Accounts({access,logout,refreshKey,initialRole='',categories,onD
     const timeout=setTimeout(()=>setSuccess(''),5500)
     return ()=>clearTimeout(timeout)
   },[success])
-  const rows=accounts.filter(a=>(!role||a.role===role)&&(!status||a.suspended===(status==='suspended'))&&
-    matches(query,a.name,a.email,a.plate,a.id,ref(a.id)))
+  const rows=accounts.filter(a=>(!role||(role==='bus'?a.busOnly:a.role===role))&&(!status||a.suspended===(status==='suspended'))&&
+    matches(query,a.name,a.email,a.plate,a.id,accountRef(a),roleName(a)))
   const first=Math.max(0,Math.min(offset,Math.floor((rows.length-1)/pageSize)*pageSize))
   const filtered=!!(query||role||status)
   const visible=rows.slice(first,first+pageSize)
@@ -179,6 +181,7 @@ export function Accounts({access,logout,refreshKey,initialRole='',categories,onD
           placeholder="Name, email, plate or ID" onChange={e=>{setQuery(e.target.value);setOffset(0)}}/></label>
         <select aria-label="Account role" value={role} onChange={e=>{setRole(e.target.value);setOffset(0)}}>
           <option value="">All roles</option><option value="rider">Riders</option><option value="driver">Drivers</option>
+          <option value="bus">Bus drivers</option>
         </select>
         <select aria-label="Account status" value={status} onChange={e=>{setStatus(e.target.value);setOffset(0)}}>
           <option value="">All statuses</option><option value="active">Active</option><option value="suspended">Suspended</option>
@@ -194,7 +197,7 @@ export function Accounts({access,logout,refreshKey,initialRole='',categories,onD
           <div className="access-grid thead" aria-hidden><span>Account</span><span>Role</span><span>Access</span><span/></div>
           {visible.map(a=><article key={a.role+a.id} className="access-grid" aria-label={roleName(a)+' '+a.email}>
             <Identity account={a}/>
-            <div className="access-role">{roleName(a)} · {ref(a.id)}{a.plate&&<small>{a.plate}</small>}</div>
+            <div className="access-role">{roleName(a)} · {accountRef(a)}{a.plate&&<small>{a.plate}</small>}</div>
             <div className="access-state">
               <span className={'status '+(a.suspended?'s-rejected':'s-confirmed')}>{a.suspended?'Suspended':'Active'}</span>
               <small>{a.changedAt?(a.suspended?'Suspended ':a.autoRestored?'Auto-restored ':'Restored ')+stamp(a.changedAt):'Joined '+stamp(a.createdAt)}</small>
@@ -224,12 +227,12 @@ export function Accounts({access,logout,refreshKey,initialRole='',categories,onD
       close={refresh=>{setRegistering(false);if(refresh)setRetry(n=>n+1)}}
       registered={(next,account)=>{
         setAccounts(next)
-        setRole('driver')
+        setRole(account.busOnly?'bus':'driver')
         setStatus('')
         setQuery('')
         setOffset(0)
         setRegistering(false)
-        setSuccess('Driver registered. '+account.name+' can sign in with '+account.email+'.')
+        setSuccess(roleName(account)+' registered. '+account.name+' can sign in with '+account.email+'.')
         window.scrollTo(0,0)
         void onDriverAdded()
       }}/>}

@@ -2,7 +2,8 @@ import { useRef, useState } from 'react'
 import { AccessError, adminRegisterDriver } from './client.js'
 import { Dialog } from './Dialog.jsx'
 
-export function RegisterDriver({access,categories,logout,close,registered}) {
+export function RegisterDriver({access,categories,logout,close,registered,dedicatedBus=false}) {
+  const [busOnly,setBusOnly]=useState(dedicatedBus)
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState('')
   const sending=useRef(false)
@@ -14,11 +15,15 @@ export function RegisterDriver({access,categories,logout,close,registered}) {
     const email=fields.get('email').trim().toLowerCase()
     const password=fields.get('password')
     const gender=fields.get('gender')
-    const driver={name:fields.get('name').trim(),plate:fields.get('plate').trim().toUpperCase(),
+    const name=fields.get('name').trim()
+    if(!name)return setError('Enter the driver’s first name.')
+    const driver=busOnly?{name,busOnly:true}:{name,plate:fields.get('plate').trim().toUpperCase(),
       car:fields.get('car').trim(),vehicle:Number(fields.get('vehicle'))}
-    if(!driver.name||!driver.car)return setError('Enter the driver’s first name and vehicle details.')
-    if(!/^[\p{L}\p{N}]+$/u.test(driver.plate.normalize('NFKC').replace(/[\s-]/g,''))) {
-      return setError('Use letters, numbers, spaces and hyphens for the number plate.')
+    if(!busOnly) {
+      if(!driver.car)return setError('Enter the vehicle details.')
+      if(!/^[\p{L}\p{N}]+$/u.test(driver.plate.normalize('NFKC').replace(/[\s-]/g,''))) {
+        return setError('Use letters, numbers, spaces and hyphens for the number plate.')
+      }
     }
     if(password.trim().length<6||password.length>128) {
       return setError('Use 6–128 characters for the password. Leading and trailing spaces do not count toward the minimum.')
@@ -30,7 +35,7 @@ export function RegisterDriver({access,categories,logout,close,registered}) {
     try {
       const next=await adminRegisterDriver(access,{email,password,gender,driver})
       const account=next.find(row=>row.role==='driver'&&row.email===email)
-      if(!account)throw new Error('Couldn’t confirm the new driver. Refresh accounts before trying again.')
+      if(!account||!!account.busOnly!==busOnly)throw new Error('Couldn’t confirm the new driver. Refresh accounts before trying again.')
       registered(next,account)
     } catch(e) {
       if(e instanceof AccessError)logout(e.message)
@@ -41,10 +46,17 @@ export function RegisterDriver({access,categories,logout,close,registered}) {
     }
   }
   const dismiss=()=>{if(!sending.current)close(!!error)}
-  return <Dialog title="Register driver" close={dismiss} busy={busy}>
+  return <Dialog title={dedicatedBus?'Add bus driver':'Register driver'} close={dismiss} busy={busy}>
     <form className="access-form driver-registration" onSubmit={submit} autoComplete="off" aria-busy={busy}>
       <fieldset disabled={busy}>
         <legend>Driver details</legend>
+        {!dedicatedBus&&<label>Driver type
+          <select value={busOnly?'bus':'ride'} onChange={e=>{setBusOnly(e.target.value==='bus');setError('')}}>
+            <option value="ride">Ride driver</option>
+            <option value="bus">Bus driver</option>
+          </select>
+        </label>}
+        {busOnly&&<p className="registration-bus">Bus drivers work on scheduled departures only. Assign the bus and plate under Bus routes.</p>}
         <div className="registration-pair">
           <label>First name<input name="name" required maxLength={40} dir="auto"/></label>
           <label>Gender (optional)
@@ -61,7 +73,7 @@ export function RegisterDriver({access,categories,logout,close,registered}) {
           minLength={6} maxLength={128} aria-describedby="registration-password-hint"/></label>
         <small id="registration-password-hint">Use 6–128 characters. Share the sign-in details privately with the driver.</small>
       </fieldset>
-      <fieldset disabled={busy}>
+      {!busOnly&&<fieldset disabled={busy}>
         <legend>Vehicle details</legend>
         <label>Colour, make and model<input name="car" required maxLength={60} placeholder="White Suzuki Alto" dir="auto"/></label>
         <div className="registration-pair">
@@ -72,7 +84,7 @@ export function RegisterDriver({access,categories,logout,close,registered}) {
             </select>
           </label>
         </div>
-      </fieldset>
+      </fieldset>}
       {error&&<p role="alert" className="form-error">{error}</p>}
       <div className="access-actions">
         <button type="button" className="secondary" disabled={busy} onClick={dismiss}>Cancel</button>

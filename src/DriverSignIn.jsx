@@ -1,4 +1,4 @@
-import {tr} from './language.mjs'
+import {currentLanguage,tr} from './language.mjs'
 import { useEffect, useState } from 'react'
 import { ArrowRight, Eye, EyeOff, History, LockKeyhole, Mail, RefreshCw } from 'lucide-react'
 import { dispatch } from './dispatch.js'
@@ -80,7 +80,10 @@ export function DriverSignIn({onConnect,suggested,initialError}) {
     <div className="wrap">
       <form className="dr-sign-in" onSubmit={submit} onChange={()=>setError('')} aria-busy={!!pending}>
         <h1>{tr('Drive with Roam')}</h1>
-        <p>{tr(register?'Create a driver account for your vehicle.':'Sign in to receive ride requests or view past trips.')}</p>
+        <p>{tr(register?'Create a driver account for your vehicle.':'Sign in to receive ride requests or view past trips.')}
+          {!register && (currentLanguage()==='ur'
+            ? ' بس ڈرائیور یہاں منتظم کا دیا ہوا اکاؤنٹ استعمال کریں۔'
+            : ' Bus drivers, use the account your admin created.')}</p>
         <div className="dr-auth-switch" role="group" aria-label={tr('Driver account')}>
           <button type="button" disabled={!!pending} aria-pressed={!register} onClick={()=>switchMode(false)}>{tr('Sign in')}</button>
           <button type="button" disabled={!!pending} aria-pressed={register} onClick={()=>switchMode(true)}>{tr('Register')}</button>

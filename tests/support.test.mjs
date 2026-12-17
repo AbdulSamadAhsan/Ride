@@ -246,3 +246,11 @@ test('bus questions use the scheduled cash boarding flow for the correct role',a
   assert.match(passenger.data.answer,/up to six seats.*cash.*My rides → Bus tickets/)
   assert.match(captain.data.answer,/Bus departures.*Check ticket.*cash/)
 })
+
+test('bus tracking guidance covers pickup estimates and driver consent separately',async()=>{
+  const {send}=fixture({env:{}})
+  const passenger=await send({...rider,question:'Where can I see the ETA of my bus?'})
+  const captain=await send({...driver,question:'How do I share GPS on my bus?'})
+  assert.match(passenger.data.answer,/My rides → Bus tickets.*GPS pickup estimate.*scheduled pickup/)
+  assert.match(captain.data.answer,/Share bus location.*Stop bus location/)
+})

@@ -1,3 +1,4 @@
+import {revokeLocation,trackingSession} from './bus-tracking.mjs'
 import {reservedNext} from './next-ride.mjs'
 import {poolEligible,poolLock} from './pool.mjs'
 import {createHash,randomBytes} from 'node:crypto'
@@ -41,6 +42,12 @@ export function setAvailability(snapshot,identity,time,online,{signingOut=false}
     online=true
   }
   const book=snapshot.office??={cases:[],payments:[]}
+  if(signingOut) {
+    const locationSession=trackingSession(sessionHash)
+    for(const trip of book.busTrips??[]) {
+      if(trip.driverHash===owner && trip.locationSession===locationSession)revokeLocation(trip)
+    }
+  }
   const valid=new Set(sessions.map(s=>sessionId(s.hash)))
   // A passive poll can overlap a login on another device. It may update
   // only its own session, never erase a newer sibling or its offline marker.
@@ -128,8 +135,11 @@ export function canReceiveOffer(snapshot,ride,owner,driver,time) {
   return offer?.owner===owner && offer.plate===driver?.plate && canAssign(snapshot,ride,owner,driver,time)
 }
 
-export function pauseOffers(snapshot,owner) {
+export function pauseOffers(snapshot,owner,busId) {
   const book=snapshot.office
+  for(const trip of book?.busTrips??[]) {
+    if(trip.id!==busId && trip.driverHash===owner && trip.locationSession)revokeLocation(trip)
+  }
   if(book?.available)book.available=book.available.filter(d=>d.driverHash!==owner)
   if(book?.onlineDrivers)book.onlineDrivers=book.onlineDrivers.filter(d=>d.owner!==owner)
   withdrawProposals(snapshot,owner)

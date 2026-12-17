@@ -1,4 +1,5 @@
 import {accessStatus,isSuspended,suspensionDeadline} from './suspension.mjs'
+import {trackingSession} from './bus-tracking.mjs'
 import {sanitizeSubscription} from './call-push.mjs'
 import {audit} from './audit.mjs'
 import {createHash, randomBytes, scrypt, timingSafeEqual} from 'node:crypto'
@@ -58,7 +59,14 @@ function registrationGender(value) {
   if (value==null || value==='') return undefined
   return ['male','female','other'].includes(value) ? value : null
 }
+// Dedicated drivers use the bus assigned to each departure. They have
+// no private car, matching category or plate claim in the ride fleet.
+function busDriverDetails(input) {
+  const name=riderName(input.name)
+  return name ? {name,busOnly:true,car:'Bus',plate:'',vehicle:null} : null
+}
 function driverDetails(input,catalog) {
+  if(input?.busOnly)return null
   const text=(v,n)=>typeof v==='string' && v.trim().length<=n && !/[\x00-\x1f\x7f-\x9f]/.test(v) ? v.trim() : ''
   const name=text(input?.name,40),car=text(input?.car,60),plate=text(input?.plate,16).toUpperCase()
   const vehicle=input?.vehicle
@@ -242,6 +250,7 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
       const auth=session(data,'driver',body,time,request)
       if(!auth)return expired()
       const {record,user}=auth
+      if(user.driver.busOnly)return fail('Bus drivers do not receive ride requests.',403)
       const current=record.rideAlerts
       if(!writing)return respond({enabled:!!current,muted:current?.muted===true})
       if(muting && typeof body.muted!=='boolean')return fail('Choose whether to mute ride alerts.')
@@ -285,7 +294,7 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
     for(const s of data.sessions) {
       if(s.role!=='driver' || !s.rideAlerts || !(s.until>time) || !identifier(s.hash))continue
       const user=users.get(s.id)
-      if(!user?.driver || isSuspended(user,time))continue
+      if(!user?.driver || user.driver.busOnly || isSuspended(user,time))continue
       const subscription=sanitizeSubscription(s.rideAlerts.subscription)
       if(!subscription)continue
       const {name,car,plate,vehicle}=user.driver
@@ -314,7 +323,7 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
     const {data}=await storage.read(false)
     const time=now()
     const user=data.users.find(u=>u.owner===owner)
-    if(!user || isSuspended(user,time))return
+    if(!user || user.driver.busOnly || isSuspended(user,time))return
     const sessions=driverSessions(data,user,time)
     if(!sessions.length || (checkSessions && !checkSessions(sessions,user.driver)))return
     const {name,car,plate,vehicle}=user.driver
@@ -328,7 +337,7 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
     const access=session(data,'admin',body,time,request)
     if(!access || access.staffRole)return expired()
     return data.users.filter(u=>!isSuspended(u,time)).map(u=>({
-      id:fleetId('driver',u),owner:u.owner,name:u.driver.name,plate:u.driver.plate,
+      id:fleetId('driver',u),owner:u.owner,name:u.driver.name,plate:u.driver.plate,...(u.driver.busOnly && {busOnly:true}),
     }))
   }
   async function busDriverActive(owner) {
@@ -347,14 +356,14 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
       if (!signedIn.has(s.id)) signedIn.set(s.id,[])
       signedIn.get(s.id).push(s.hash)
     }
-    return data.users.filter(user=>signedIn.has(user.id) && !isSuspended(user,time))
+    return data.users.filter(user=>!user.driver.busOnly && signedIn.has(user.id) && !isSuspended(user,time))
       .map(user=>({driverId:fleetId('driver',user),owner:user.owner,driver:user.driver,sessions:signedIn.get(user.id)}))
   }
   function directory(data) {
     const time=now()
     const accounts=['rider','driver'].flatMap(role=>records(data,role).map(user=>({
       id:fleetId(role,user),role,name:user.driver?.name ?? user.name ?? '',
-      email:user.email,plate:user.driver?.plate,createdAt:user.createdAt,
+      email:user.email,plate:user.driver?.plate,createdAt:user.createdAt,...(user.driver?.busOnly && {busOnly:true}),
       ...accessStatus(user,time),
     })))
     return respond({now:time,accounts:accounts.sort((a,b)=>b.createdAt-a.createdAt)})
@@ -386,7 +395,7 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
     return {owner:user.owner,profile:user.profile}
   }
   function driverTaken(data,email,driver,legacyOwner) {
-    return email===admin || plateTaken(data,driver.plate) ||
+    return email===admin || (!driver.busOnly && plateTaken(data,driver.plate)) ||
       data.users.some(u=>u.email===email || (legacyOwner && u.owner===legacyOwner))
   }
   async function garage(body,request,hasTrip,catalog) {
@@ -397,6 +406,7 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
       const auth=session(data,'driver',body,now(),request)
       if (!auth) return expired()
       const {user}=auth
+      if (user.driver.busOnly) return fail('Your bus is assigned on each departure.',403)
       if (!writing) return respond(vehicleList(user))
       if (isSuspended(user,now())) return suspendedAccount()
       if (user.driver.plate!==expectedPlate) return fail(staleVehicle,409)
@@ -440,7 +450,9 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
         const gender=registrationGender(body.gender)
         if (!email || !validPassword(body.password)) return fail('Enter a valid email and a password of 6 to 128 characters.')
         if (gender===null) return fail('Choose a gender or leave it blank.')
-        const driver=driverDetails(body.driver,await loadCatalog?.() ?? defaultCatalog)
+        const driver=body.driver?.busOnly===true ? busDriverDetails(body.driver)
+          : driverDetails(body.driver,await loadCatalog?.() ?? defaultCatalog)
+        if (!driver && body.driver?.busOnly) return fail('Enter the bus driver’s name (up to 40 characters).')
         if (!driver) return fail('Check the driver’s name, vehicle, plate and ride type.')
         if (driverTaken(data,email,driver)) return fail('This driver email or number plate is already registered.',409)
         // Never import browser history or issue a driver session from the
@@ -485,7 +497,18 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
     if(auth.staffRole)return {staffRole:auth.staffRole,staffId:auth.staffId}
     if(role==='admin' && body.action==='adminOverview')return {pendingDocuments:pendingDocuments(data),accountActivity:data.audit}
     const restriction=isSuspended(auth.user,now()) ? {suspended:true} : {}
-    if(role==='rider') return {...restriction,owner:auth.user.owner,profile:auth.user.profile,name:auth.user.name}
+    if(role==='rider') {
+      const rider={...restriction,owner:auth.user.owner,profile:auth.user.profile,name:auth.user.name}
+      // Check the sharing device against this same account snapshot. A
+      // revoked login or suspension hides GPS even before the fix expires.
+      if(body.action==='busTickets' && !rider.suspended)rider.canTrackBus=(owner,session)=>{
+        const driver=data.users.find(u=>u.owner===owner)
+        const time=now()
+        return !!driver && !isSuspended(driver,time) &&
+          driverSessions(data,driver,time).some(s=>trackingSession(s.hash)===session)
+      }
+      return rider
+    }
     return auth.user ? {...restriction,owner:auth.user.owner,driver:auth.user.driver,sessionHash:auth.hash,
       sessions:driverSessions(data,auth.user,now())} : {}
   }
@@ -675,6 +698,7 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
       if(resume||logout||update) {
         const auth=session(data,role,body,time,request)
         if(!auth) return expired()
+        if (update && auth.user.driver?.busOnly) return fail('Your bus is assigned on each departure.',403)
         if (update && isSuspended(auth.user,time)) return suspendedAccount()
         if(resume) {
           const {record,user}=auth

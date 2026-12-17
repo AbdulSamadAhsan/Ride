@@ -93,3 +93,30 @@ dialog:has(.bd-panel) .modal-header h2{font-size:clamp(21px,5.2vw,26px)}
   .bd-launch{padding-inline:10px;gap:6px}
   .bd-panel .primary,.bd-panel .secondary{font-size:14px;padding-inline:8px}
 }
+.bd-location{
+  display:grid;grid-template-columns:minmax(0,1fr);gap:7px;padding:13px;
+  border-radius:14px;background:#eff5f9;color:#173e50;font-size:14px;overflow-wrap:anywhere
+}
+.dr-profile .bd-location{width:100%;margin-top:8px}
+.bd-location[data-live=true]{background:#e7f6ee;color:#124d34}
+.bd-location strong{display:flex;align-items:center;gap:6px}
+.bd-location p,.modal-wrap .bd-location p:not(.error){font-size:13px;line-height:1.45;color:inherit}
+.bd-location p[role=status]{font-weight:700}
+.bd-location button{
+  border-radius:11px;min-height:44px;background:white;font-size:14px;font-weight:700;
+  padding:8px 11px;border:1px solid #183c4620
+}
+.bd-location button:hover{background:#fcfcf9;border-color:currentColor}
+.bd-location button:disabled{cursor:progress;opacity:.6}
+@media(max-width:760px){.dr-profile .bd-location{margin-top:0}}
+.dr-view.bd-dashboard{max-width:680px}
+.bd-dashboard .dr-heading{justify-content:space-between}
+.bd-dashboard .dr-message{margin-bottom:12px}
+.bd-desk{padding:24px;background:white;border:1px solid var(--line);border-radius:22px}
+.bd-desk h2{display:flex;align-items:center;gap:9px;font-size:22px}
+.bd-desk .bd-empty p{max-width:350px;margin-inline:auto}
+@media(max-width:480px){
+  .bd-desk{padding:16px;border-radius:18px}
+  .bd-desk h2{font-size:19px}
+  .bd-dashboard .dr-heading{gap:10px 6px}
+}

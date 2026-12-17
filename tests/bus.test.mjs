@@ -30,8 +30,8 @@ async function post(handler,body,expected=200) {
   const data=JSON.parse(raw)
   assert.ok([].concat(expected).includes(response.status),body.action+' HTTP '+response.status+' '+(data.error??''))
   assert.match(response.headers.get('cache-control'),/no-store/)
-  if(!/^(register|login|createStaff|adminAccounts|setSuspension|adminCreditWallet)/.test(body.action)) {
-    assert.doesNotMatch(raw,/"(?:owner|historyOwner|driverHash|sessionHash|profile|riderId|riderKey|token|key|requestId|email|password)"\s*:/)
+  if(!/^(register|login|resumeDriver|createStaff|adminAccounts|adminRegisterDriver|setSuspension|adminCreditWallet)/.test(body.action)) {
+    assert.doesNotMatch(raw,/"(?:owner|historyOwner|driverHash|sessionHash|locationSession|profile|riderId|riderKey|token|key|requestId|email|password)"\s*:/)
     if(!['bookBus','busTickets'].includes(body.action))assert.doesNotMatch(raw,/"code"\s*:/)
   }
   if(!response.ok)assert.equal(typeof data.error,'string')
@@ -53,8 +53,9 @@ async function register() {
   const drivers=[],riders=[]
   for(const name of ['Zain','Amir']) {
     const driver={name,plate:'TEST-'+name.toUpperCase(),car:'Silver sedan',vehicle:0}
-    const {token:id,key}=await post(dispatch,{action:'registerDriver',email:name+'@example.test',password:token(),driver})
-    drivers.push({name,plate:driver.plate,auth:{token:id,key}})
+    const login={email:name+'@example.test',password:token()}
+    const {token:id,key}=await post(dispatch,{action:'registerDriver',...login,driver})
+    drivers.push({name,plate:driver.plate,auth:{token:id,key},login})
   }
   for(const name of ['Hassan','Mariam','Sana']) {
     const {token:id,key}=await post(dispatch,{action:'registerRider',name,email:name+'@example.test',password:token()})
@@ -97,7 +98,7 @@ async function fixture() {
   const next=(trip,stopIndex,expected)=>drive(crew[0],'nextBusStop',{id:trip.id,stopIndex},expected)
   const board=(ticket,fields={},expected)=>drive(crew[0],'boardBus',{...boarding(ticket),...fields},expected)
   return {send,admin,drive,rider,schedule,book,tickets,save,publish,begin,next,board,crew,riders,staffKey,
-    version:()=>queue.version,lose:n=>{conflicts=n},now,advance:minutes=>{time+=minutes*minute}}
+    version:()=>queue.version,lose:n=>{conflicts=n},now,advance:minutes=>{time+=minutes*minute},tick:ms=>{time+=ms}}
 }
 
 test('Roam Bus starts empty, drafts stay private and an admin can publish and revise a departure',async()=>{
@@ -431,4 +432,271 @@ test('a bus driver’s delayed location update cannot take priority over availab
   const {ride:{id}}=await f.send({...ride(),priority:'nearby'})
   assert.deepEqual((await f.drive(driver,'list')).rides,[])
   assert.deepEqual((await f.drive(other,'list')).rides.map(r=>r.id),[id])
+})
+
+const pinnedStops=[
+  {...stops[0],lat:24.8585,lon:67.0201},
+  {...stops[1],lat:24.9,lon:67.0756},
+  {...stops[2],lat:24.9378,lon:67.1124},
+]
+const gps={lat:24.8662,lon:67.0327,accuracy:22}
+const tracking=(trip,fields={})=>({id:trip.id,revision:trip.revision,version:trip.locationVersion??0,
+  ...(!fields.stop && gps),...fields})
+const noTracking=data=>assert.doesNotMatch(JSON.stringify(data),/"(?:busPosition|pickupEta)"|24\.8662|67\.0327/)
+
+test('the owner can add optional stop pins, with paired Pakistan coordinates carried through the gateway',async()=>{
+  const f=await fixture()
+  const pin=fields=>[stops[0],{...stops[1],...fields},stops[2]]
+  for(const point of [{lat:24.9},{lon:67.0756},{lat:0,lon:0},{lat:24.9,lon:'67.0756'},{lat:91,lon:67.0756}]) {
+    await f.admin('saveBusTrip',{trip:route(f.crew[0].id,{stops:pin(point)})},400)
+  }
+  const trip=await f.publish({stops:pin({...pinnedStops[1],note:'Private'})})
+  const expected=[stops[0],pinnedStops[1],stops[2]]
+  assert.deepEqual(trip.stops,expected)
+  assert.deepEqual((await f.schedule()).trips[0].stops,expected)
+  await f.book(f.riders[0],trip)
+  assert.deepEqual((await f.tickets(f.riders[0]))[0].trip.stops,expected)
+})
+
+test('only the assigned driver can share a recent, accurate fix in the dispatch window',async()=>{
+  const f=await fixture()
+  const [driver,other]=f.crew
+  const [rider,stranger]=f.riders
+  const trip=await f.publish({stops:pinnedStops,departsAt:start+31*minute})
+  await f.book(rider,trip)
+  const share=(fields,expected)=>f.drive(driver,'busLocation',tracking(trip,fields),expected)
+  const version=f.version()
+  await share({},409)
+  f.advance(1)
+  await f.drive(other,'busLocation',tracking(trip),404)
+  await f.rider(rider,'busLocation',tracking(trip),401)
+  await share({revision:trip.revision+1},409)
+  for(const bad of [{lat:0,lon:0},{lat:100},{lon:'67'},{accuracy:0},{accuracy:250.01},{accuracy:null}])
+    await share(bad,400)
+  assert.equal(f.version(),version)
+  const before=(await f.tickets(rider))[0]
+  assert.equal(before.busPosition,undefined)
+  assert.equal(before.pickupEta.source,'schedule')
+  assert.equal(before.pickupEta.at,trip.departsAt)
+  f.advance(29)
+  assert.deepEqual(await share({at:start,extra:'omit'}),{updated:true,version:0})
+  const [ticket]=await f.tickets(rider)
+  assert.deepEqual(ticket.busPosition,{...gps,at:f.now()})
+  assert.equal(ticket.pickupEta.source,'gps')
+  assert.equal(ticket.pickupEta.updatedAt,f.now())
+  assert.ok(ticket.pickupEta.at>=f.now())
+  const driverBoard=await f.drive(driver,'driverBusTrips')
+  assert.equal(driverBoard.trips[0].sharingLocation,true)
+  assert.equal(driverBoard.trips[0].locationVersion,0)
+  noTracking(ticket.trip)
+  for(const view of [driverBoard,await f.schedule(),await f.admin('adminBusTrips'),await f.tickets(stranger),
+    await f.drive(other,'driverBusTrips'),await f.rider(rider,'riderHistory')])noTracking(view)
+})
+
+test('location is throttled, expires at one minute, and a stale sender cannot undo stop sharing',async()=>{
+  const f=await fixture()
+  const [driver]=f.crew
+  const [rider]=f.riders
+  const trip=await f.publish({stops:pinnedStops})
+  await f.book(rider,trip)
+  const share=(fields,expected)=>f.drive(driver,'busLocation',tracking(trip,fields),expected)
+  const ticket=async()=>(await f.tickets(rider))[0]
+  const manifest=async()=>(await f.drive(driver,'driverBusTrips')).trips[0]
+  await share({accuracy:250})
+  f.tick(9999)
+  await share({},429)
+  f.tick(1)
+  await share()
+  const position={...gps,at:f.now()}
+  f.tick(59999)
+  assert.deepEqual((await ticket()).busPosition,position)
+  assert.equal((await manifest()).sharingLocation,true)
+  f.tick(1)
+  assert.equal((await ticket()).busPosition,undefined)
+  assert.equal((await ticket()).pickupEta.source,'schedule')
+  assert.ok(!(await manifest()).sharingLocation)
+  await share()
+  f.lose(1)
+  assert.deepEqual(await share({stop:true}),{updated:true,version:1})
+  assert.equal((await ticket()).busPosition,undefined)
+  assert.equal((await manifest()).locationVersion,1)
+  await share({},409)
+  f.tick(10000)
+  await share({version:1})
+  await share({stop:true},409)
+  assert.equal((await ticket()).busPosition.at,f.now())
+})
+
+test('boarding, missed pickups and reaching a destination independently control each rider’s live access',async()=>{
+  const f=await fixture()
+  const [first,later,missed]=f.riders
+  const trip=await f.publish()
+  const boardingNow=await f.book(first,trip,{to:1})
+  const boardingLater=await f.book(later,trip,{from:1})
+  await f.book(missed,trip,{seats:[2]})
+  const share=expected=>f.drive(f.crew[0],'busLocation',tracking(trip),expected)
+  const ticket=async rider=>(await f.tickets(rider))[0]
+  f.advance(21)
+  await f.begin(trip)
+  assert.equal((await ticket(first)).pickupEta.source,'arrived')
+  assert.equal((await ticket(later)).pickupEta.source,'progress')
+  await share()
+  await f.board(boardingNow)
+  const aboard=await ticket(first)
+  assert.equal(aboard.status,'boarded')
+  assert.equal(aboard.pickupEta,undefined)
+  assert.equal(aboard.busPosition.at,f.now())
+  await f.next(trip,0)
+  for(const rider of [first,missed])noTracking(await ticket(rider))
+  const atStop=await ticket(later)
+  assert.equal(atStop.pickupEta.source,'arrived')
+  assert.equal(atStop.busPosition.at,f.now())
+  await f.board(boardingLater)
+  f.advance(9)
+  await share()
+  assert.equal((await ticket(later)).busPosition.at,f.now())
+  await f.next(trip,1)
+  noTracking(await ticket(later))
+  await share(409)
+})
+
+test('passenger and operator cancellations immediately hide even a fresh fix',async()=>{
+  const f=await fixture()
+  const [first,second]=f.riders
+  const trip=await f.publish()
+  const {id}=await f.book(first,trip)
+  await f.book(second,trip,{seats:[2]})
+  await f.drive(f.crew[0],'busLocation',tracking(trip))
+  noTracking(await f.rider(first,'cancelBusTicket',{id}))
+  noTracking(await f.tickets(first))
+  assert.equal((await f.tickets(second))[0].busPosition.at,f.now())
+  await f.admin('cancelBusTrip',{id:trip.id,revision:trip.revision})
+  noTracking(await f.tickets(second))
+  await f.drive(f.crew[0],'busLocation',tracking(trip),409)
+})
+
+test('drivers may not transmit another rider’s trip or another active bus location',async()=>{
+  const f=await fixture()
+  const [driver]=f.crew
+  const first=await f.publish({departsAt:start+minute})
+  const second=await f.publish({departsAt:start+29*minute})
+  await f.book(f.riders[0],second)
+  await f.drive(driver,'busLocation',tracking(second))
+  const {ride:{id}}=await f.send(ride())
+  await f.drive(driver,'list',{sessionAvailability:true,expectedPlate:driver.plate})
+  await f.drive(driver,'accept',{id})
+  assert.equal((await f.tickets(f.riders[0]))[0].busPosition,undefined)
+  const assigned=(await f.drive(driver,'driverBusTrips')).trips.find(t=>t.id===second.id)
+  assert.equal(assigned.locationVersion,1)
+  const share=()=>f.drive(driver,'busLocation',tracking(assigned),409)
+  await share()
+  await f.drive(driver,'cancelDriver',{id})
+  await f.begin(first)
+  await share()
+  assert.equal((await f.tickets(f.riders[0]))[0].busPosition,undefined)
+})
+
+test('an owner can register a bus-only driver without a car and assign a different bus on each departure',async()=>{
+  const f=await fixture()
+  const driver={name:'Sara',busOnly:true}
+  const credentials={email:'bus@example.test',password:token()}
+  const registration={driver,...credentials}
+  await f.send({action:'registerDriver',...registration},[400,403])
+  await f.send({action:'adminRegisterDriver',key:f.staffKey,...registration},[401,403])
+  const result=await f.admin('adminRegisterDriver',registration)
+  assert.doesNotMatch(JSON.stringify(result),/"(?:token|key|password|session|driverHash|owner)"\s*:/)
+  const account=result.accounts.find(a=>a.email===credentials.email)
+  assert.equal(account.role,'driver')
+  assert.equal(account.busOnly,true)
+  assert.ok((await f.admin('adminAccounts')).accounts.find(a=>a.id===account.id).busOnly)
+  // Bus-only accounts have no default plate, so registering another must
+  // not trigger a false duplicate plate conflict.
+  await f.admin('adminRegisterDriver',{email:'coach@example.test',password:token(),driver:{name:'Omar',busOnly:true}})
+  const directory=(await f.admin('adminBusTrips')).drivers
+  assert.equal(directory.find(d=>d.id===account.id).busOnly,true)
+  const trip=await f.publish({driverId:account.id})
+  const second=await f.publish({driverId:account.id,plate:'BUS-202',departsAt:start+90*minute})
+  const session=await f.send({action:'loginDriver',...credentials})
+  const profile={...driver,plate:'',car:'Bus',vehicle:null}
+  assert.deepEqual(session.driver,profile)
+  const captain={auth:{token:session.token,key:session.key}}
+  const board=await f.drive(captain,'driverBusTrips')
+  assert.deepEqual(board.trips.map(t=>t.plate),[trip.plate,second.plate])
+  const fake={plate:'CAR-777',car:'White Suzuki',name:driver.name,vehicle:0}
+  await f.drive(captain,'uploadDocument',{kind:'vehicle'},403)
+  for(const action of ['list','updateDriver','addVehicle'])
+    await f.drive(captain,action,{driver:fake,vehicle:0,expectedPlate:'',sessionAvailability:true},403)
+  const {ride:{id}}=await f.send(ride())
+  await f.drive(captain,'accept',{id,driver:fake,vehicle:0},403)
+  assert.ok(!(await f.admin('adminLiveRides')).drivers.some(d=>d.driverId===account.id))
+  const passenger=await f.book(f.riders[0],trip)
+  assert.equal(passenger.trip.plate,trip.plate)
+  await f.begin(trip,captain)
+  await f.drive(captain,'busLocation',tracking(trip))
+  assert.equal((await f.tickets(f.riders[0]))[0].busPosition.at,f.now())
+  const checked=await f.drive(captain,'boardBus',boarding(passenger))
+  assert.equal(checked.trips[0].collectedCents,passenger.totalCents)
+  // Resuming upgrades the short-lived test login to a remembered session.
+  assert.deepEqual((await f.drive(captain,'resumeDriver')).driver,profile)
+  await f.drive(captain,'driverBusTrips',{},401)
+})
+
+test('live position belongs to one signed-in device and ends when that device signs out',async()=>{
+  const f=await fixture()
+  const [phone]=f.crew
+  const {token,key}=await f.send({action:'loginDriver',...phone.login})
+  const tablet={auth:{token,key}}
+  const trip=await f.publish()
+  await f.book(f.riders[0],trip)
+  const position=async()=>(await f.tickets(f.riders[0]))[0].busPosition
+  await f.drive(phone,'busLocation',tracking(trip))
+  f.tick(15000)
+  await f.drive(tablet,'busLocation',tracking(trip),409)
+  await f.drive(tablet,'logoutDriver',{sessionAvailability:true})
+  assert.equal((await position()).at,start)
+  await f.drive(phone,'logoutDriver',{sessionAvailability:true})
+  assert.equal(await position(),undefined)
+  await f.drive(phone,'busLocation',tracking(trip),401)
+})
+
+test('switching sharing devices requires an explicit stop even when the previous fix has expired',async()=>{
+  const f=await fixture()
+  const [phone]=f.crew
+  const {token,key}=await f.send({action:'loginDriver',...phone.login})
+  const tablet={auth:{token,key}}
+  const trip=await f.publish()
+  const share=(driver,fields,expected)=>f.drive(driver,'busLocation',tracking(trip,fields),expected)
+  await share(phone)
+  f.advance(1)
+  const [stale]=(await f.drive(tablet,'driverBusTrips')).trips
+  assert.equal(stale.sharingLocation,false)
+  assert.equal(stale.locationOnOtherDevice,true)
+  await share(tablet,{},409)
+  await share(tablet,{stop:true})
+  await share(tablet,{version:1})
+  f.advance(1)
+  await share(phone,{},409)
+  await share(phone,{version:1},409)
+  await share(tablet,{version:1})
+})
+
+test('suspending a passenger or sharing driver hides live GPS on already-issued tickets',async()=>{
+  const f=await fixture()
+  const [rider,other]=f.riders
+  const [driver]=f.crew
+  const trip=await f.publish({stops:pinnedStops})
+  await f.book(rider,trip)
+  await f.book(other,trip,{seats:[2]})
+  await f.drive(driver,'busLocation',tracking(trip))
+  const ticket=async passenger=>(await f.tickets(passenger))[0]
+  const account=(await f.admin('adminAccounts')).accounts.find(a=>a.role==='rider' && a.name===rider.name)
+  const suspend=(role,accountId)=>f.admin('setSuspension',{role,accountId,suspended:true,reason:'Registration review'})
+  assert.equal((await ticket(rider)).pickupEta.source,'gps')
+  await suspend('rider',account.id)
+  assert.equal((await ticket(rider)).busPosition,undefined)
+  assert.equal((await ticket(rider)).pickupEta.source,'schedule')
+  assert.equal((await ticket(other)).busPosition.at,f.now())
+  await suspend('driver',driver.id)
+  assert.equal((await ticket(other)).busPosition,undefined)
+  await f.drive(driver,'busLocation',tracking(trip),403)
 })

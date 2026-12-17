@@ -815,6 +815,7 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, reviewEn
     }
     // Check restrictions on every use of an existing session. Active rides
     // retain status, contact, safety, completion and payment capabilities.
+    if (isDriver && identity?.driver?.busOnly) return fail('Open Bus departures to manage your assigned buses.',403)
     const restricted = () => fail('This account is suspended. Contact Roam support.',403)
     if (identity?.suspended && [...splitRiderActions,'findPools','acceptNext','counterFare','takeCounter','create','accept','reject','requestTopUp','tipDriver','requestCashTopUp','requestPayout','presence'].includes(action)) return restricted()
     // Use the registered profile for offers and assignments. A stale page

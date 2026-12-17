@@ -146,3 +146,18 @@ test('remembered driver accounts require a current handle and stale edits cannot
   assert.equal(restoreAccount(),null)
   assert.equal(tab.getItem('roam.driver.account.2'),null)
 })
+
+test('a bus driver session survives refresh without a car and ignores a stale regular profile', async t=>{
+  const {restoreAccount,rememberAccount}=await import('../src/profiles.js')
+  const {local,tab}=fixture(t)
+  const bus={name:'Sam',busOnly:true,plate:'',car:'Bus',vehicle:null}
+  const current={token,driver:bus,email:'bus@example.test',key:'ds_'+'e'.repeat(64),expiresAt:Date.now()+86_400_000,persistent:true}
+  assert.equal(rememberAccount(current,true),true)
+  assert.deepEqual(publicDriver(loadDriver(token)),bus)
+  assert.deepEqual(publicDriver(restoreAccount().driver),bus)
+  local.setItem(driverKey(token),JSON.stringify(publicInfo))
+  assert.deepEqual(restoreAccount().driver,bus)
+  // A regular driver still needs a valid vehicle category.
+  tab.setItem('roam.driver.account.2',JSON.stringify({...current,driver:{...bus,busOnly:false}}))
+  assert.equal(restoreAccount(),null)
+})

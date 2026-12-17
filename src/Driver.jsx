@@ -186,8 +186,9 @@ function RequestCard({ ride:bookedRide, pending, act, chat, auth, refresh, plate
 
 export function useDriver(driverMode, riderRide, onChange) {
   const [session, setSession] = useState(restoreAccount)
+  const busOnly=session?.driver.busOnly===true
   const [busDuty,setBusDuty]=useState(false)
-  const [offline,setOffline]=useState(()=>!!session && isOffline(session.token))
+  const [offline,setOffline]=useState(()=>!!session && !busOnly && isOffline(session.token))
   const [checkAssignment,setCheckAssignment]=useState(offline)
   const [signInError,setSignInError] = useState('')
   const [offers, setOffers] = useState([])
@@ -209,14 +210,14 @@ export function useDriver(driverMode, riderRide, onChange) {
   // A private offer may refer to a ride already seen in the general inbox.
   const bellOffers=useMemo(()=>offers.map(offer=>offer.manualOfferId
     ? {...offer,id:offer.id+'.'+offer.manualOfferId} : offer),[offers])
-  const rideBell = useDriverBell(!!session && !offline,bellOffers,driverMode,trip?.id)
+  const rideBell = useDriverBell(!!session && !busOnly && !offline,bellOffers,driverMode && !busOnly,trip?.id)
   const [checkout, setCheckout] = useState()
   const [notice, setNotice] = useState('')
   const [connectionError, setConnectionError] = useState('')
   const [pending, setPending] = useState(false)
   const [signingOut,setSigningOut]=useState(false)
   const [availabilityError,setAvailabilityError]=useState('')
-  const [loading, setLoading] = useState(!!session)
+  const [loading, setLoading] = useState(!!session && !busOnly)
   const [attempt, setAttempt] = useState(0)
   const [chatOpen,setChatOpen] = useState(false)
   const tripId = trip?.id
@@ -232,7 +233,7 @@ export function useDriver(driverMode, riderRide, onChange) {
   const callDelay = trip?.call ? trip.call.answered ? 3000 : 1300 : 0
   const riderOffer = riderRide?.status === 'searching' ? offerKey(riderRide) : null
   const profile = session && {...session.driver,...trip?.driver}
-  const tools = useDriverTools(session?.token,offline,tripId)
+  const tools = useDriverTools(busOnly ? undefined : session?.token,offline || busOnly,tripId)
   const sequence = useRef(0)
   const sessionRef = useRef(session)
   useEffect(()=>{sessionRef.current=session},[session])
@@ -292,7 +293,7 @@ export function useDriver(driverMode, riderRide, onChange) {
   }
 
   useEffect(()=>{
-    if (!session) return
+    if (!session || busOnly) return
     const sync = (event) => {
       if (event.key===offlineKey(session.token)) {
         const next=isOffline(session.token)
@@ -316,7 +317,8 @@ export function useDriver(driverMode, riderRide, onChange) {
   },[session,offline,checkAssignment,tripId])
 
   useEffect(() => {
-    if (!session || pending) return
+    // Dedicated bus accounts read only their assigned departures.
+    if (!session || busOnly || pending) return
     if (offline && !checkAssignment && !tripId) {
       // Another tab may have paused requests during a profile update.
       setLoading(false)
@@ -562,10 +564,10 @@ export function useDriver(driverMode, riderRide, onChange) {
 
   function connect(current,historyOnly) {
     setSignInError('')
-    rememberAvailability(current.token,historyOnly)
-    setOffline(historyOnly)
-    setCheckAssignment(historyOnly)
-    setLoading(true)
+    if (!current.driver.busOnly) rememberAvailability(current.token,historyOnly)
+    setOffline(historyOnly && !current.driver.busOnly)
+    setCheckAssignment(historyOnly && !current.driver.busOnly)
+    setLoading(!current.driver.busOnly)
     if (!rememberAccount(current,true)) setNotice('Browser storage is unavailable. Sign in again after a refresh.')
     setSession(current)
   }
@@ -624,6 +626,7 @@ export function useDriver(driverMode, riderRide, onChange) {
     catch (reason) {setNotice(message(reason))}
   }
   function refresh() {
+    if (busOnly) return
     if (offline) setCheckAssignment(true)
     setLoading(true)
     setAttempt(a => a+1)
@@ -663,10 +666,10 @@ export function Driver({account, riding, suggested}) {
     {!profile ? <DriverSignIn onConnect={(current,historyOnly)=>{
       connect(current,historyOnly)
       setHistory(historyOnly)
-    }} suggested={suggested} initialError={account.signInError}/> : <main className="dr-view">
+    }} suggested={suggested} initialError={account.signInError}/> : <main className={'dr-view'+(profile.busOnly?' bd-dashboard':'')}>
       <div className="dr-heading">
-        <h1>{tr('Driver dashboard')}</h1>
-        {!trip && <div className="dr-availability">
+        <h1>{profile.busOnly ? (currentLanguage()==='ur'?'بس ڈرائیور ڈیش بورڈ':'Bus driver dashboard') : tr('Driver dashboard')}</h1>
+        {!trip && !profile.busOnly && <div className="dr-availability">
           {account.rideBell}
           <button disabled={pending || loading} onClick={toggleAvailability} className={'dr-off'+(offline?' dr-online':'')}>
             <Power size={17}/>{tr(offline?'Go online':'Go offline')}
@@ -677,7 +680,10 @@ export function Driver({account, riding, suggested}) {
         </button>
       </div>
       {account.availabilityError && <p className="dr-warning dr-shift-error" role="alert">{account.availabilityError}</p>}
-      <div className="dr-grid">
+      {profile.busOnly ? <>
+        {notice && <p className="dr-message" role="status">{notice}</p>}
+        <BusDriver key={auth.token} auth={auth} dedicated initialHistory={history} onChange={refresh}/>
+      </> : <div className="dr-grid">
         <aside className="dr-profile">
           <div className="dr-preview" style={{background:vehicle.color}}><Car index={profile.vehicle} template={vehicle.template}/></div>
           <div className="dr-identity">
@@ -761,13 +767,13 @@ export function Driver({account, riding, suggested}) {
             </div>}
           </div>
         </section>
-      </div>
+      </div>}
     </main>}
     {auth && showVehicles && !trip && <DriverVehicles key={auth.token} request={account.vehicleRequest}
       activePlate={profile.plate} busy={loading || pending} close={()=>setShowVehicles(false)}
       documents={()=>{setShowVehicles(false);setDocuments(true)}} edit={()=>{setShowVehicles(false);setEditing(profile)}}/>}
     {auth && documents && <DriverDocuments key={auth.token} auth={auth} plate={profile.plate} close={()=>setDocuments(false)}/>}
-    {auth && history && <Modal title="Ride history" close={()=>setHistory(false)}>
+    {auth && !profile.busOnly && history && <Modal title="Ride history" close={()=>setHistory(false)}>
       <RideHistory driver={auth} onUpdate={onPaid}/>
     </Modal>}
     {auth && checkout && <ReceiptDialog key={checkout.id} driver={auth} ride={checkout} close={dismiss} onUpdate={onPaid}/>}

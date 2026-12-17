@@ -6,6 +6,7 @@ import {
 import {pickupFields} from '../shared/pakistan-time.mjs'
 import {dispatch,newToken} from './dispatch.js'
 import {money} from './Earnings.jsx'
+import {BusTracking} from './BusTracking.jsx'
 import {clock, dateStamp, pakistanFormat} from './time.js'
 import './bus-booking.css'
 
@@ -39,7 +40,10 @@ function useBusFeed(action,token,interval,initialTicket) {
       setData(result)
       setError('')
     } catch(err) {
-      if(current===version.current)setError(err.message)
+      if(current===version.current) {
+        if(err.status===401||err.status===403)setData(null)
+        setError(err.message)
+      }
     } finally {
       if(current===version.current) {
         setLoading(false)
@@ -66,10 +70,10 @@ function useBusFeed(action,token,interval,initialTicket) {
     version.current++
     pending.current=false
     setLoading(false)
-    setData(prev=>({...prev,tickets:prev.tickets.map(t=>t.id===ticket.id?ticket:t)}))
+    setData(prev=>prev&&({...prev,tickets:prev.tickets.map(t=>t.id===ticket.id?ticket:t)}))
     void refresh()
   }
-  return {data,now:Date.now()+offset,refresh,replace,error,loading}
+  return {data,offset,now:Date.now()+offset,refresh,replace,error,loading}
 }
 
 // Keep scrolling local to the modal when moving between long seat lists and tickets.
@@ -183,6 +187,7 @@ function BusPass({ticket,feed,token}) {
         <span>Show this code only to your driver when boarding.</span>
       </div>}
     </div>
+    {active(ticket)&&feed.data?.now!=null&&<BusTracking ticket={ticket} offset={feed.offset}/>}
     <Timetable trip={trip}/>
     {error&&<div className="rb-error" role="alert">{error}</div>}
     {canCancel&&(confirm?<div className="rb-confirm">
@@ -197,7 +202,7 @@ function BusPass({ticket,feed,token}) {
 function MyTickets({account,initial,findBus}) {
   const [chosen,setChosen]=useState(initial?.id)
   const top=useTop(chosen)
-  const feed=useBusFeed('busTickets',account.id,chosen?10000:30000,initial)
+  const feed=useBusFeed('busTickets',account.id,chosen?8000:30000,initial)
   const tickets=feed.data?.tickets??[]
   const ticket=tickets.find(t=>t.id===chosen)
   const ordered=[...tickets].sort((a,b)=>Number(active(b))-Number(active(a))||

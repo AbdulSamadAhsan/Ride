@@ -5,6 +5,7 @@ import { dispatch } from './dispatch.js'
 import { money } from './Earnings.jsx'
 import { Modal } from './Shared.jsx'
 import { clock, dateStamp } from './time.js'
+import { BusLocation, useBusLocation } from './BusLocation.jsx'
 import './bus-driver.css'
 
 const tripLabels={scheduled:'Scheduled',boarding:'Boarding',completed:'Completed',cancelled:'Cancelled'}
@@ -189,10 +190,10 @@ function Advance({trip,busy,submit,back}) {
   </>
 }
 
-function DriverSchedule({auth,close,onChange}) {
+function DriverSchedule({auth,close,onChange,location,dedicated,initialHistory=false}) {
   const [data,setData]=useState()
   const [selected,setSelected]=useState()
-  const [history,setHistory]=useState(false)
+  const [history,setHistory]=useState(initialHistory)
   const [task,setTask]=useState()
   const [saving,setSaving]=useState(false)
   const [error,setError]=useState('')
@@ -210,11 +211,12 @@ function DriverSchedule({auth,close,onChange}) {
     try {
       const result=await dispatch({...auth,action:'driverBusTrips'})
       if (version!==request.current) return
+      location.observe(result)
       setData(result)
       setLoadError('')
     } catch (reason) {
       if (version!==request.current) return
-      if (reason.status===401 || reason.status===403) setData(undefined)
+      if (reason.status===401 || reason.status===403) {location.observe();setData(undefined)}
       setLoadError(reason.message)
     }
   }
@@ -241,6 +243,7 @@ function DriverSchedule({auth,close,onChange}) {
     try {
       const result=await dispatch({...auth,action,id:trip.id,...fields})
       if (request.current!==version) return
+      location.observe(result)
       setData(result)
       setTask(undefined)
       setLoadError('')
@@ -248,7 +251,7 @@ function DriverSchedule({auth,close,onChange}) {
       if (action==='startBusTrip' || (action==='nextBusStop' && trip.stopIndex+2===trip.stops.length)) onChange()
     } catch (reason) {
       if (request.current!==version) return
-      if (reason.status===401 || reason.status===403) setData(undefined)
+      if (reason.status===401 || reason.status===403) {location.observe();setData(undefined)}
       setError(reason.message)
     } finally {
       writing.current=false
@@ -278,14 +281,14 @@ function DriverSchedule({auth,close,onChange}) {
     panel.current.closest('dialog')?.scrollTo(0,0)
   },[selected,task,error,message])
 
-  return <Modal title={title} close={()=>{if (!writing.current) close()}} back={selected?back:undefined}>
-    <div className="bd-panel" ref={panel}>
+  const content=<div className="bd-panel" ref={panel}>
       <div className="bd-toolbar">
         <span>{task ? trip?.name ?? 'Bus trip' : 'Pakistan time · PKT'}</span>
         <button type="button" className="circle" aria-label="Refresh bus departures" disabled={saving} onClick={load}>
           <RefreshCw size={17} aria-hidden/>
         </button>
       </div>
+      <BusLocation location={location} trip={!task && trip} now={data?.now}/>
       {loadError && <p role="alert" className="bd-warning">{loadError} Refresh to check the latest schedule.</p>}
       {error && <p role="alert" className="bd-warning">{error}</p>}
       {message && <p role="status" className="bd-success">{message}</p>}
@@ -300,17 +303,31 @@ function DriverSchedule({auth,close,onChange}) {
         : <Trip trip={trip} now={data.now} busy={saving} submit={submit}
           verify={ticketId=>changeTask({ticketId})} advance={()=>changeTask({})}/>}
     </div>
-  </Modal>
+  if (dedicated && !selected) return <section className="bd-desk">
+    <h2><BusFront size={22} aria-hidden/>Bus departures</h2>
+    {content}
+  </section>
+  return <Modal title={title} close={()=>{
+    if (writing.current) return
+    if (!dedicated) return close()
+    changeTask()
+    if (trip) setHistory(ended(trip))
+    setSelected(undefined)
+  }} back={selected?back:undefined}>{content}</Modal>
 }
 
-export function BusDriver({auth,onChange,active}) {
+export function BusDriver({auth,onChange,active,dedicated,initialHistory}) {
   const [open,setOpen]=useState(false)
+  const location=useBusLocation(auth)
+  if (dedicated) return <DriverSchedule auth={auth} location={location} onChange={onChange}
+    dedicated initialHistory={initialHistory}/>
   return <>
     <button className="bd-launch" type="button" aria-haspopup="dialog" onClick={()=>setOpen(true)}>
       <BusFront size={19} aria-hidden/>Bus departures
       {active && <span>On route</span>}
       <ChevronRight size={18} aria-hidden/>
     </button>
-    {open && <DriverSchedule key={auth.token} auth={auth} onChange={onChange} close={()=>setOpen(false)}/>}
+    {!open && <BusLocation location={location}/>}
+    {open && <DriverSchedule key={auth.token} auth={auth} location={location} onChange={onChange} close={()=>setOpen(false)}/>}
   </>
 }

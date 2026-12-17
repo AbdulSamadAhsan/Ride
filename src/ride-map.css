@@ -121,3 +121,7 @@
   .rm-search::after {display:none}
   .rm-search::before {animation:none;transform:scale(2.25)}
 }
+.bus-map {height:205px;width:100%;overflow:hidden;border-radius:12px}
+.bus-map .rm-pin b {font-size:11px;padding:3px 6px;color:#171a1c;line-height:1.25}
+.bus-map .rm-pin .above {bottom:calc(100% + 10px)}
+.bus-map .rm-pin .below {top:calc(100% + 10px)}
