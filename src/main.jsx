@@ -1,9 +1,10 @@
+import {BusBooking} from './BusBooking.jsx'
 import {UpcomingRides} from './RepeatBooking.jsx'
 import {tr} from './language.mjs'
 import {useLanguage} from './Language.jsx'
 import { createRef, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ArrowRight, Check, ChevronDown, Clock3, History, Menu, Package, Plus, Siren, UserRound, X } from 'lucide-react'
+import { ArrowRight, Ticket, Check, ChevronDown, Clock3, History, Menu, Package, Plus, Siren, UserRound, X } from 'lucide-react'
 import { LocationInput, fieldFor } from './LocationInput.jsx'
 import { Bulletin } from './Bulletin.jsx'
 import { SwapStops } from './SwapStops.jsx'
@@ -50,7 +51,7 @@ function routeError(plan) {
   return plan.stops?.length ? 'Choose different places for consecutive stops.' : 'Choose two different locations.'
 }
 
-function App() {
+function App({busReturn}) {
   const [panel, setPanel] = useState(() => readToken() ? 'tracking' : null)
   const [driverMode, setDriverMode] = useState(location.hash === '#driver')
   const overlay = useRef(null)
@@ -66,6 +67,11 @@ function App() {
   const [rider, setRider] = useState(loadRider)
   const account=currentRider()
   const [accountMode,setAccountMode]=useState(null)
+  const [bus,setBus]=useState(()=>busReturn.current && account && !readToken()?'resume':null)
+  // Authentication remounts the app to isolate each account. Return only to
+  // a bus selection whose sign-in was initiated in this tab.
+  useEffect(()=>{busReturn.current=false},[busReturn])
+  useEffect(()=>{if(driverMode)setBus(null)},[driverMode])
   const [editingProfile,setEditingProfile] = useState(false)
   useEffect(()=>{
     const sync = (event) => {
@@ -79,6 +85,7 @@ function App() {
   const [kind,setKind]=useState('ride')
   const [invitation,setInvitation]=useState()
   function changeKind(value) {
+    if(value==='bus')return setBus('find')
     if(value===kind)return
     setInvitation(undefined)
     setKind(value)
@@ -560,6 +567,9 @@ function App() {
     </Modal>}
     {panel === 'saved' && <Modal key="saved" title="My rides" close={close}>
       <RiderProfile value={riderDisplay} edit={editProfile}/>
+      <button type="button" className="bus-library-link" aria-haspopup="dialog" onClick={()=>setBus('tickets')}>
+        <Ticket size={19} aria-hidden/> Bus tickets <ArrowRight size={18} aria-hidden/>
+      </button>
       {request.active && rideShortcut}
       {account && <UpcomingRides key={account.id} token={account.id} refresh={request.restoreActive}/>}
       <RideLibrary history={historyOpen} setHistory={setHistoryOpen} latest={request.ride?.status}
@@ -576,7 +586,11 @@ function App() {
         }}/>
       </RideLibrary>
     </Modal>}
-    {accountMode && <RiderAccount initialMode={accountMode} profile={rider} active={request.active} close={()=>setAccountMode(null)} edit={editProfile}
+    {bus && <Modal title="Roam Bus" close={()=>setBus(null)}>
+      <BusBooking account={account} initialTickets={bus==='tickets'} resumeSignin={bus==='resume'}
+        signIn={()=>{busReturn.current=true;openAccount('signin')}}/>
+    </Modal>}
+    {accountMode && <RiderAccount initialMode={accountMode} profile={rider} active={request.active} close={()=>{busReturn.current=false;setAccountMode(null)}} edit={editProfile}
       viewRide={()=>{setAccountMode(null);enterRide()}}/>}
     {editingProfile && <ProfileEditor value={rider} loginEmail={account?.email} close={()=>setEditingProfile(false)}
       save={async next=>{
@@ -593,6 +607,7 @@ function Route() {
   useLanguage()
   const [hash,setHash] = useState(location.hash)
   const [session,setSession]=useState(0)
+  const busReturn=useRef(false)
   useEffect(()=>{
     const change = () => setHash(location.hash)
     const reset = () => setSession(value=>value+1)
@@ -616,7 +631,7 @@ function Route() {
   if (hash.startsWith('#incoming=')) return <IncomingCall key={hash} hash={hash}/>
   if (hash.startsWith('#trip=')) return <FollowTrip key={hash} token={hash.slice(6)}/>
   if (hash==='#office') return <Office/>
-  return <RememberedAccounts><App key={session}/></RememberedAccounts>
+  return <RememberedAccounts><App key={session} busReturn={busReturn}/></RememberedAccounts>
 }
 
 createRoot(document.getElementById('root')).render(<Route/>)

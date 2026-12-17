@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ArrowUpRight, CircleAlert, CreditCard, FileQuestion, Flag, IdCard, LayoutDashboard, LogOut, Menu, PackageSearch,
+  ArrowUpRight, BusFront, CircleAlert, CreditCard, FileQuestion, Flag, IdCard, LayoutDashboard, LogOut, Menu, PackageSearch,
   RefreshCw, Route, ShieldCheck, SquareCheck, Tags, Users, CarFront, Wallet, X, ChartColumn, Radio, Trophy,
 } from 'lucide-react'
 import { Brand } from './Brand.jsx'
@@ -14,6 +14,7 @@ import { AccessError, adminEndOtp, decide, overview } from './client.js'
 import { CompleteRide } from './CompleteRide.jsx'
 import { Overview } from './Overview.jsx'
 import { LiveRides } from './LiveRides.jsx'
+import { BusRoutes } from './BusRoutes.jsx'
 import { Leaderboard } from './Leaderboard.jsx'
 import { Insights } from './Insights.jsx'
 import { Records, Details } from './Records.jsx'
@@ -25,7 +26,7 @@ import { TopUpAccountEditor, TopUpDestinations } from './TopUpAccounts.jsx'
 import { Accounts } from './Accounts.jsx'
 import { DriverDocuments, DriverReview } from './DriverReview.jsx'
 
-const icons=[LayoutDashboard,ChartColumn,Radio,Route,CarFront,Trophy,Users,ShieldCheck,Tags,CreditCard,Wallet,IdCard,Flag,FileQuestion,PackageSearch]
+const icons=[LayoutDashboard,ChartColumn,Radio,Route,BusFront,CarFront,Trophy,Users,ShieldCheck,Tags,CreditCard,Wallet,IdCard,Flag,FileQuestion,PackageSearch]
 const info={
   Overview:'Monitor bookings, collected fares and outstanding reviews.',
   Insights:'Track revenue, demand and driver activity across Pakistan.',
@@ -56,12 +57,13 @@ export function Dashboard({access,initial,logout}) {
   const revision=useRef(0)
   const menu=useRef(null)
   const {page}=route
+  const separateFeed=page==='Live rides'||page==='Bus routes'
   const driverMap=useMemo(()=>new Map(data.drivers.map(d=>[d.id,d])),[data.drivers])
   const navigate=(page,filter,day,rider)=>{
     menu.current?.close()
     setSelected(undefined)
     setSuccess('')
-    if (page!=='Live rides' && route.page==='Live rides') void refresh()
+    if (separateFeed && page!=='Live rides' && page!=='Bus routes') void refresh()
     setRoute({page,filter,day,rider})
     window.scrollTo(0,0)
   }
@@ -158,7 +160,7 @@ export function Dashboard({access,initial,logout}) {
     return ()=>clearTimeout(timer)
   },[success])
   useEffect(()=>{
-    if(saving || selected || page==='Live rides' || page==='Accounts'||page==='Driver documents') return
+    if(saving || selected || separateFeed || page==='Accounts'||page==='Driver documents') return
     const update=()=>{if(!document.hidden) void refresh()}
     const timer=setInterval(update,page==='Insights'?30000:60000)
     document.addEventListener('visibilitychange',update)
@@ -168,7 +170,7 @@ export function Dashboard({access,initial,logout}) {
       document.removeEventListener('visibilitychange',update)
       window.removeEventListener('online',update)
     }
-  },[saving,selected,page])
+  },[saving,selected,page,separateFeed])
   useEffect(()=>{
     const desktop=window.matchMedia('(min-width: 961px)')
     const close=()=>{if(desktop.matches) menu.current?.close()}
@@ -207,7 +209,7 @@ export function Dashboard({access,initial,logout}) {
     <dialog ref={menu} className="nav-drawer" aria-label="Main menu" onClick={e=>{if(e.target===menu.current) menu.current.close()}}>{sidebar}</dialog>
     <div className="mobile-heading"><Brand/><button aria-label="Open menu" onClick={()=>menu.current?.showModal()}><Menu size={23}/></button></div>
     <main className="workspace">
-      {page!=='Live rides'&&<header className="heading">
+      {!separateFeed&&<header className="heading">
         <div><h1>{page==='Overview'?'Fleet overview':page}</h1><p>{info[page]}</p></div>
         {page==='Driver documents'?<button className="icon" aria-label="Refresh documents" title="Refresh documents"
           onClick={()=>setDocumentRefresh(n=>n+1)}><RefreshCw size={17}/></button>:
@@ -219,7 +221,7 @@ export function Dashboard({access,initial,logout}) {
         </div>}
       </header>}
       {success&&<div className="flash" role="status"><SquareCheck size={17}/>{success}</div>}
-      {error&&page!=='Live rides'&&page!=='Accounts'&&<div className="flash warn" role="alert"><CircleAlert size={17}/>{error} <button onClick={()=>void refresh()}>Retry</button></div>}
+      {error&&!separateFeed&&page!=='Accounts'&&<div className="flash warn" role="alert"><CircleAlert size={17}/>{error} <button onClick={()=>void refresh()}>Retry</button></div>}
       {page==='Payments'&&<>
         <DriverPasses items={data.driverPasses} now={data.now} select={setSelected} busy={saving || loading}/>
         <Payouts items={data.payouts} drivers={driverMap} select={setSelected} busy={saving || loading}/>
@@ -236,6 +238,8 @@ export function Dashboard({access,initial,logout}) {
       </>}
       {page==='Live rides'?
         <LiveRides key={route.filter} access={access} initialId={route.filter} logout={logout}/>:
+        page==='Bus routes'?
+        <BusRoutes access={access} logout={logout}/>:
         page==='Leaderboard'?
         <Leaderboard data={data} drivers={driverMap} select={setSelected}/>:
         page==='Insights'?

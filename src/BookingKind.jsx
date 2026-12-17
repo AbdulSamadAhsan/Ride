@@ -1,4 +1,4 @@
-import {CarFront,Clock3,Handshake,Package,UsersRound} from 'lucide-react'
+import {BusFront,CarFront,Clock3,Handshake,Package,UsersRound} from 'lucide-react'
 import './booking-kind.css'
 
 const choices=[
@@ -7,12 +7,13 @@ const choices=[
   ['pool','Carpool','Shared ride',UsersRound],
   ['rental','Hourly','Hourly rental',Clock3],
   ['parcel','Parcel','Parcel delivery',Package],
+  ['bus','Bus','Bus',BusFront],
 ]
 
 export function BookingKind({value,onChange,disabled}) {
   return <div className="booking-kind" role="group" aria-label="Booking type">
     {choices.map(([id,title,label,Icon])=>
-      <button key={id} type="button" aria-label={label} title={label} aria-pressed={value===id}
+      <button key={id} type="button" aria-label={label} title={label} aria-pressed={id==='bus'?undefined:value===id} aria-haspopup={id==='bus'?'dialog':undefined}
         disabled={disabled} onClick={()=>onChange(id)}>
         <Icon size={20} aria-hidden/><span>{title}</span>
       </button>)}

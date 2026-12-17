@@ -1,4 +1,4 @@
-export const sections = ['Overview','Insights','Live rides','Rides','Drivers','Leaderboard','Riders','Accounts','Ride categories','Payments','Wallet top-ups','Driver documents','Driver reports','Disputes','Lost items']
+export const sections = ['Overview','Insights','Live rides','Rides','Bus routes','Drivers','Leaderboard','Riders','Accounts','Ride categories','Payments','Wallet top-ups','Driver documents','Driver reports','Disputes','Lost items']
 export const documentKinds = {cnic:'CNIC',licence:'Driving licence',vehicle:'Vehicle registration'}
 export const reportTopics = {safety:'Safety',conduct:'Conduct',vehicle:'Vehicle',payment:'Payment',other:'Other'}
 export const caseTitle = (item)=>({

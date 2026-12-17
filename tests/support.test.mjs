@@ -238,3 +238,11 @@ test('the per-instance limit also caps requests from distinct clients', async ()
   assert.equal((await ask(61)).status, 429)
   assert.equal(calls.length, 60)
 })
+
+test('bus questions use the scheduled cash boarding flow for the correct role',async()=>{
+  const {send}=fixture({env:{}})
+  const passenger=await send({...rider,question:'How do I book seats on a bus?'})
+  const captain=await send({...driver,question:'How do I verify a bus ticket?'})
+  assert.match(passenger.data.answer,/up to six seats.*cash.*My rides → Bus tickets/)
+  assert.match(captain.data.answer,/Bus departures.*Check ticket.*cash/)
+})

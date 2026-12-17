@@ -1,3 +1,4 @@
+import {BusDriver} from './BusDriver.jsx'
 import {PoolStatus} from './Carpool.jsx'
 import {NextRide} from './NextRide.jsx'
 import {DriverCounter} from './Negotiation.jsx'
@@ -185,6 +186,7 @@ function RequestCard({ ride:bookedRide, pending, act, chat, auth, refresh, plate
 
 export function useDriver(driverMode, riderRide, onChange) {
   const [session, setSession] = useState(restoreAccount)
+  const [busDuty,setBusDuty]=useState(false)
   const [offline,setOffline]=useState(()=>!!session && isOffline(session.token))
   const [checkAssignment,setCheckAssignment]=useState(offline)
   const [signInError,setSignInError] = useState('')
@@ -262,6 +264,7 @@ export function useDriver(driverMode, riderRide, onChange) {
     ++sequence.current
     try {signOut(session?.key)} catch { /* A private browser may disable storage. */ }
     setOffers([])
+    setBusDuty(false)
     setSession(null)
     setNextFor(undefined)
     setCompanion(undefined)
@@ -335,6 +338,7 @@ export function useDriver(driverMode, riderRide, onChange) {
           tripOnly:offline || undefined, countOnly:!driverMode || undefined,
           sessionAvailability:true,includeScore:!!tripId,expectedPlate:driver.plate })
         if (version !== sequence.current) return
+        setBusDuty(result.busDuty===true)
         const serverOffline=result.online===false
         if (!result.ride && !tripId && result.online!=null && offline!==serverOffline) {
           // Another device can stop the shift while this browser is asleep.
@@ -628,12 +632,12 @@ export function useDriver(driverMode, riderRide, onChange) {
     setCheckout(current=>current?.id===ride.id ? ride : current)
     onChange(ride)
   }
-  return {profile,trip,otherBooking,selectCompanion,queuedRide,nextOpen,toggleNext,tools,offers:sortedOffers(offers,tools.data.destination),badgeCount:session && !offline ? badgeCount : 0,rideBell,loading,pending,notice,connectionError,signInError,email:session?.email,act,offline,toggleAvailability,logout,signingOut,connect,changeCategory,updateProfile,refresh,signal,share,chat:{send,onOpenChange:setChatOpen},
+  return {profile,trip,busDuty,otherBooking,selectCompanion,queuedRide,nextOpen,toggleNext,tools,offers:sortedOffers(offers,tools.data.destination),badgeCount:session && !offline ? badgeCount : 0,rideBell,loading,pending,notice,connectionError,signInError,email:session?.email,act,offline,toggleAvailability,logout,signingOut,connect,changeCategory,updateProfile,refresh,signal,share,chat:{send,onOpenChange:setChatOpen},
     auth:session && {token:session.token,key:session.key},availabilityError,checkout,dismiss:()=>setCheckout(undefined),onPaid,vehicleRequest}
 }
 
 export function Driver({account, riding, suggested}) {
-  const {profile,trip,offers,loading,pending,notice,connectionError,act,offline,toggleAvailability,logout,signingOut,connect,changeCategory,updateProfile,refresh,auth,checkout,dismiss,onPaid} = account
+  const {profile,trip,busDuty,offers,loading,pending,notice,connectionError,act,offline,toggleAvailability,logout,signingOut,connect,changeCategory,updateProfile,refresh,auth,checkout,dismiss,onPaid} = account
   const [history,setHistory] = useState(false)
   const [documents,setDocuments] = useState(false)
   const [showVehicles,setShowVehicles] = useState(false)
@@ -681,7 +685,7 @@ export function Driver({account, riding, suggested}) {
             <div>{profile.car}</div>
             <div>{profile.plate} · {vehicle.title}</div>
             <span className={'dr-connection' + (offline ? ' dr-paused' : loading || connectionError ? ' dr-waiting' : '')}>
-              {offline ? 'Offline' : loading ? 'Connecting' : connectionError ? 'Reconnecting' : trip ? 'On a ride' : 'Online'}
+              {busDuty ? 'On bus duty' : offline ? 'Offline' : loading ? 'Connecting' : connectionError ? 'Reconnecting' : trip ? 'On a ride' : 'Online'}
             </span>
           </div>
           <VehicleButton disabled={!!trip || loading || pending} open={()=>setShowVehicles(true)}/>
@@ -696,14 +700,15 @@ export function Driver({account, riding, suggested}) {
             </button>
           </div>
           {trip && <p className="dr-profile-locked">Finish this ride before switching vehicles, editing your profile, going offline or signing out.</p>}
+          {auth && <BusDriver key={'bus-'+auth.token} auth={auth} active={busDuty} onChange={refresh}/>}
           {auth && <DriverTools key={'tools-'+auth.token} auth={auth} trip={trip} tools={account.tools}/>}
-          {auth && !trip && !offline && <DriverMatching key={auth.token} auth={auth} driver={profile}/>}
+          {auth && !trip && !offline && !busDuty && <DriverMatching key={'matching-'+auth.token} auth={auth} driver={profile}/>}
           {auth && <DriverCases key={'cases-'+auth.token} auth={auth}/>}
           {auth && <DriverFunds key={'funds-'+auth.token} auth={auth} refreshKey={[trip?.id,checkout?.id,checkout?.fare?.paidAt,history].join('/')}/>}
           {editing && !trip && <ProfileEditor driver loginEmail={account.email} value={editing} save={next=>updateProfile(next,editing)} close={()=>setEditing(undefined)}/>}
         </aside>
         <section className="dr-feed" aria-label="Ride requests">
-          {!offline && !trip && <div className="dr-inbox">
+          {!offline && !trip && !busDuty && <div className="dr-inbox">
             <h2>{tr('Requests')} <span>{offers.length}</span></h2>
             <select aria-label={tr('Ride type')} value={profile.vehicle} disabled={pending || loading}
               onChange={e=>changeCategory(Number(e.target.value))}>
@@ -713,9 +718,9 @@ export function Driver({account, riding, suggested}) {
               <RefreshCw className={loading ? 'spin' : ''} size={17}/>
             </button>
           </div>}
-          {auth && !trip && !suspended && <RideAlerts key={auth.token} auth={auth} offline={offline}/>}
-          {!offline && !trip && !connectionError && !suspended && !loading && <DriverDemand offers={offers}/>}
-          {!offline && !trip && suggested !== undefined && vehicles[suggested] && profile.vehicle !== suggested &&
+          {auth && !trip && !busDuty && !suspended && <RideAlerts key={'alerts-'+auth.token} auth={auth} offline={offline}/>}
+          {!offline && !trip && !busDuty && !connectionError && !suspended && !loading && <DriverDemand offers={offers}/>}
+          {!offline && !trip && !busDuty && suggested !== undefined && vehicles[suggested] && profile.vehicle !== suggested &&
             <p className="dr-category">Your rider request is for {vehicles[suggested].title}. Choose that ride type if your vehicle qualifies.</p>}
           {connectionError && <div role="alert" className="dr-warning">
             <span>{connectionError}{!offline && !suspended && ' Retrying automatically.'}</span>
@@ -737,6 +742,11 @@ export function Driver({account, riding, suggested}) {
             <RequestCard key={offerKey(ride)} ride={ride} asNext={asNext} pending={pending} act={decide}/>}/>}
           <div className="dr-feed" aria-live="polite">
             {trip ? <RequestCard key={offerKey(trip)} ride={trip} pending={pending} act={act} chat={account.chat} auth={auth ?? undefined} refresh={refresh}/>
+            : busDuty ? <div className="dr-empty">
+              <span><MapPinned size={30}/></span>
+              <h3>On bus duty</h3>
+              <p>Open Bus departures to check tickets and update stops. Regular ride requests are paused until the bus journey ends.</p>
+            </div>
             : offline ? <div className="dr-empty dr-offline">
               <span><Power size={30}/></span>
               <h3>You’re offline</h3>

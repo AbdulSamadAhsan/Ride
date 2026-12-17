@@ -22,6 +22,12 @@ Choose the service under **Where to?** or change it when reviewing a fare. Each 
 - **Hourly** reserves a vehicle for 1–9 whole hours. The quote uses the category’s per-minute rate for the reserved time plus base fare, planned distance and applicable charges. The clock starts at trip start.
 - **Parcel** sends an envelope, small bag or small box at the normal route fare. Only the assigned driver gets the recipient’s contact information. Share the end OTP privately with the recipient once they confirm delivery.
 
+## Roam Bus
+
+- **Roam Admin → Bus routes → New departure** starts with an empty timetable. Enter the city and route, date and departure time in Pakistan time, capacity and cash fare per seat. Add stops in travel order, starting at 0 minutes. For a bus leaving at 8 am with the next stop at 8.15 am and the last at 8.40 am, enter 0, 15 and 40. Choose a registered driver, enter the bus plate and select **Publish departure**. Use **Duplicate** to schedule another trip.
+- **Rider → Bus** lists published departures. Pick two stops in order, select up to six numbered seats, sign in and confirm. Open **My rides → Bus tickets** for the boarding code, current stop and past tickets. Pay the full per-seat fare in cash when boarding. Cancel free before the scheduled pickup while the ticket is still unused.
+- **Driver → Bus departures** shows your schedule and passenger list. While parked, choose **Start boarding**, then **Check ticket** at each pickup. Enter the rider’s six-digit code, collect the displayed cash total and confirm. Mark each arrival only after checking everyone at the previous stop. The final arrival closes the journey. Regular ride requests resume if you are online.
+
 ## Riders
 
 - **Change destination or stops** opens after driver acceptance. Review the updated quote and send the proposed route to the driver. Until the driver accepts, both parties keep the existing itinerary and fare. The pickup and reached stops cannot be edited.

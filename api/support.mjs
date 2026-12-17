@@ -23,6 +23,7 @@ function guide(role,question) {
   const rideAlerts = role==='driver' && /\b(?:rides?|requests?|offers?|bookings?|push)\b/i.test(question)
     && !/\b(?:calls?|calling|ringtone|ringback)\b/i.test(question)
   const choices = [
+    [/\b(?:bus|buses|shuttle|boarding code|bus tickets?)\b/i,role==='driver'?/drivers check bus tickets/:/book a bus seat/],
     [/split (?:a |my |the )?(?:ride|fare|payment|bill)|separate payments?|pay (?:a |my )?(?:fare )?share|passenger payment/i,/passengers split a fare/],
     [/negotiat|bargain|bid fare|fare bid|counter[ -]?offer|offer (?:a |my )?fare/i,/negotiate a fare/],
     [/car[ -]?pool|shared rides?|ride sharing|co-rider/i,/join a carpool/],

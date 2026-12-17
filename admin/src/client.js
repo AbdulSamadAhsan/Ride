@@ -11,7 +11,7 @@ async function request(body) {
     if (['adminSecurity','startAdminTotp','confirmAdminTotp','disableAdminTotp','changeAdminPassword'].includes(body.action)) {
       throw new Error('Couldn’t confirm security settings. Check your account before retrying.')
     }
-    throw new Error(['adminOverview','adminLiveRides','adminAccounts','adminWallet','loginAdmin','adminDocuments','viewDocument'].includes(body.action)?'Couldn’t reach Roam. Check your connection and try again.':'Couldn’t confirm the update. Refresh before trying again.')
+    throw new Error(['adminOverview','adminLiveRides','adminBusTrips','adminAccounts','adminWallet','loginAdmin','adminDocuments','viewDocument'].includes(body.action)?'Couldn’t reach Roam. Check your connection and try again.':'Couldn’t confirm the update. Refresh before trying again.')
   }
   if (response.status===403||response.status===401) {
     if (body.action==='loginAdmin') throw new Error(body.code ? 'Check your credentials and use a fresh authenticator code.' : 'Check your admin email and password and try again.')
@@ -234,5 +234,14 @@ export async function assignDriver(key,{id,driverId,expectedVersion,expectedPlat
 export async function withdrawDriverOffer(key,{id,expectedVersion}) {
   const result=await request({action:'adminWithdrawOffer',key,id,expectedVersion})
   if(result?.ok!==true)throw new Error('Check Live rides to confirm the withdrawal.')
+  return result
+}
+
+export async function busTrips(key,change={action:'adminBusTrips'}) {
+  const result=await request({...change,key})
+  if(!Number.isSafeInteger(result?.now)||!Array.isArray(result.drivers)||!Array.isArray(result.trips)||
+    !result.trips.every(t=>Array.isArray(t.stops)&&t.stops.length>=2&&Array.isArray(t.tickets))) {
+    throw new Error('Couldn’t verify the bus schedule. Refresh before trying again.')
+  }
   return result
 }

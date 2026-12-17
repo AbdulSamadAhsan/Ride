@@ -4,7 +4,8 @@ import {negotiationView,driverBidView,handleNegotiation} from '../shared/negotia
 import {reservedNext,nextEligible,queuedView,nextAction,resolveNext} from '../shared/next-ride.mjs'
 import {splitRiderActions,splitDriverActions,handleSplit,splitView,completeSplit,prepareSplit} from '../shared/split-payments.mjs'
 import {poolOffer,joinPool,poolView,poolMate,poolEligible,leavePool,advancePool,rejectPoolMate,poolPreview,findPools} from '../shared/pool.mjs'
-import {liveActions,manageDispatch,updateOnline,driverShift,setAvailability,pendingOffer,canReceiveOffer,startAssignment,proposedRide} from '../shared/live-dispatch.mjs'
+import {busActions,handleBus} from '../shared/bus.mjs'
+import {onBusDuty,liveActions,manageDispatch,updateOnline,driverShift,setAvailability,pendingOffer,canReceiveOffer,startAssignment,proposedRide} from '../shared/live-dispatch.mjs'
 import {scheduleRepeat,repeatView,cancelRepeat,dueRepeats,advanceRepeats} from '../shared/repeat-bookings.mjs'
 import { editRoute, clearRouteRequest, routeView, riderRouteActions } from '../shared/route-change.mjs'
 import { audit } from '../shared/audit.mjs'
@@ -709,6 +710,10 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, reviewEn
       catch {return fail('Document service unavailable. Refresh your status before retrying.',503)}
     }
     if (text.length > 6000 && !(signalling && ['offer','answer'].includes(body.op)) && !(action === 'alertCall' && body.op === 'answer')) return fail('Request too large.',413)
+    if(busActions.includes(action)) {
+      try {return await handleBus({body,request,accounts,read,write:commit,now,fail,reply})}
+      catch {return fail('Bus service unavailable. Refresh your trips before retrying.',503)}
+    }
     if (action === 'pushKey') return reply({publicKey:push?.publicKey ?? null})
     if (action==='rideAlerts' || action==='rideAlertState') {
       try {
@@ -993,6 +998,9 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, reviewEn
         const current = (action==='list' && body.previousId && rides.find(r=>r.id===body.previousId && assignedToMe(r))) ||
           rides.find(assignedToMe)
         const shift=isDriver && driverShift(snapshot,identity,time)
+        const busDuty=isDriver && onBusDuty(snapshot,owner)
+        if(busDuty && ['accept','counterFare','acceptNext'].includes(action))
+          return fail('Complete the bus departure before accepting a ride.',409)
         if (action==='setDriverAvailability') {
           if(typeof body.online!=='boolean')return fail('Choose online or offline.')
           if(identity.suspended && body.online)return restricted()
@@ -1011,6 +1019,7 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, reviewEn
           continue
         }
         if (action==='presence') {
+          if(busDuty)return reply({ok:true})
           const book=snapshot.office??={payments:[],cases:[]}
           if(!updatePresence(book,owner,driver,body,time))return fail('Check your matching preferences and location.')
           if(await write(rides,snapshot.version,snapshot))return reply({ok:true})
@@ -1035,7 +1044,7 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, reviewEn
           const peer=current && poolMate(snapshot,current)
           const browseNext=body.includeNext===true && !identity.suspended && current?.status==='riding' &&
             body.previousId===current.id && !queued && !body.countOnly && !body.tripOnly
-          const eligible = (current && !browseNext) || body.tripOnly===true || offline ? [] : rides.filter(r=>{
+          const eligible = busDuty || (current && !browseNext) || body.tripOnly===true || offline ? [] : rides.filter(r=>{
             if(reservedNext(r,time) || (browseNext && !nextEligible(current,r,time)))return false
             if(pendingOffer(r,time))return canReceiveOffer(snapshot,r,owner,driver,time)
             return r.status === 'searching' && r.plan.vehicle === vehicle && !r.rejectedBy?.includes(owner)
@@ -1074,6 +1083,7 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, reviewEn
             ...(inbox.length && {now:sentAt}),
             ...(body.countOnly===true && {offerCount:eligible.length}),
             ...(body.sessionAvailability===true && {online:!!current || (!offline && (!body.tripOnly || !!shift))}),
+            ...(busDuty && {busDuty:true}),
             ride: current && driverView(current,time),
             ...(peer && peer.driverHash===owner && ongoing(peer.status) && {poolRide:driverView(peer,time)}),
             ...(queued && {queuedRide:queuedView(queued,offer)}),

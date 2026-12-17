@@ -320,6 +320,22 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
     const {name,car,plate,vehicle}=user.driver
     return {name,car,plate,vehicle}
   }
+  // Scheduled buses can be assigned before the driver signs in for work.
+  // Only the office owner can load or use this assignment directory.
+  async function busDrivers(body,request) {
+    const {data}=await storage.read(false)
+    const time=now()
+    const access=session(data,'admin',body,time,request)
+    if(!access || access.staffRole)return expired()
+    return data.users.filter(u=>!isSuspended(u,time)).map(u=>({
+      id:fleetId('driver',u),owner:u.owner,name:u.driver.name,plate:u.driver.plate,
+    }))
+  }
+  async function busDriverActive(owner) {
+    const {data}=await storage.read(false)
+    const user=data.users.find(u=>u.owner===owner)
+    return !!user && !isSuspended(user,now())
+  }
   async function dispatchDrivers(body,request) {
     const {data}=await storage.read(false)
     const time=now()
@@ -750,6 +766,6 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
     const matches=data.riders.filter(r=>identifier(r.profile) && referralCode(r.profile)===code)
     if (matches.length===1 && !isSuspended(matches[0],now())) return matches[0].profile
   }
-  return {handle,authorize,claimed,manage,dispatchDrivers,activeDriver,activeRider,repeatAccess,walletRecipient,documents,referrer,
+  return {handle,authorize,claimed,manage,busDrivers,busDriverActive,dispatchDrivers,activeDriver,activeRider,repeatAccess,walletRecipient,documents,referrer,
     rideAlerts,rideRecipients,retireRideAlerts}
 }

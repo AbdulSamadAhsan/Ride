@@ -1,5 +1,5 @@
 .booking-kind {
-  display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;
+  display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;
   background:#f3f4f5;padding:5px;border-radius:16px;margin:0 0 17px;
 }
 .booking-kind button {
@@ -23,3 +23,13 @@
   padding:0 14px;font-size:14px;font-weight:650;border-radius:12px;background:#f3f4f5;
 }
 .ride-settings .parcel-count svg {margin:0}
+
+.bus-library-link {display:flex;align-items:center;gap:9px;width:100%;padding:12px 14px;margin:12px 0;background:#edf5f8;color:#18495d;font-weight:700;border-radius:14px}
+.bus-library-link svg:last-child {margin-left:auto}
+.bus-library-link:hover {background:#dfedf3}
+.booking-kind button[aria-haspopup]{color:#18495d}
+@media(max-width:430px) {
+  .booking-kind{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .booking-kind button{flex-direction:row;min-height:44px;font-size:12px}
+  .booking-kind button svg{height:17px;width:17px}
+}

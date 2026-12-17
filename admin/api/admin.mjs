@@ -3,6 +3,7 @@
 const url = 'https://roam-city-rides.vercel.app/api/dispatch'
 const headers = {'Content-Type':'application/json','Cache-Control':'private, no-store'}
 const fail=(error,status)=>Response.json({error},{status,headers})
+const busActions=['adminBusTrips','saveBusTrip','cancelBusTrip','advanceBusTrip']
 const securityActions=['adminTeam','createStaff','revokeStaff','staffQueue','adminSecurity','startAdminTotp','confirmAdminTotp','disableAdminTotp','changeAdminPassword']
 const categoryFields=[
   'id','template','title','description','story','seats','airportEligible','riderCounterSeconds','driverOfferSeconds',
@@ -22,7 +23,7 @@ export function adminGateway(send) {
       if (text.length>5500) return fail('Request is too large.',413)
       body=JSON.parse(text)
     } catch {return fail('Invalid request.',400)}
-    if (![...securityActions,'loginAdmin','logoutAdmin','adminOverview','adminLiveRides','adminAssignDriver','adminWithdrawOffer','adminDocuments','viewDocument','reviewDocument','reviewDriverReport','reviewCase','adminRefundRide','reviewPayment','reviewDriverPass','reviewPayout','adminEndOtp','adminFinish','saveRules','saveCategoryPrograms','saveCategory','reviewTopUp','reviewCashTopUp','saveTopUpAccounts','adminAccounts','adminRegisterDriver','setSuspension','adminWallet','adminCreditWallet','publishBulletin','clearBulletin'].includes(body?.action)) return fail('Invalid action.',400)
+    if (![...busActions,...securityActions,'loginAdmin','logoutAdmin','adminOverview','adminLiveRides','adminAssignDriver','adminWithdrawOffer','adminDocuments','viewDocument','reviewDocument','reviewDriverReport','reviewCase','adminRefundRide','reviewPayment','reviewDriverPass','reviewPayout','adminEndOtp','adminFinish','saveRules','saveCategoryPrograms','saveCategory','reviewTopUp','reviewCashTopUp','saveTopUpAccounts','adminAccounts','adminRegisterDriver','setSuspension','adminWallet','adminCreditWallet','publishBulletin','clearBulletin'].includes(body?.action)) return fail('Invalid action.',400)
     const {action,key,id,decision,resolution,replyAt,otp,email,password}=body
     let payload
     if (action==='loginAdmin') {
@@ -63,6 +64,15 @@ export function adminGateway(send) {
       if (action==='reviewPayout') Object.assign(payload,{id,decision,amountCents:body.amountCents,
         verified:body.verified,transferReference:body.transferReference})
       if (action==='reviewCashTopUp') Object.assign(payload,{id,decision,amountCents:body.amountCents,collector:body.collector})
+      if (action==='saveBusTrip') {
+        const {id,revision,status,name,city,plate,driverId,capacity,fareCents,departsAt,stops}=body.trip??{}
+        if(!Array.isArray(stops) || stops.length>20)return fail('Check the bus stops.',400)
+        payload.trip={id,revision,status,name,city,plate,driverId,capacity,fareCents,departsAt,
+          stops:stops.map(stop=>({name:stop?.name,minutes:stop?.minutes}))}
+      }
+      if (action==='cancelBusTrip'||action==='advanceBusTrip') payload.expectedTicketCount=body.expectedTicketCount
+      if (action==='cancelBusTrip') Object.assign(payload,{id,revision:body.revision})
+      if (action==='advanceBusTrip') Object.assign(payload,{id,stopIndex:body.stopIndex})
       if (action==='adminAssignDriver') {
         const {driverId,mode,expectedVersion,expectedPlate}=body
         Object.assign(payload,{id,driverId,mode,expectedVersion,expectedPlate})

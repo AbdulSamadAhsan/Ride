@@ -1,0 +1,95 @@
+.bd-launch,.bd-row,.bd-toolbar,.bd-manifest summary,.bd-paid,.bd-confirm{
+  display:flex;align-items:center;gap:8px
+}
+.bd-launch{
+  width:100%;min-height:46px;margin-top:9px;padding:10px 13px;border-radius:13px;
+  background:#edf5f8;color:#18495d;font-size:14px;font-weight:700;text-align:left
+}
+.bd-launch:hover{background:#dfedf3}
+.bd-launch svg:last-child{margin-left:auto}
+.bd-launch span{background:white;border-radius:24px;padding:4px 8px;font-size:12px}
+@media(max-width:760px){.dr-profile .bd-launch{margin-top:0}}
+dialog:has(.bd-panel){scroll-padding-top:80px}
+dialog:has(.bd-panel) .modal-wrap{padding-top:0}
+dialog:has(.bd-panel) .modal-header{
+  position:sticky;top:0;background:white;z-index:1;margin:0;padding:16px 0 6px
+}
+dialog:has(.bd-panel) .modal-header .circle{height:44px;width:44px;flex:none}
+dialog:has(.bd-panel) .modal-header h2{font-size:clamp(21px,5.2vw,26px)}
+.bd-panel,.bd-check,.bd-passenger,.bd-summary,.bd-departure,.bd-total,.bd-warning{
+  display:grid;grid-template-columns:minmax(0,1fr)
+}
+.bd-panel{
+  font-size:14px;line-height:1.45;font-variant-numeric:tabular-nums;
+  overflow-wrap:anywhere;gap:12px
+}
+.modal-wrap .bd-panel h3{margin:3px 0 6px;font-size:19px}
+.modal-wrap .bd-panel p{font-size:14px;margin:0}
+.bd-panel .primary,.bd-panel .secondary{
+  margin:0;min-height:46px;height:auto;padding:11px 12px;font-size:15px
+}
+.bd-panel button:disabled{opacity:.58;cursor:default}
+.bd-row,.bd-toolbar,.bd-manifest summary{justify-content:space-between}
+.bd-row{flex-wrap:wrap}
+.bd-row b{font-size:16px;letter-spacing:-.025em}
+.bd-sub,.bd-toolbar{color:var(--muted);font-size:13px}
+.bd-toolbar .circle{width:44px;height:44px;flex:none}
+.bd-switch{display:flex;gap:4px;padding:4px;border-radius:15px;background:var(--surface)}
+.bd-switch button{flex:1;min-height:44px;font-weight:700;border-radius:12px;color:var(--muted)}
+.bd-switch button[aria-pressed=true]{color:var(--ink);background:white;box-shadow:0 1px 5px #1117171c}
+.bd-empty{padding:26px 10px;text-align:center}
+.bd-empty svg{color:#18495d;margin-bottom:8px}
+.bd-departure,.bd-summary,.bd-current,.bd-next,.bd-total,.bd-check>.bd-passenger{
+  padding:16px;border-radius:16px;border:1px solid var(--line)
+}
+.bd-departure,.bd-summary{gap:6px;text-align:left}
+.bd-departure:hover{background:#f9fafb;border-color:#b5bcc1}
+.bd-departure .bd-row:nth-child(3){flex-wrap:nowrap;font-weight:600}
+.bd-badge{font-size:12px;font-weight:700;padding:4px 9px;border-radius:20px;color:#4a555b;background:#edf0f2}
+.bd-badge:is([data-state=boarding],[data-state=boarded],[data-state=completed]){
+  background:#def4e9;color:#155539
+}
+.bd-badge[data-state=booked],.bd-badge[data-state=scheduled]{color:#765208;background:#fff3d2}
+.bd-summary{background:#eff7fa;color:#163d50;border-color:transparent;gap:3px}
+.bd-summary[data-boarding=true]{padding-block:11px}
+.modal-wrap .bd-summary[data-boarding=true] h3{margin:0;font-size:16px}
+.bd-summary .bd-sub{color:#425e6a}
+.bd-summary .bd-row:last-child{border-top:1px solid #cfdee4;padding-top:10px;margin-top:7px}
+.bd-current{border-color:#edd791;background:#fffaec}
+.bd-current .bd-passenger{border-top:1px solid #efdeac;margin-top:12px;padding-top:12px}
+.bd-passenger{gap:3px}
+.bd-passenger .secondary{margin-top:7px;background:white;border-color:#ddd3ad}
+.bd-passenger .secondary:hover{background:var(--yellow)}
+.bd-next .primary{margin-top:12px}
+.bd-next .primary+p{padding-top:8px}
+.modal-wrap .bd-manifest h3{margin:8px 0 10px}
+.bd-manifest details{border-top:1px solid var(--line)}
+.bd-manifest summary{cursor:pointer;min-height:54px;padding:10px 0;list-style:none}
+.bd-manifest summary::-webkit-details-marker{display:none}
+.bd-manifest summary .bd-sub{display:block;margin-top:3px}
+.bd-manifest [open] summary svg{transform:rotate(90deg)}
+.bd-manifest [data-current=true] summary b{color:#176344}
+.bd-manifest .bd-passenger{padding:12px;border-radius:12px;background:#f7f8f9;margin-bottom:10px}
+.bd-manifest details p{padding-bottom:12px}
+.bd-paid{color:#146443;font-weight:650}
+.bd-check{gap:14px}
+.bd-check label{font-weight:650}
+.bd-check input[type=text]{
+  width:100%;font-size:22px;font-weight:700;text-align:center;
+  letter-spacing:.35em;padding:10px 4px;border-radius:12px;border:1px solid var(--line);
+  background:var(--surface);margin-top:7px
+}
+.bd-check input[type=text]::placeholder{color:#858b8e}
+.bd-confirm{cursor:pointer;min-height:44px;gap:10px}
+.bd-confirm input{width:21px;height:21px;margin:0;accent-color:#167451;flex:none}
+.bd-total{text-align:center;gap:2px}
+.bd-total strong{font-size:26px;letter-spacing:-.04em}
+.bd-total,.bd-success{color:#124c36;background:#e8f7ef;border-color:transparent}
+.bd-success,.bd-warning{padding:13px;border-radius:12px;font-weight:600}
+.modal-wrap .bd-panel .bd-warning,.bd-warning{gap:5px;color:#8c321f;background:#fff0e9}
+.bd-instructions strong{display:block;margin-bottom:6px;font-size:16px}
+@media(max-width:375px){
+  .bd-departure,.bd-summary,.bd-current,.bd-next,.bd-check>.bd-passenger{padding:12px}
+  .bd-launch{padding-inline:10px;gap:6px}
+  .bd-panel .primary,.bd-panel .secondary{font-size:14px;padding-inline:8px}
+}

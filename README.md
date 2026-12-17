@@ -31,6 +31,16 @@ Receiving a notification alone doesn’t start the regular request timer. A dash
 
 The lock screen omits passenger names, contact information, route and fare. Before notifying you, Roam checks that the offer or assignment is current. Your browser and device control sound and vibration. Silent mode, Focus, power saving, poor connectivity or a stopped browser can delay or suppress alerts. Keep the dashboard open if background alerts are unavailable.
 
+## Scheduled buses
+
+[Roam Admin](https://roam-fleet-admin.vercel.app) starts with no bus routes. Only the fleet owner can manage **Bus routes**. See [Roam Bus](FEATURES.md#roam-bus) for setup, reservations and boarding instructions.
+
+- A departure has 2–20 ordered stops, a date and time in PKT, a fixed cash price per seat, a bus plate, an assigned driver and 1–80 seats. Stop times are cumulative minutes from the first stop. Publish up to 180 days ahead. Guests can browse. A signed-in rider can hold one ticket per departure for up to six seats.
+- A seat is reserved only between the selected stops. A passenger getting off at the second stop frees it for a passenger joining there. The server checks all legs, fare, account, driver blocks, departure revision and seat availability on every booking. A concurrent reservation cannot sell the same seat twice on an overlapping leg.
+- Only the ticket owner receives the boarding code. At the scheduled pickup time, new reservations and rider cancellations close for that stop. Boarding can start from 30 minutes before the scheduled departure through two hours after it. An unstarted bus then cancels automatically. No wallet charge, ride discount, cancellation fee or commission applies. Cash receipts are reported separately under **Bus routes** and **Bus departures**.
+- The driver updates progress at each stop. Confirming an arrival marks unchecked tickets at the previous stop as missed. The fleet owner can advance the route if the driver loses access. Departures with tickets are locked against schedule changes. The owner can cancel before any cash is recorded. The fleet cannot assign a driver or plate to overlapping departures.
+- The existing dispatch store saves route and ticket history alongside the fleet office records. It uses the same version check as ride assignment so starting a bus and accepting a ride cannot both succeed for the same driver. No migration, seeded routes, payment provider or external transit feed is required.
+
 ## Services and separate payments
 
 **Ride** is the default. Select a different booking type under **Where to?** or at confirmation. Use one option at a time. Repeat schedules, multi-passenger split payments, negotiation, carpools, rentals and deliveries each have separate terms.

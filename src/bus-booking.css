@@ -1,0 +1,86 @@
+.rb-booking{font-size:14px;line-height:1.45;overflow-wrap:anywhere;--rb-green:#12583f}
+.rb-booking [tabindex="-1"]{outline:none}
+.rb-booking button:disabled{cursor:default}
+.rb-booking .primary{margin-top:12px;min-height:48px;height:auto;padding:9px;font-size:16px}
+.rb-booking .primary:disabled{background:#edeff0;color:#515659;opacity:1}
+.rb-tabs,.rb-tabs button,.rb-bar,.rb-bar button,.rb-line,.rb-date,.rb-status,.rb-current,.rb-filter,.rb-filter label,.rb-key,.rb-key span{display:flex;align-items:center;gap:7px}
+.rb-tabs{background:var(--surface);padding:4px;border-radius:14px;gap:4px}
+.rb-tabs button{justify-content:center;flex:1;min-height:44px;font-weight:700;color:var(--muted);border-radius:11px}
+.rb-tabs button[aria-pressed=true]{background:var(--ink);color:#fff}
+.rb-tabs button[aria-pressed=true] svg{color:var(--yellow)}
+.rb-bar,.rb-line{justify-content:space-between}
+.rb-bar{color:var(--muted);font-weight:600;min-height:48px;margin:4px 0}
+.rb-bar button{min-height:44px;font-weight:700;color:var(--ink)}
+.rb-bar button:last-child{width:44px;justify-content:center;border-radius:50%;margin-right:-8px}
+.rb-bar button:last-child:hover,.rb-card:hover{background:#fffbf0}
+.rb-error{color:#9b2b21;margin:8px 0}
+.rb-empty{text-align:center;margin:14px auto;max-width:310px}
+.rb-empty>span{display:grid;place-items:center;background:#fff3cf;width:62px;height:62px;border-radius:50%;margin:20px auto 14px}
+.rb-empty strong,.rb-line strong{font:800 18px/1.25 var(--heading);letter-spacing:-.035em}
+.rb-empty p{margin:6px 0 14px}
+.rb-filter{margin-bottom:15px;flex-wrap:wrap}
+.rb-filter label,.rb-booking select{border:1px solid var(--line);border-radius:12px;min-width:0;padding:9px;min-height:46px}
+.rb-filter label{flex:1 1 160px;color:var(--muted)}
+.rb-filter label:focus-within,.rb-booking select:focus-visible{outline:2px solid #1883ac;outline-offset:2px}
+.rb-filter input{font-size:16px;min-width:0;width:100%;outline:none;border:0;color:var(--ink)}
+.rb-booking select{background:white;color:var(--ink);font:inherit;font-size:16px;max-width:100%;text-overflow:ellipsis}
+.rb-filter select{flex:1 1 112px;font-size:14px;font-weight:650}
+.rb-list{display:grid;gap:12px}
+.rb-card,.rb-pass,.rb-journey,.rb-confirm{display:block;min-width:0;width:100%;padding:15px;border-radius:16px;border:1px solid var(--line);text-align:left}
+.rb-card:hover{border-color:#e7b931}
+.rb-line{flex-wrap:wrap;gap:5px}
+.rb-line>span{color:var(--muted)}
+.rb-date{margin-top:5px;font-size:13px;color:var(--muted)}
+.rb-route{display:grid;gap:12px;margin:16px 0}
+.rb-route>div{display:grid;grid-template-columns:72px 12px minmax(0,1fr);gap:9px;align-items:start;position:relative;font-weight:650;font-size:15px}
+.rb-route time,.rb-times time{grid-area:1/1;font-size:13px;white-space:nowrap;padding-top:2px;font-variant-numeric:tabular-nums;font-weight:550}
+.rb-route time small,.rb-times time small{display:block;font-size:11px;color:var(--muted)}
+.rb-route>div:before{content:"";grid-area:1/2;width:6px;height:6px;border:3px solid var(--ink);border-radius:50%;margin-top:5px}
+.rb-route>div:last-child:before{background:var(--yellow);border-color:var(--yellow);border-radius:3px}
+.rb-route>div:first-child:after{content:"";position:absolute;top:17px;bottom:-17px;left:86px;width:2px;background:var(--ink)}
+.rb-foot,.rb-cost{border-top:1px solid var(--line);padding-top:12px;font-size:13px}
+.rb-foot b{padding:6px 8px 6px 11px;background:#fff2c9;border-radius:18px}
+.rb-foot svg{vertical-align:-3px}
+.rb-booking .rb-copy{margin-top:12px;font-size:14px}
+.rb-selects{display:grid;gap:10px;margin-top:15px}
+.rb-selects label{min-width:0;font-weight:650}
+.rb-selects select{width:100%;display:block;font-weight:500;margin-top:4px}
+.rb-times{margin-top:4px}
+.rb-times summary{font-weight:650;cursor:pointer;padding:12px 0}
+.rb-times ol{list-style:none;margin:0 0 12px;padding:0}
+.rb-times li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px;border-bottom:1px solid var(--line)}
+.rb-times li[aria-current=step]{background:#fff3cf;border-radius:8px;font-weight:700}
+.rb-key{margin:9px 0;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:12px}
+.rb-key span{gap:4px}
+.rb-key span:before{content:"";width:12px;height:12px;border:1px solid #a8afb1;border-radius:4px}
+.rb-key span:nth-child(2):before,.rb-coach button[aria-pressed=true]{background:var(--yellow);border-color:#dda30c}
+.rb-key span:last-child:before,.rb-coach .rb-taken{background:#e0e3e5;color:#737a7f;border-color:#e0e3e5}
+.rb-coach{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) .32fr repeat(2,minmax(0,1fr));gap:7px;max-width:285px;margin:12px auto 0;background:var(--surface);border-radius:30px 30px 16px 16px;padding:10px 13px 14px;border:1px solid var(--line)}
+.rb-coach>div{grid-column:1/-1;text-align:center;background:#dae3e5;border-radius:22px 22px 5px 5px;margin-bottom:5px;padding:5px;color:#36474d;font-size:12px;font-weight:650}
+.rb-coach button{min-height:44px;border:1px solid #abb3b8;border-bottom-width:4px;border-radius:10px;background:white;font-weight:700}
+.rb-coach button:nth-child(4n){grid-column:4}
+.rb-coach button:hover:enabled{border-color:#272521}
+.rb-coach button:disabled:not(.rb-taken){opacity:.5}
+.rb-checkout{position:sticky;bottom:0;background:white;padding:12px 0;margin-top:5px}
+.rb-pass{padding:0;overflow:hidden}
+.rb-pass .rb-journey{border:0}
+.rb-bus{font-size:13px;margin:0 0 12px}
+.rb-ticket-heading{margin-top:-4px;min-height:35px}
+.rb-ticket-heading b{color:var(--ink)}
+.rb-status{padding:4px 10px;border-radius:16px;background:var(--surface);font-size:12px;font-weight:750}
+.rb-line .rb-status.booked,.rb-bar .rb-status.booked{background:#fff1c5;color:#734d02}
+.rb-booking .rb-status.boarded,.rb-booking .rb-status.completed,.rb-current{background:#e5f6ef;color:var(--rb-green)}
+.rb-current{border-radius:10px;font-size:14px;padding:12px;margin:8px 0 12px}
+.rb-code{text-align:center;border-top:2px dashed #e6c875;background:#fff7de;padding:13px 20px}
+.rb-code strong{display:block;font:800 32px/1.35 var(--heading);letter-spacing:.13em;font-variant-numeric:tabular-nums}
+.rb-code span{display:block;font-size:13px;color:#65563a}
+.rb-cancel{width:100%;min-height:44px;color:#a6332b;font-weight:650}
+.rb-confirm p{margin-top:5px}
+@media(max-width:395px){
+  .rb-tabs button{font-size:13px;gap:5px}
+  .rb-card,.rb-journey{padding:12px}
+  .rb-key{gap:8px}
+  .rb-filter select{flex-basis:100%}
+  .rb-coach{padding-inline:10px;gap:6px}
+  .rb-line strong{font-size:16px}
+}

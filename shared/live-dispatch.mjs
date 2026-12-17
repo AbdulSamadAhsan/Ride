@@ -107,7 +107,14 @@ export function pendingOffer(ride,time) {
     && offer.routeVersion===(ride.routeVersion??0) ? offer : undefined
 }
 
+// A bus run temporarily occupies its assigned driver, without discarding
+// their explicit shift preference when they reach the final stop.
+export function onBusDuty(snapshot,owner) {
+  return snapshot.office?.busTrips?.some(trip=>trip.status==='boarding' && trip.driverHash===owner)??false
+}
+
 export function canAssign(snapshot,ride,owner,driver,time) {
+  if(onBusDuty(snapshot,owner))return false
   if(!allowed(ride.status) || !isLiveRide(ride,time) || reservedNext(ride,time) || !poolEligible(snapshot,ride,owner,time) || ride.driverHash===owner ||
     ride.plan.vehicle!==driver?.vehicle || ride.rejectedBy?.includes(owner) ||
     ride.previousDrivers?.some(d=>d.driverHash===owner) || airportRestricted(ride.plan,ride.category))return false
@@ -121,11 +128,15 @@ export function canReceiveOffer(snapshot,ride,owner,driver,time) {
   return offer?.owner===owner && offer.plate===driver?.plate && canAssign(snapshot,ride,owner,driver,time)
 }
 
-export function startAssignment(snapshot,ride,owner) {
+export function pauseOffers(snapshot,owner) {
   const book=snapshot.office
   if(book?.available)book.available=book.available.filter(d=>d.driverHash!==owner)
   if(book?.onlineDrivers)book.onlineDrivers=book.onlineDrivers.filter(d=>d.owner!==owner)
   withdrawProposals(snapshot,owner)
+}
+
+export function startAssignment(snapshot,ride,owner) {
+  pauseOffers(snapshot,owner)
   delete ride.manualOffer
 }
 
@@ -155,7 +166,7 @@ function inventory(snapshot,accounts,time) {
   }
   const drivers=[]
   for(const {owner,driverId,driver,sessions} of accounts) {
-    if(busy.has(owner))continue
+    if(busy.has(owner) || onBusDuty(snapshot,owner))continue
     const valid=new Set(sessions.map(sessionId))
     const matches=leases.filter(row=>row.owner===owner && valid.has(row.session) &&
       row.plate===driver.plate && row.vehicle===driver.vehicle)
