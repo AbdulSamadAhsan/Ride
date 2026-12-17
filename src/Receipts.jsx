@@ -179,7 +179,7 @@ export function RiderFare({fare,forGuest}) {
     <details>
       <summary><ReceiptText size={17}/>{tr('Fare breakdown')}<ChevronRight size={17}/></summary>
       <Breakdown fare={fare}/>
-      <p className="payment-note">Based on the distance and time estimated at booking.</p>
+      <p className="payment-note">Based on the estimated distance and time for the agreed route.</p>
     </details>
   </section>
 }
@@ -283,7 +283,7 @@ export function ReceiptDialog({ride,driver,close,back,onUpdate,rebook,riderAcces
           <PassengerChangeReceipt fare={fare}/>
           <CashTopUp ride={ride} driver={driver} access={riderAccess} onUpdate={onUpdate}/>
           <Breakdown fare={fare} driver={!!driver}/>
-          {!driver && <p className="payment-note">Based on the distance and time estimated at booking.</p>}
+          {!driver && <p className="payment-note">Based on the estimated distance and time for the agreed route.</p>}
         </>}
         <TripDetails ride={ride} driver={!!driver} score={counterpartScore}/>
         {fare && <PrintReceipt ride={ride} driver={!!driver}/>}

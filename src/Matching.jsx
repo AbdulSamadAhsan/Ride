@@ -19,7 +19,7 @@ export function MatchChoice({choice,change,scheduled,favourites}) {
     {scheduled && <label><input type="checkbox" checked={choice.autoDispatch} onChange={e=>change({...choice,autoDispatch:e.target.checked})}/>{tr('Start matching 15 minutes before pickup')}</label>}
   </details>
 }
-export function DriverMatching({auth}) {
+export function DriverMatching({auth,driver}) {
   const [nearby,setNearby]=useState(false)
   const [women,setWomen]=useState(false)
   const [message,setMessage]=useState('')
@@ -62,7 +62,7 @@ export function DriverMatching({auth}) {
       document.removeEventListener('visibilitychange',publish)
       send({nearby:false,women:false})
     }
-  },[key,token,nearby,women])
+  },[key,token,nearby,women,driver.plate,driver.vehicle,driver.name])
   return <details className="match-settings">
     <summary>{tr('Matching preferences')}</summary>
     <label><input type="checkbox" checked={nearby} onChange={e=>setNearby(e.target.checked)}/>Share approximate GPS with dispatch and the admin map for nearby offers</label>

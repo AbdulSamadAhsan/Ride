@@ -120,7 +120,7 @@ export function useDriverMap(ride) {
   const riding=ride?.status==='riding'
   const away=useMemo(()=>riding && awayFromRoad(point,road),[riding,point?.lat,point?.lon,point?.accuracy,road])
   const [first,setFirst]=useState()
-  const trip=ride && ride.id+':'+(ride.matchRound??0)
+  const trip=ride && ride.id+':'+(ride.matchRound??0)+':'+(ride.routeVersion??0)
   const at=point?.at
   // Multiple dashboard polls may carry the exact same fix. Require two
   // distinct, recent outliers and discard the first when sharing lapses.

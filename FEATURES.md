@@ -14,6 +14,9 @@ The service validates upload sizes and file signatures and uses a separate AES-2
 
 ## Riders
 
+- **Change destination or stops** opens after driver acceptance. Review the updated quote and send the proposed route to the driver. Until the driver accepts, both parties keep the existing itinerary and fare. The pickup and reached stops cannot be edited.
+- **Repeat ride** appears when a signed-in rider schedules a pickup. Choose Daily or Weekly and review the full series within the next 30 days. Each ride has its own payment. **My rides → Upcoming repeat rides** lets you cancel one future pickup or all remaining dates.
+
 - **Block driver** and **Report driver** are on assigned trips and on individual receipts in **My rides → History**. A block takes effect for future matching, including stale offers. It leaves the active trip, safety tools, receipts and fares intact. A report goes to **Driver reports** in Roam Admin. Sending a report does not automatically block the driver or suspend the account.
 - **My rides → History → Favourite drivers, blocks & reports** lists favourites, blocks and private report outcomes. Unblocking restores eligibility for future requests. Use Emergency SOS for immediate danger.
 - **Driver preferences** at confirmation can prioritize favourite drivers or the nearest available driver sharing GPS. Other eligible drivers get access after 30 seconds or a rejection. Without eligible location data, nearby priority falls back to everyone immediately. The women-only filter is based on voluntary driver self-identification and stays active for the entire search.
@@ -23,6 +26,9 @@ The service validates upload sizes and file signatures and uses a separate AES-2
 - The language control provides English and Urdu for key rider flows and selected driver controls. Some secondary screens, admin controls, user content and service messages remain in their original language.
 
 ## Drivers
+
+- **My vehicles** lets a driver register multiple vehicles and switch between rides. The active plate determines which registration proof is shown in **Documents**. Each vehicle keeps its own review status. Earnings and trip history stay with the driver.
+- When a rider requests a change, check the revised route and net earnings while safely parked. Select **Accept change** or **Decline change**. Reopen directions after accepting.
 
 - **Matching preferences** lets available drivers share approximate GPS with dispatch and the admin map. The visible dashboard refreshes it every 45 seconds. Positions older than 90 seconds are ignored. Live trip location and arrival estimates are independent choices.
 - **Share live location** sends the current position to the booking rider during an assignment. It disappears after one minute without an update and is excluded from public trip links. A route warning needs repeated readings over 500 metres from available road geometry. GPS errors and detours can trigger it. It never calls emergency services for you.

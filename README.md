@@ -22,11 +22,25 @@ Saving a plan, downloading a calendar reminder or opening Google Maps does not s
 
 ## Multi-stop rides
 
-Use **Add stop** next to **Where to?** for up to three intermediate stops. The destination arrow exchanges the final two places. With one stop, it keeps the pickup fixed and swaps that stop with the destination. On the booking form, price list or confirmation screen, choose a numbered stop to swap with the destination or use **Swap stops** to exchange two numbered stops. **1 ↔ 3** keeps the middle stop in place. On the booking form, **Reverse route** reverses the whole trip. Without intermediate stops, the destination arrow swaps pickup and drop-off. Review the new order, time, distance and fare before requesting a ride. The route is fixed once requested.
+Use **Add stop** next to **Where to?** for up to three intermediate stops. The destination arrow exchanges the final two places. With one stop, it keeps the pickup fixed and swaps that stop with the destination. On the booking form, price list or confirmation screen, choose a numbered stop to swap with the destination or use **Swap stops** to exchange two numbered stops. **1 ↔ 3** keeps the middle stop in place. On the booking form, **Reverse route** reverses the whole trip. Without intermediate stops, the destination arrow swaps pickup and drop-off. Review the new order, time, distance and fare before requesting a ride. After a driver accepts, the rider can request changes as described below.
 
 Roam estimates the entire itinerary up to 483 km, with one base price and minimum. Time spent waiting at stops is excluded. Airport rules apply once if any point on the trip is an airport. The map routes through each numbered stop. If road routing is unavailable the fallback line connects all points in order.
 
 Drivers see coarse stop locations before acceptance. Once riding, **Directions via stops** sends the remaining waypoints to Google Maps. Select **Mark stop reached** when parked at each stop to update the rider and the next directions link. Completing a ride remains possible without recording stop progress. The itinerary is preserved in saved plans, calendar reminders, receipts and repeat bookings.
+
+## Changing an active route
+
+After acceptance, at pickup or during the trip, select **Change destination or stops**. Add, reorder or remove remaining stops and edit the destination. Pickup and stops marked reached stay fixed. Select **Review new fare → Send to driver**. The rider can withdraw a request. The driver sees the proposed itinerary, time, distance, cash and wallet split and net earnings. Only **Accept change** updates the trip. Declining keeps the agreed route and fare. Starting the trip, marking a stop or reassigning the ride clears a pending proposal.
+
+Roam prices the full revised itinerary from pickup through all marked stops at the booked rates. It uses route estimates without metering actual GPS distance. The quote preserves waiting charges, tips, previous debts and applicable promotion terms. A pre-upgrade booking with an unknown promo rate keeps its original discount in rupees up to the revised fare. Excess wallet credit is released and any increase is payable in cash. The trip link, directions, earnings and receipt follow the approved route. Generate a fresh end OTP after a change.
+
+## Daily and weekly bookings
+
+Sign in as a rider. Choose **Pickup now → Schedule for later**, a ride type, then **Repeat ride → Daily** or **Weekly**. Select the total number of rides and review the dates, fares and payment choice before selecting **Confirm schedule**. Each pickup must fit within 30 days, at the same Pakistan time. The first request follows normal scheduling, wallet and cancellation rules and occupies the active ride slot. Under **My rides → Upcoming repeat rides**, cancel one future date or all remaining dates for free. Cancel an active ride separately.
+
+The first trip and schedule commit together. Later trips keep the reviewed route and rates, even if a driver approves a change to an earlier trip. Checkout promotions, tips and referral codes apply only to the first trip. Future requests keep matching preferences, guest information, pickup instructions and the PIN requirement. Each gets its own wallet reservation, payment, codes and history entry. New debts and waiting charges remain separate.
+
+Driver inbox checks or signed-in rider checks activate due pickups starting 15 minutes before departure. The rider can close the site. The schedule waits while another trip is active. If no check can start matching within 30 minutes after pickup, the date is skipped without a charge. Once matching begins the usual continuous search applies. Suspended accounts cannot launch a repeat.
 
 ## Booking for another passenger and saving places
 
@@ -119,6 +133,7 @@ Set **GEMINI_API_KEY** as a sensitive server-only production variable in Vercel 
 ## Profiles and vehicle changes
 
 - Signed-in riders select their name or **Account → Edit profile**. For guests, **Rider profile** opens from the profile icon on desktop or **Menu** on mobile. The **Riding as** row in **My rides** and on the confirmation screen opens the same editor. The first name is optional. Signed-in riders can update this name across devices. Edits apply to future requests.
+- Under **Driver → My vehicles → Add vehicle**, register another plate, vehicle description and category. Choose **Use vehicle** to switch between rides. Only the active vehicle receives offers. Upload its registration under **Documents**. CNIC and driving licence stay with the driver. Vehicle registration reviews follow each plate. Removing an inactive vehicle also removes its registration proof.
 - On the driver dashboard, choose **Edit profile** between assignments. Save the vehicle color, make and model, license plate and ride type together. Your request list switches to the chosen category. Vehicle details and names on existing assignments and receipts stay as booked.
 - Change a plate through **Edit profile** to keep the same history, earnings and ratings. A registered number plate can belong to one account at a time. Roam ignores case, spaces and hyphens when comparing plates. Sign in using the same email and password after any vehicle change.
 - Roam stores the driver’s sign-in email, first name, plate, vehicle and ride type on the server. After acceptance, riders see the first name and vehicle details. The optional contact email in **Edit profile** is local and does not change your sign-in email. Last name and photo are local too. Phone sharing requires a separate confirmation on each ride.

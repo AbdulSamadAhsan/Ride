@@ -1,3 +1,4 @@
+import {UpcomingRides} from './RepeatBooking.jsx'
 import {tr} from './language.mjs'
 import {useLanguage} from './Language.jsx'
 import { createRef, useEffect, useRef, useState } from 'react'
@@ -537,6 +538,7 @@ function App() {
     {panel === 'saved' && <Modal key="saved" title="My rides" close={close}>
       <RiderProfile value={riderDisplay} edit={editProfile}/>
       {request.active && rideShortcut}
+      {account && <UpcomingRides key={account.id} token={account.id} refresh={request.restoreActive}/>}
       <RideLibrary history={historyOpen} setHistory={setHistoryOpen} latest={request.ride?.status}
         rebook={request.active ? undefined : selectPlan} onRated={request.onRated}>
         <MyRides {...store} select={selectPlan} start={() => {

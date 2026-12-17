@@ -1,0 +1,64 @@
+.route-edit,.route-pending>strong,.route-locked>div,.route-edit-head,.route-response{display:flex;align-items:center;gap:9px}
+.route-edit,.route-result,.route-pending{
+  width:100%;border-radius:14px;padding:12px 14px;margin:14px 0;
+  font-size:15px;background:#fff4d3;overflow-wrap:anywhere
+}
+.route-edit{min-height:48px;font-weight:700;text-align:left}
+.route-edit>:last-child{margin-inline-start:auto}
+.route-edit:hover{background:#ffebaf}
+.route-result{font-size:14px;line-height:1.46;margin-bottom:8px}
+.route-result.approved{background:#e7f7ef;color:#14573e}
+.route-result+.route-edit{margin-top:8px}
+.route-pending{padding:13px;border:1px solid #f0cd6f;background:white}
+.route-pending>strong{background:#fff4d3;padding:12px 13px;border-radius:13px 13px 0 0;margin:-13px -13px 0}
+.route-editor,.route-pending{overflow-wrap:anywhere}
+.route-editor{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+.route-locked{display:grid;gap:8px;font-size:14px;color:var(--muted);line-height:1.4}
+.route-locked>div+div{color:#186342}
+.route-edit-head{justify-content:space-between;font-size:15px}
+.route-edit-head .add-stop{min-height:42px}
+.route-editor .route-fields{min-width:0;margin:0;padding:0;border:0}
+.route-editor .route-fields .stop-actions button{height:44px;width:40px}
+.route-editor .suggestions{box-shadow:0 4px 12px #1a2d3b13}
+.route-editor .suggestions [role=listbox]{max-height:min(34dvh,205px)}
+.route-editor .suggestions [role=option]{min-height:46px}
+.route-editor .place-control{gap:12px;padding-left:15px}
+.route-editor .place-control input{font-size:16px}
+.route-editor .stop-actions+.field-icon,.route-editor .dropoff .field-icon+.field-icon{margin-left:-10px}
+.route-editor .place-field:has(.suggestions){z-index:2}
+.route-review .review-locations{margin:15px 0 18px;padding:0;border:0;gap:13px}
+.route-review .review-locations>div{font-size:15px}
+.route-review .review-locations small{font-size:13px}
+.route-review table{width:100%;table-layout:fixed;border-spacing:0;font-size:14px;line-height:1.35;font-variant-numeric:tabular-nums}
+.route-review :is(th,td){padding:6px 4px;text-align:right;vertical-align:top;font-weight:550}
+.route-review thead th{font-weight:650;color:var(--muted);border-bottom:1px solid var(--line)}
+.route-review tr>:first-child{width:25%;text-align:left;padding-inline-start:0}
+.route-review tr>:last-child{background:#ecf8f2;color:#164f3e;font-weight:700;border-radius:0}
+.route-review thead tr>:last-child{border-radius:9px 9px 0 0}
+.route-review tbody tr:last-child>:last-child{border-radius:0 0 9px 9px}
+.route-review tbody tr:nth-child(3)>*{border-top:1px solid var(--line);font-weight:700}
+.modal-wrap .route-editor p:not(.error),.route-review p{font-size:14px;line-height:1.45}
+.route-review p,.route-pending>p:not(.error){margin-top:10px;font-size:14px}
+.route-editor .error{margin:0}
+.route-response{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr));margin-top:14px}
+.route-response button:is(.primary,.secondary),.route-editor button:is(.primary,.secondary){
+  min-height:48px;height:auto;margin:0;padding:10px 8px;font-size:15px
+}
+.route-response button:disabled,.route-editor button:disabled{opacity:.6;cursor:progress}
+dialog:has(.route-editor){scroll-padding-block:72px 16px}
+dialog:has(.route-editor) .modal-header{margin-bottom:16px}
+dialog:has(.route-editor) .modal-header .circle{height:44px;width:44px}
+@media(max-width:600px),(max-height:520px){
+  dialog:has(.route-editor){
+    width:100%;max-height:calc(100dvh - max(12px,env(safe-area-inset-top)));margin:auto auto 0;border-radius:22px 22px 0 0
+  }
+  dialog:has(.route-editor) .modal-wrap{padding:0 max(16px,5vw) calc(22px + env(safe-area-inset-bottom))}
+  dialog:has(.route-editor) .modal-header{position:sticky;top:0;z-index:5;background:white;padding-block:12px;margin-bottom:0}
+}
+@media(max-width:400px){
+  .route-review table{font-size:13px}
+  .route-edit,.route-edit-head,.route-pending>strong{font-size:14px}
+  .route-pending .route-review table{font-size:12px}
+  .route-pending .route-review :is(td,th){padding-inline:2px}
+  .route-editor .place-control{gap:10px}
+}

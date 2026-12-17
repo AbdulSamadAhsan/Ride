@@ -1,6 +1,7 @@
 import {audit} from './audit.mjs'
 import {createHash, randomBytes, scrypt, timingSafeEqual} from 'node:crypto'
 import {handleDocuments,discardDocument,pendingDocuments,memoryDocuments,privateDocuments} from './documents.mjs'
+import {garageActions,parkVehicle,plateId,plateTaken,selectVehicle,staleVehicle,vehicleList} from './garage.mjs'
 import {adminAuthenticator,securityActions,staffActions,staffDirectory} from './admin-auth.mjs'
 import {referralCode} from './rewards.mjs'
 import {promisify} from 'node:util'
@@ -42,9 +43,6 @@ function normalizeEmail(value) {
   const s=value.trim().toLowerCase()
   if (s.length>254 || /\.\.|^\.|\.@/.test(s)) return ''
   return /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/.test(s) ? s : ''
-}
-function plateId(plate) {
-  return plate.normalize('NFKC').toUpperCase().replace(/[\s-]/g,'')
 }
 function riderName(value) {
   if (typeof value!=='string' || value.trim().length>40 || /[\x00-\x1f\x7f-\x9f]/.test(value)) return null
@@ -124,7 +122,7 @@ const roles={
   registerRider:'rider',loginRider:'rider',resumeRider:'rider',updateRider:'rider',logoutRider:'rider',
   loginAdmin:'admin',logoutAdmin:'admin',
 }
-export const accountActions=[...Object.keys(roles),...securityActions]
+export const accountActions=[...Object.keys(roles),...securityActions,...garageActions]
 const prefixes={admin:'as_',driver:'ds_',rider:'rs_'}
 // Older releases accept digest(key) as a bearer credential. A remembered
 // handle must never match that lookup, even if an older release is still live.
@@ -244,9 +242,38 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
     return {owner:user.owner,profile:user.profile}
   }
   function driverTaken(data,email,driver,legacyOwner) {
-    const plate=plateId(driver.plate)
-    return email===admin || data.users.some(u=>u.email===email ||
-      (legacyOwner && u.owner===legacyOwner) || plateId(u.driver.plate)===plate)
+    return email===admin || plateTaken(data,driver.plate) ||
+      data.users.some(u=>u.email===email || (legacyOwner && u.owner===legacyOwner))
+  }
+  async function garage(body,request,hasTrip,catalog) {
+    const {action,expectedPlate,plate}=body
+    const writing=action!=='driverVehicles'
+    for (let attempt=0;attempt<6;attempt++) {
+      const {data,version}=await storage.read(writing)
+      const auth=session(data,'driver',body,now(),request)
+      if (!auth) return expired()
+      const {user}=auth
+      if (!writing) return respond(vehicleList(user))
+      if (user.suspended) return suspendedAccount()
+      if (user.driver.plate!==expectedPlate) return fail(staleVehicle,409)
+      if (await hasTrip(user.owner)) return fail('Finish your current ride before changing your vehicles.',409)
+      let removed
+      if (action==='addVehicle') {
+        const next=driverDetails({...body.driver,name:user.driver.name},catalog)
+        if (!next) return fail('Check your vehicle, number plate and ride type.')
+        if (plateTaken(data,next.plate)) return fail('This number plate is already registered.',409)
+        parkVehicle(user,next)
+      } else {
+        const change=selectVehicle(user,plate,action==='removeVehicle')
+        if (!change) return fail('Choose one of your inactive vehicles. Refresh to see the current list.',409)
+        removed=change.removed
+      }
+      if (await storage.write(data,version)) {
+        if (removed) await discardDocument(archive,removed)
+        return respond(vehicleList(user))
+      }
+    }
+    return fail('Account changed. Refresh your vehicles and try again.',409)
   }
   function addDriver(data,{email,passwordHash,driver,gender,owner=random()},time) {
     const user={id:random(),owner,email,passwordHash,driver,createdAt:time,...(gender && {gender})}
@@ -463,6 +490,7 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
     const {action,password,legacyToken}=body
     if (!accountActions.includes(action)) return fail('Invalid account action.')
     if (action==='loginAdmin'||securityActions.includes(action)) return adminAccess(body,ip,request)
+    if (garageActions.includes(action)) return garage(body,request,hasTrip,catalog)
     const role=roles[action]
     const signup=action.startsWith('register'),update=action.startsWith('update')
     const logout=action.startsWith('logout'),resume=action.startsWith('resume')
@@ -518,10 +546,10 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
           result=respond({ok:true})
         } else {
           if(await hasTrip(auth.user.owner)) return fail('Finish your current ride before editing your vehicle.',409)
-          if(data.users.some(u=>u!==auth.user && plateId(u.driver.plate)===plateId(driver.plate))) {
-            return fail('This plate is already registered to another account.',409)
-          }
           const previous=auth.user.driver
+          if ((auth.user.otherVehicles?.length || body.expectedPlate!==undefined) &&
+              previous.plate!==body.expectedPlate) return fail(staleVehicle,409)
+          if (plateTaken(data,driver.plate,auth.user)) return fail('This number plate is already registered.',409)
           if(auth.user.documents?.vehicle && (plateId(previous.plate)!==plateId(driver.plate) || previous.car!==driver.car)) {
             removedDocument=auth.user.documents.vehicle.id
             delete auth.user.documents.vehicle

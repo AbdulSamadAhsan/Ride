@@ -103,7 +103,8 @@ function Editor({auth,item,prior,back,close,saved}) {
     setSending(true)
     setError('')
     try {
-      const result=await dispatch({...auth,action:'uploadDocument',kind:item.kind,files:files.map(({type,data})=>({type,data}))})
+      const result=await dispatch({...auth,action:'uploadDocument',kind:item.kind,
+        expectedPlate:item.plate,files:files.map(({type,data})=>({type,data}))})
       saved(result)
     } catch (e) {
       setError((e instanceof Error ? e.message : 'Couldn’t confirm the upload.')+' Go back and refresh the status before retrying.')
@@ -114,6 +115,7 @@ function Editor({auth,item,prior,back,close,saved}) {
   return <Modal title={tr(item.title)} back={sending ? undefined : back} close={()=>{if (!sending) close()}}>
     <div className="driver-docs">
       {prior?.reason && <p className="doc-reason"><b>{tr('Reason for rejection')}</b>{prior.reason}</p>}
+      {item.plate && <strong>{tr('Number plate')} · <bdi>{item.plate}</bdi></strong>}
       <p>{item.guide} Keep all corners visible and text readable.</p>
       <p>Choose one PDF or up to two photos, one for each side. The upload limit is 2.5 MiB per document. Large photos resize automatically.</p>
       {files.map((file,index)=><div key={index} className="doc-file">
@@ -140,7 +142,7 @@ function Editor({auth,item,prior,back,close,saved}) {
   </Modal>
 }
 
-export function DriverDocuments({auth,close}) {
+export function DriverDocuments({auth,plate,close}) {
   const [data,setData]=useState()
   const [selected,setSelected]=useState()
   const [notice,setNotice]=useState('')
@@ -159,7 +161,7 @@ export function DriverDocuments({auth,close}) {
       if (!stopped) setError(reason instanceof Error ? reason.message : 'Couldn’t refresh your documents.')
     }).finally(()=>{if (!stopped) setLoading(false)})
     return ()=>{stopped=true}
-  },[key,token,version,selected])
+  },[key,token,version,selected,plate])
 
   const find=kind=>data?.documents.find(doc=>doc.kind===kind)
   if (selected) return <Editor item={selected} prior={find(selected.kind)} auth={auth} close={close}
@@ -181,18 +183,20 @@ export function DriverDocuments({auth,close}) {
       {error && <p role="alert" className="error">{error}</p>}
       {data && types.map(item=>{
         const record=find(item.kind)
+        const vehiclePlate=item.kind==='vehicle' ? data.plate ?? plate : undefined
         const status=record?.status ?? 'missing'
         const action=(status==='rejected' ? 'Resubmit ' : 'Upload ')+(item.kind==='cnic' ? item.title : item.title.toLowerCase())
         return <section key={item.kind} className="doc-card" aria-label={tr(item.title)}>
           <div><h3><item.icon size={19} aria-hidden/>{tr(item.title)}</h3><span className={'doc-state '+status}>{tr(labels[status])}</span></div>
+          {vehiclePlate && <strong>{tr('Number plate')} · <bdi>{vehiclePlate}</bdi></strong>}
           {record && <p>{record.reviewedAt ? 'Reviewed' : 'Submitted'} · {dateStamp(record.reviewedAt ?? record.createdAt)}</p>}
           {status==='rejected' && record.reason && <p className="doc-reason"><b>{tr('Reason for rejection')}</b>{record.reason}</p>}
           {(status==='missing' || status==='rejected') &&
-            <button disabled={loading} onClick={()=>{setNotice('');setSelected(item)}}><Upload size={16}/>{currentLanguage()==='ur' ? tr(item.title)+' '+tr(status==='rejected'?'Resubmit':'Upload') : action}</button>}
+            <button disabled={loading} onClick={()=>{setNotice('');setSelected({...item,plate:vehiclePlate})}}><Upload size={16}/>{currentLanguage()==='ur' ? tr(item.title)+' '+tr(status==='rejected'?'Resubmit':'Upload') : action}</button>}
         </section>
       })}
       <p className="doc-privacy"><LockKeyhole size={17} aria-hidden/>{tr('Roam admins review your files privately. Keep documents out of chat and never share a PIN or OTP.')}</p>
-      <p>Changing your car or plate requires a new vehicle registration upload.</p>
+      <p>Each vehicle keeps its own registration. Editing a vehicle’s car details or plate requires new proof.</p>
     </div>
   </Modal>
 }

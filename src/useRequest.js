@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import {riderSession} from './rider-scope.mjs'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { canCancelRide } from '../shared/customer.mjs'
 import { activeKey, activeRide, dispatch, DispatchError, historyToken, newToken, readToken, updateCall } from './dispatch.js'
 import { installCatalog, samePlan } from './rides.js'
@@ -20,6 +21,45 @@ export function useRequest(showingReceipt,catalogRevision) {
   const callDelay = ride?.call ? ride.call.answered ? 3000 : 1300 : 0
   const awaitingPayment = !!(token && ride?.fare && !ride.fare.paidAt && showingReceipt)
   const retry = () => setReconnect(n => n + 1)
+
+  const account=riderSession()
+  const restoreActive=useCallback(next=>{
+    if(!account || riderSession()?.id!==account.id || !/^[a-f0-9]{64}$/.test(next) || readToken())return
+    try {localStorage.setItem(activeKey,next)} catch {return}
+    ++version.current
+    setRide(undefined)
+    setToken(next)
+    setError('')
+  },[account])
+
+  // A scheduled ride may start matching while the rider is away. The
+  // server supplies the next wake time so there's no idle polling loop.
+  useEffect(()=>{
+    if(!account || active || busy)return
+    let stopped=false,loading=false,timer
+    async function check() {
+      if(stopped || loading || document.hidden || readToken())return
+      loading=true
+      clearTimeout(timer)
+      try {
+        const result=await dispatch({action:'repeatBookings',token:account.id})
+        if(stopped)return
+        if(result.activeToken)restoreActive(result.activeToken)
+        else if(result.checkInMs)timer=setTimeout(check,Math.min(result.checkInMs,86400000))
+      } catch {
+        if(!stopped)timer=setTimeout(check,60000)
+      } finally {loading=false}
+    }
+    check()
+    document.addEventListener('visibilitychange',check)
+    window.addEventListener('online',check)
+    return ()=>{
+      stopped=true
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange',check)
+      window.removeEventListener('online',check)
+    }
+  },[account,active,busy,restoreActive])
 
   function forget(key, closed) {
     if (closed) {
@@ -107,8 +147,12 @@ export function useRequest(showingReceipt,catalogRevision) {
     // Switching roles in one tab gets immediate status updates. Keep the two
     // roles' private fields separate, including ratings submitted before payment.
     const {earnings:_,call:_driverCall,riderRating:_riderRating,...publicRide} = updated
+    if(updated.routeChange) {
+      const {netCents,...proposal}=updated.routeChange
+      publicRide.routeChange=proposal
+    }
     setRide(current=>current?.id===updated.id ? {
-      ...publicRide,call:activeRide(updated) ? current.call : undefined,rating:current.rating,startPin:updated.pinRequired ? current.startPin : undefined,
+      ...publicRide,repeat:current.repeat,call:activeRide(updated) ? current.call : undefined,rating:current.rating,startPin:updated.pinRequired ? current.startPin : undefined,
       ...(activeRide(updated) && {shareVersion:current.shareVersion,tripShare:current.tripShare}),
       quotePriorPenaltyCents:activeRide(updated) ? current.quotePriorPenaltyCents : undefined,
       ...(updated.fare && current.quotePriorPenaltyCents && {fare:{...updated.fare,priorPenaltyCents:current.quotePriorPenaltyCents}}),
@@ -233,5 +277,5 @@ export function useRequest(showingReceipt,catalogRevision) {
     } finally {setBusy(false)}
   }
 
-  return {active,ride,error,busy,walletVersion,confirm,cancelQuote,cancel,retry,signal,share,shareTrip,send,setChatOpen,onDriverUpdate,onRated,clearError:()=>setError('')}
+  return {active,ride,token,restoreActive,error,busy,walletVersion,confirm,cancelQuote,cancel,retry,signal,share,shareTrip,send,setChatOpen,onDriverUpdate,onRated,clearError:()=>setError('')}
 }

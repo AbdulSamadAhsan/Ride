@@ -1,4 +1,5 @@
 import {audit} from './audit.mjs'
+import {documentVehicle,staleVehicle} from './garage.mjs'
 import {createCipheriv,createDecipheriv,randomBytes} from 'node:crypto'
 import {put,get,del} from '@vercel/blob'
 
@@ -84,7 +85,10 @@ function project({id,kind,status,createdAt,reviewedAt,reason,files}) {
   return {id,kind,status,createdAt,reviewedAt,reason,files:files.map(({type,size})=>({type,size}))}
 }
 function driverView(user) {
-  return {documents:list(user).map(project),verified:kinds.every(k=>user.documents?.[k]?.status==='approved')}
+  const active=Object.entries(user.documents??{}).filter(([key])=>kinds.includes(key))
+  return {documents:active.map(([,doc])=>project(doc)),
+    ...(user.otherVehicles?.length && {plate:user.driver.plate}),
+    verified:kinds.every(k=>user.documents?.[k]?.status==='approved')}
 }
 export const pendingDocuments=data=>data.users.reduce((count,user)=>count+list(user).filter(d=>d.status==='pending').length,0)
 export async function discardDocument(archive,id) {
@@ -109,6 +113,8 @@ export async function handleDocuments({storage,archive,authenticate,fleetId,body
         if(!upload) return response(driverView(user))
         if(user.suspended) return fail('This account is suspended. Contact Roam support.',403)
         if(!kinds.includes(kind))return fail('Select a document type.')
+        if (kind==='vehicle' && (user.otherVehicles?.length || body.expectedPlate!==undefined) &&
+            body.expectedPlate!==user.driver.plate) return fail(staleVehicle,409)
         const existing=user.documents?.[kind]
         if(existing && existing.status!=='rejected')return fail('This document is already submitted. Refresh your status.',409)
         const current=JSON.stringify([user.owner,user.driver.plate,user.driver.car])
@@ -135,8 +141,12 @@ export async function handleDocuments({storage,archive,authenticate,fleetId,body
         continue
       }
       if (action==='adminDocuments') {
-        const documents=data.users.flatMap(user=>list(user).filter(doc=>!session.staffRole || doc.status==='pending').map(doc=>({...project(doc),
-          driverId:fleetId('driver',user),name:user.driver.name,plate:user.driver.plate,car:user.driver.car,email:user.email})))
+        const documents=data.users.flatMap(user=>Object.entries(user.documents??{})
+          .filter(([,doc])=>!session.staffRole || doc.status==='pending')
+          .map(([key,doc])=>{
+            const {car,plate}=documentVehicle(user,key)
+            return {...project(doc),driverId:fleetId('driver',user),name:user.driver.name,plate,car,email:user.email}
+          }))
         return response({documents:documents.sort((a,b)=>b.createdAt-a.createdAt)})
       }
       if (typeof id!=='string' || !/^[a-f0-9]{32}$/.test(id))return fail('Select a document.')
