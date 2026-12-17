@@ -642,7 +642,7 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, reviewEn
       || typeof body.notice !== 'string' || !/^[a-f0-9]{32}$/.test(body.notice))) return fail('Invalid call alert.')
     if (action === 'alertCall' && (!validToken(body.instance) || !['read','answer','keep','end'].includes(body.op))) return fail('Invalid call action.')
     const adminRide=action==='adminEndOtp' || action==='adminFinish'
-    const management=action==='adminAccounts' || action==='setSuspension'
+    const management=action==='adminAccounts' || action==='setSuspension' || action==='adminRegisterDriver'
     const walletAdmin=action==='adminWallet' || action==='adminCreditWallet'
     const catalogEdit=['saveCategory','saveRules','saveCategoryPrograms'].includes(action)
     const company=management || walletAdmin || adminRide || catalogEdit || companyActions.includes(action)
@@ -663,14 +663,14 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, reviewEn
       return commit(rides,version,snapshot)
     } : commit
     try {
-      if (management) return await accounts.manage(body,request)
+      // Custom categories come from the live fleet. For admin registrations
+      // the directory calls this only after verifying the owner's session.
+      const driverCatalog=async()=>Number.isInteger(body.driver?.vehicle) && body.driver.vehicle>=defaultCatalog.categories.length
+        ? (await read(false,{action:'list'})).catalog : undefined
+      if (management) return await accounts.manage(body,request,driverCatalog)
       if (walletAdmin) return await adminWallet(body,()=>accounts.walletRecipient(body,request),read,write,now)
       if (accountAction) {
-        // Original vehicle IDs always exist. New IDs must also be present
-        // in the fleet catalog before registration or a vehicle change.
-        const checkVehicle=(action==='registerDriver'||action==='updateDriver') &&
-          Number.isInteger(body.driver?.vehicle) && body.driver.vehicle>=defaultCatalog.categories.length
-        const catalog=checkVehicle ? (await read(false,{action:'list'})).catalog : undefined
+        const catalog=action==='registerDriver'||action==='updateDriver' ? await driverCatalog() : undefined
         return await accounts.handle(body,ip,async owner=>{
           const {rides}=await read(false,{action:'list'})
           return rides.some(r=>r.driverHash===owner && ongoing(r.status) && r.expiresAt>now())

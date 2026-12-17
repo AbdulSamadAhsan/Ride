@@ -50,6 +50,12 @@ function riderName(value) {
   if (typeof value!=='string' || value.trim().length>40 || /[\x00-\x1f\x7f-\x9f]/.test(value)) return null
   return value.trim()
 }
+// Gender belongs only to the private account. Driver details are shared on
+// trips, and the separate women-driver matching option requires its own consent.
+function registrationGender(value) {
+  if (value==null || value==='') return undefined
+  return ['male','female','other'].includes(value) ? value : null
+}
 function driverDetails(input,catalog) {
   const text=(v,n)=>typeof v==='string' && v.trim().length<=n && !/[\x00-\x1f\x7f-\x9f]/.test(v) ? v.trim() : ''
   const name=text(input?.name,40),car=text(input?.car,60),plate=text(input?.plate,16).toUpperCase()
@@ -237,15 +243,43 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
     if (!identifier(user.profile) || !identifier(user.owner)) return fail('Couldn’t verify this wallet.',409)
     return {owner:user.owner,profile:user.profile}
   }
-  async function manage(body,request) {
+  function driverTaken(data,email,driver,legacyOwner) {
+    const plate=plateId(driver.plate)
+    return email===admin || data.users.some(u=>u.email===email ||
+      (legacyOwner && u.owner===legacyOwner) || plateId(u.driver.plate)===plate)
+  }
+  function addDriver(data,{email,passwordHash,driver,gender,owner=random()},time) {
+    const user={id:random(),owner,email,passwordHash,driver,createdAt:time,...(gender && {gender})}
+    data.users.push(user)
+    return user
+  }
+  async function manage(body,request,loadCatalog) {
     const {action,role,accountId,suspended,reason}=body
-    const writing=action==='setSuspension'
+    const register=action==='adminRegisterDriver'
+    const writing=register || action==='setSuspension'
     if (!writing && action!=='adminAccounts') return fail('Invalid account action.')
+    let passwordHash
     for (let attempt=0;attempt<6;attempt++) {
       const {data,version}=await storage.read(writing)
       const access=session(data,'admin',body,now(),request)
       if (!access || access.staffRole) return expired()
       if (!writing) return directory(data)
+      if (register) {
+        const email=normalizeEmail(body.email)
+        const gender=registrationGender(body.gender)
+        if (!email || !validPassword(body.password)) return fail('Enter a valid email and a password of 6 to 128 characters.')
+        if (gender===null) return fail('Choose a gender or leave it blank.')
+        const driver=driverDetails(body.driver,await loadCatalog?.() ?? defaultCatalog)
+        if (!driver) return fail('Check the driver’s name, vehicle, plate and ride type.')
+        if (driverTaken(data,email,driver)) return fail('This driver email or number plate is already registered.',409)
+        // Never import browser history or issue a driver session from the
+        // admin panel. Recheck the owner and uniqueness on every write retry.
+        passwordHash??=await passwordRecord(body.password)
+        const user=addDriver(data,{email,passwordHash,driver,gender},now())
+        audit(data,{action,accountId:fleetId('driver',user)},user.createdAt)
+        if (await storage.write(data,version)) return directory(data)
+        continue
+      }
       if (!['rider','driver'].includes(role) || typeof suspended!=='boolean' ||
           typeof accountId!=='string' || !/^[a-f0-9]{16}$/.test(accountId)) return fail('Choose a registered customer or driver.')
       if (suspended && (typeof reason!=='string' || reason.trim().length<3 || reason.length>200 || /[\x00-\x1f\x7f-\x9f]/.test(reason))) {
@@ -435,6 +469,7 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
     const remember=body.remember===true && role!=='admin'
     const email=normalizeEmail(body.email)
     const driver=role==='driver' && (signup||update) ? driverDetails(body.driver,catalog) : null
+    const gender=signup ? registrationGender(body.gender) : undefined
     const name=riderName(signup && body.name===undefined ? '' : body.name)
     if (!logout && !update && !resume) {
       if (!withinLimit(ip)) return limited()
@@ -442,6 +477,7 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
     }
     if (role==='driver' && (signup||update) && !driver) return fail('Check your name, vehicle, plate and ride type.')
     if (role==='rider' && (signup||update) && name===null) return fail('Use a first name of up to 40 characters.')
+    if (gender===null) return fail('Choose a gender or leave it blank.')
     if (signup && legacyToken!==undefined && !identifier(legacyToken)) return fail('Invalid previous profile.')
     const legacyOwner=signup && legacyToken ? digest(role+':'+legacyToken) : undefined
     let passwordHash,checkedRecord,matched
@@ -504,17 +540,15 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
         if(legacyToken && await findRide({profile,owner})) {
           return fail('Finish or cancel your guest ride before linking its history.',409)
         }
-        const user={id:random(),profile,owner,email,name,passwordHash,createdAt:time}
+        const user={id:random(),profile,owner,email,name,passwordHash,createdAt:time,...(gender && {gender})}
         data.riders.push(user)
         result=issue(data,role,user,time,undefined,remember,request)
       } else if(signup) {
-        if(email===admin || data.users.some(u=>u.email===email || (legacyOwner && u.owner===legacyOwner) ||
-          plateId(u.driver.plate)===plateId(driver.plate))) {
+        if(driverTaken(data,email,driver,legacyOwner)) {
           return fail('This email, plate or driver profile is already registered. Sign in to your existing account.',409)
         }
         passwordHash??=await passwordRecord(password)
-        const user={id:random(),owner:legacyOwner||random(),email,passwordHash,driver,createdAt:time}
-        data.users.push(user)
+        const user=addDriver(data,{email,passwordHash,driver,gender,owner:legacyOwner},time)
         result=issue(data,role,user,time,undefined,remember,request)
       } else {
         const user=records(data,role).find(u=>u.email===email)

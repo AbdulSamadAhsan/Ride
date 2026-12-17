@@ -31,6 +31,7 @@ The service validates upload sizes and file signatures and uses a separate AES-2
 
 ## Admins
 
+- The owner can create a driver in **Accounts → Register driver**. Drivers sign in separately with the assigned email and password. New drivers retain the existing document review process. Gender is optional on all rider and driver registration forms and stays private.
 - Use the owner account to change its password, enable authenticator codes and invite or revoke named team members. Verification staff can review pending documents, support staff handle pending driver reports and finance staff review pending payments and top-ups. The owner controls refunds, payouts, rates, staff and account suspension.
 - **Insights** shows a map of opt-in positions, demand by time and pickup area, driver activity, commission and cost estimates, possible anomalies, exports and a rolling log of the latest 200 sign-ins and changes. The log excludes passwords, document files, codes, chat and payment details. It is a recent activity view, not a permanent audit archive. Signals require human review. The forecast compares prior matching weekdays and hours. A fitted trend appears only with enough observations and better historical validation than the average.
 - The in-app announcement can target riders, drivers or both. It expires, can be dismissed and normally updates within a minute while the site is open.

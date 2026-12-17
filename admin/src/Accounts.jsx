@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { CarFront, ChevronLeft, ChevronRight, CircleAlert, Inbox, LoaderCircle, Search, SquareCheck, UserRound, Wallet, X } from 'lucide-react'
+import { CarFront, ChevronLeft, ChevronRight, CircleAlert, Inbox, LoaderCircle, Search, SquareCheck, UserRound, UserRoundPlus, Wallet, X } from 'lucide-react'
 import { AccessError, adminAccounts, setSuspension } from './client.js'
 import { Dialog } from './Dialog.jsx'
 import { matches, money, ref, stamp } from './model.js'
 import { WalletCredit } from './WalletCredit.jsx'
+import { RegisterDriver } from './RegisterDriver.jsx'
 import './accounts.css'
 
 const pageSize=12
@@ -75,10 +76,11 @@ function AccessDialog({account,access,logout,close,updated}) {
   </Dialog>
 }
 
-export function Accounts({access,logout,refreshKey,initialRole='',onWalletChange}) {
+export function Accounts({access,logout,refreshKey,initialRole='',categories,onDriverAdded,onWalletChange}) {
   const [accounts,setAccounts]=useState([])
   const [selected,setSelected]=useState()
   const [recipient,setRecipient]=useState()
+  const [registering,setRegistering]=useState(false)
   const [loading,setLoading]=useState(true)
   const [error,setError]=useState('')
   const [success,setSuccess]=useState('')
@@ -127,6 +129,8 @@ export function Accounts({access,logout,refreshKey,initialRole='',onWalletChange
         <select aria-label="Account status" value={status} onChange={e=>{setStatus(e.target.value);setOffset(0)}}>
           <option value="">All statuses</option><option value="active">Active</option><option value="suspended">Suspended</option>
         </select>
+        <button type="button" className="primary register-driver" disabled={loading||!!error} aria-haspopup="dialog"
+          onClick={()=>setRegistering(true)}><UserRoundPlus size={17} aria-hidden/>Register driver</button>
       </div>
       {loading?<div className="empty" role="status"><LoaderCircle size={23} className="spin"/>Loading accounts…</div>:<>
         {filtered&&<div className="results">{rows.length} {rows.length===1?'result':'results'}
@@ -161,6 +165,19 @@ export function Accounts({access,logout,refreshKey,initialRole='',onWalletChange
         </>}
       </>}
     </section>
+    {registering&&<RegisterDriver access={access} categories={categories} logout={logout}
+      close={refresh=>{setRegistering(false);if(refresh)setRetry(n=>n+1)}}
+      registered={(next,account)=>{
+        setAccounts(next)
+        setRole('driver')
+        setStatus('')
+        setQuery('')
+        setOffset(0)
+        setRegistering(false)
+        setSuccess('Driver registered. '+account.name+' can sign in with '+account.email+'.')
+        window.scrollTo(0,0)
+        void onDriverAdded()
+      }}/>}
     {recipient && <WalletCredit account={recipient} access={access} logout={logout}
       close={refresh=>{
         setRecipient(undefined)

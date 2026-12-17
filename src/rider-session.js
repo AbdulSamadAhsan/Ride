@@ -32,9 +32,9 @@ async function enter(credentials,link=false) {
   }
 }
 export const signInRider=(email,password)=>enter({action:'loginRider',email,password})
-export async function registerRider(email,password,name,link) {
+export async function registerRider(email,password,name,link,gender) {
   const legacyToken=link ? historyToken() : undefined
-  return enter({action:'registerRider',email,password,name:name.trim(),legacyToken},link)
+  return enter({action:'registerRider',email,password,name:name.trim(),legacyToken,...(gender && {gender})},link)
 }
 export async function signOutRider() {
   const account=riderSession()

@@ -32,6 +32,9 @@ function accountList(result) {
 export async function adminAccounts(key) {
   return accountList(await request({action:'adminAccounts',key}))
 }
+export async function adminRegisterDriver(key,{email,password,gender,driver}) {
+  return accountList(await request({action:'adminRegisterDriver',key,email,password,...(gender&&{gender}),driver}))
+}
 export async function setSuspension(key,change) {
   return accountList(await request({...change,action:'setSuspension',key}))
 }

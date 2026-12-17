@@ -180,7 +180,7 @@ export function Insights({data,receivedAt,drivers,navigate,select}) {
 }
 
 const eventNames={
-  loginAdmin:'Signed in',createStaff:'Added staff member',revokeStaff:'Revoked staff access',
+  loginAdmin:'Signed in',createStaff:'Added staff member',revokeStaff:'Revoked staff access',adminRegisterDriver:'Registered driver',
   changeAdminPassword:'Changed admin password',confirmAdminTotp:'Enabled two-step sign-in',disableAdminTotp:'Disabled two-step sign-in',
   reviewDocument:'Reviewed document',reviewDriverReport:'Reviewed driver report',setSuspension:'Changed account access',
   adminCreditWallet:'Credited rider wallet',adminRefundRide:'Refunded ride',adminEndOtp:'Regenerated end OTP',

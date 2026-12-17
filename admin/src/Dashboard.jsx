@@ -30,7 +30,7 @@ const info={
   Rides:'Open an in-progress ride to complete it with an admin OTP, or look up a past journey.',
   Drivers:'View drivers with ride assignments, their vehicles and balances.',
   Riders:'Bookings are grouped by rider history on each device. Select a rider to see their trips.',
-  Accounts:'Top up rider wallets and manage access for registered riders and drivers.',
+  Accounts:'Register drivers, top up rider wallets and manage account access.',
   'Ride categories':'Set fares, rewards, driver bonuses and promo discounts for each ride category.',
   Payments:'Review driver passes, payouts and company payments against your records.',
   'Wallet top-ups':'Review cash and transfer requests or add credit directly to a rider’s wallet.',
@@ -208,7 +208,7 @@ export function Dashboard({access,initial,logout}) {
         {page==='Driver documents'?<button className="icon" aria-label="Refresh documents" title="Refresh documents"
           onClick={()=>setDocumentRefresh(n=>n+1)}><RefreshCw size={17}/></button>:
         page==='Accounts'?<button className="icon" aria-label="Refresh accounts" title="Refresh accounts"
-          onClick={()=>setAccountRefresh(n=>n+1)}><RefreshCw size={17}/></button>:<div className="sync">
+          onClick={()=>{setAccountRefresh(n=>n+1);void refresh()}}><RefreshCw size={17}/></button>:<div className="sync">
           <span className={error?'stale':''}>{error?'Last update':'Updated'} {time(data.now)} PKT</span>
           <button className="icon" aria-label="Refresh data" title="Refresh data" disabled={loading||saving}
             onClick={()=>void refresh()}><RefreshCw className={loading?'spin':''} size={17}/></button>
@@ -235,7 +235,8 @@ export function Dashboard({access,initial,logout}) {
         page==='Overview'?
         <Overview data={data} counts={counts} drivers={driverMap} navigate={navigate} select={setSelected} save={save} saving={saving}/>:
         page==='Accounts'?
-        <Accounts access={access} logout={logout} refreshKey={accountRefresh} initialRole={route.filter} onWalletChange={walletChanged}/>:
+        <Accounts access={access} logout={logout} refreshKey={accountRefresh} initialRole={route.filter}
+          categories={data.catalog.categories} onDriverAdded={refresh} onWalletChange={walletChanged}/>:
         page==='Driver documents'?
         <DriverDocuments key={route.filter} access={access} logout={logout} data={data} refreshKey={documentRefresh}
           filter={route.filter} select={setSelected} onCount={pendingDocuments=>setData(d=>({...d,pendingDocuments}))}/>:

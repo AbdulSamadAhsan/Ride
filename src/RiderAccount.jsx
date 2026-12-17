@@ -2,6 +2,7 @@ import {tr} from './language.mjs'
 import { useState } from 'react'
 import { ArrowRight, Eye, EyeOff, LockKeyhole, LogOut, Mail, Pencil, UserRound } from 'lucide-react'
 import { Avatar } from './Avatar.jsx'
+import { GenderSelect } from './GenderSelect.jsx'
 import { Modal } from './Shared.jsx'
 import { currentRider, hasGuestHistory, registerRider, signInRider, signOutRider } from './rider-session.js'
 
@@ -34,7 +35,7 @@ export function RiderAccount({initialMode,profile,active,close,edit,viewRide}) {
     setVisible(false)
     setBusy(true)
     try {
-      if (register) await registerRider(email,password,displayName.trim(),link)
+      if (register) await registerRider(email,password,displayName.trim(),link,form.get('gender'))
       else await signInRider(email,password)
     } catch(reason) {
       setError(reason instanceof Error ? reason.message : 'Couldn’t connect. Please try again.')
@@ -89,12 +90,13 @@ export function RiderAccount({initialMode,profile,active,close,edit,viewRide}) {
           </div>
         </div>
         {register && <>
-          <label>{tr('First name')} <span className="ra-optional">(optional)</span>
+          <label>{tr('First name')} <span className="ra-optional">{tr('(optional)')}</span>
             <span className="ra-field"><UserRound size={18} aria-hidden/>
               <input name="name" autoComplete="given-name" value={displayName} onChange={e=>setName(e.target.value)}
                 readOnly={busy} maxLength={40} placeholder={tr('First name')}/>
             </span>
           </label>
+          <GenderSelect disabled={busy}/>
           {hasHistory && <label className="ra-link">
             <input type="checkbox" checked={link} disabled={busy} onChange={e=>setLink(e.target.checked)}/>
             <span>Link my guest rides and wallet
@@ -102,7 +104,7 @@ export function RiderAccount({initialMode,profile,active,close,edit,viewRide}) {
             </span>
           </label>}
         </>}
-        {error && <p role="alert" className="error">{error}</p>}
+        {error && <p role="alert" className="error">{tr(error)}</p>}
         <button type="submit" className="primary" disabled={busy}>
           {busy ? register?'Creating account…':'Signing in…' : tr(register?'Create account':'Sign in')}
           {!busy && <ArrowRight size={18} aria-hidden/>}

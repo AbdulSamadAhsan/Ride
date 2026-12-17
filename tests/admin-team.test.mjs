@@ -71,7 +71,7 @@ test('owner controls named staff creation, permissions are server-side and revoc
   for(const role of roleNames) {
     nextMinute()
     const member=await add(role)
-    for(const action of ['adminOverview','adminAccounts','adminWallet','adminCreditWallet','adminEndOtp','adminFinish',
+    for(const action of ['adminOverview','adminAccounts','adminRegisterDriver','adminWallet','adminCreditWallet','adminEndOtp','adminFinish',
       'setSuspension','saveCategory','saveRules','saveCategoryPrograms','adminRefundRide','reviewPayout','reviewCase','saveTopUpAccounts','publishBulletin',
       'adminSecurity','adminTeam','changeAdminPassword','createStaff','revokeStaff','startAdminTotp','disableAdminTotp']) {
       await send({action,key:member.key,accountId:'a'.repeat(16),staffRole:'owner',password:owner.password},[401,403],true)

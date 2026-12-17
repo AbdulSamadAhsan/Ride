@@ -1,0 +1,83 @@
+import { useRef, useState } from 'react'
+import { AccessError, adminRegisterDriver } from './client.js'
+import { Dialog } from './Dialog.jsx'
+
+export function RegisterDriver({access,categories,logout,close,registered}) {
+  const [busy,setBusy]=useState(false)
+  const [error,setError]=useState('')
+  const sending=useRef(false)
+  async function submit(event) {
+    event.preventDefault()
+    if(sending.current)return
+    const form=event.currentTarget
+    const fields=new FormData(form)
+    const email=fields.get('email').trim().toLowerCase()
+    const password=fields.get('password')
+    const gender=fields.get('gender')
+    const driver={name:fields.get('name').trim(),plate:fields.get('plate').trim().toUpperCase(),
+      car:fields.get('car').trim(),vehicle:Number(fields.get('vehicle'))}
+    if(!driver.name||!driver.car)return setError('Enter the driver’s first name and vehicle details.')
+    if(!/^[\p{L}\p{N}]+$/u.test(driver.plate.normalize('NFKC').replace(/[\s-]/g,''))) {
+      return setError('Use letters, numbers, spaces and hyphens for the number plate.')
+    }
+    if(password.trim().length<6||password.length>128) {
+      return setError('Use 6–128 characters for the password. Leading and trailing spaces do not count toward the minimum.')
+    }
+    sending.current=true
+    setBusy(true)
+    setError('')
+    form.elements.namedItem('password').value=''
+    try {
+      const next=await adminRegisterDriver(access,{email,password,gender,driver})
+      const account=next.find(row=>row.role==='driver'&&row.email===email)
+      if(!account)throw new Error('Couldn’t confirm the new driver. Refresh accounts before trying again.')
+      registered(next,account)
+    } catch(e) {
+      if(e instanceof AccessError)logout(e.message)
+      else setError(e.message)
+    } finally {
+      sending.current=false
+      setBusy(false)
+    }
+  }
+  const dismiss=()=>{if(!sending.current)close(!!error)}
+  return <Dialog title="Register driver" close={dismiss} busy={busy}>
+    <form className="access-form driver-registration" onSubmit={submit} autoComplete="off" aria-busy={busy}>
+      <fieldset disabled={busy}>
+        <legend>Driver details</legend>
+        <div className="registration-pair">
+          <label>First name<input name="name" required maxLength={40} dir="auto"/></label>
+          <label>Gender (optional)
+            <select name="gender">
+              <option value="">Prefer not to say</option>
+              <option value="male">Male</option>
+              <option value="female">Female</option>
+              <option value="other">Other</option>
+            </select>
+          </label>
+        </div>
+        <label>Email address<input name="email" type="email" required maxLength={254} spellCheck={false} autoCapitalize="none"/></label>
+        <label>New password<input name="password" type="password" autoComplete="new-password" required
+          minLength={6} maxLength={128} aria-describedby="registration-password-hint"/></label>
+        <small id="registration-password-hint">Use 6–128 characters. Share the sign-in details privately with the driver.</small>
+      </fieldset>
+      <fieldset disabled={busy}>
+        <legend>Vehicle details</legend>
+        <label>Colour, make and model<input name="car" required maxLength={60} placeholder="White Suzuki Alto" dir="auto"/></label>
+        <div className="registration-pair">
+          <label>Number plate<input name="plate" maxLength={16} required autoCapitalize="characters" spellCheck={false} placeholder="ABC-123"/></label>
+          <label>Ride category
+            <select name="vehicle" required>
+              {categories.map(category=><option key={category.id} value={category.id}>{category.title}</option>)}
+            </select>
+          </label>
+        </div>
+      </fieldset>
+      {error&&<p role="alert" className="form-error">{error}</p>}
+      <div className="access-actions">
+        <button type="button" className="secondary" disabled={busy} onClick={dismiss}>Cancel</button>
+        <button type="submit" className="primary" disabled={busy}>{busy?'Registering…':'Register driver'}</button>
+      </div>
+    </form>
+  </Dialog>
+}

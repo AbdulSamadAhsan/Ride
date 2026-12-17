@@ -4,6 +4,7 @@ import { ArrowRight, Eye, EyeOff, History, LockKeyhole, Mail, RefreshCw } from '
 import { dispatch } from './dispatch.js'
 import { driverToken, loadDriver, publicDriver, validPlate } from './profiles.js'
 import { LegacyDriverKey } from './HistoryAccess.jsx'
+import { GenderSelect } from './GenderSelect.jsx'
 import { vehicles } from './rides.js'
 
 export function DriverSignIn({onConnect,suggested,initialError}) {
@@ -44,6 +45,7 @@ export function DriverSignIn({onConnect,suggested,initialError}) {
     const data=new FormData(form)
     const email=String(data.get('email') ?? '').trim()
     const password=String(data.get('password') ?? '')
+    const gender=data.get('gender')
     const historyOnly=!register && (event.nativeEvent).submitter?.getAttribute('value')==='history'
     const driver={name:name.trim(),plate:plate.trim().toUpperCase(),car:car.trim(),vehicle}
     if (register) {
@@ -60,7 +62,7 @@ export function DriverSignIn({onConnect,suggested,initialError}) {
     try {
       const legacyToken=register ? fileToken ?? await driverToken(driver.plate) : undefined
       const result=register
-        ? await dispatch({action:'registerDriver',email,password,driver,legacyToken})
+        ? await dispatch({action:'registerDriver',email,password,driver,legacyToken,...(gender && {gender})})
         : await dispatch({action:'loginDriver',email,password})
       form.reset()
       // Only device-local fields come from the old profile. All details
@@ -113,6 +115,7 @@ export function DriverSignIn({onConnect,suggested,initialError}) {
               setPlate(saved.plate)
               setSelected(saved.vehicle)
             }}><RefreshCw size={14}/>Use saved details</button>}
+          <GenderSelect disabled={!!pending}/>
           <label>{tr('Vehicle colour, make and model')}
             <input name="car" value={car} readOnly={!!pending} onChange={e=>setCar(e.target.value)}
               required maxLength={60} autoComplete="off" placeholder="White Suzuki Alto"/>
@@ -126,7 +129,7 @@ export function DriverSignIn({onConnect,suggested,initialError}) {
           <LegacyDriverKey onChange={setFileToken}/>
         </>}
         <p className="dr-note">{tr('You’ll stay signed in on this browser. Sign out if you’re using a shared device.')}</p>
-        {error && <p className="error" role="alert">{error}</p>}
+        {error && <p className="error" role="alert">{tr(error)}</p>}
         <button className="primary" type="submit" disabled={!!pending}>
           {pending==='online'?'Connecting…':<>{tr(register?'Create account & go online':'Sign in & go online')} <ArrowRight size={19}/></>}
         </button>
