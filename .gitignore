@@ -1,0 +1,13 @@
+node_modules
+dist
+admin/dist
+.vercel
+.env*
+.DS_Store
+*.enc
+*.key
+*.pem
+*.env
+*.pgdump
+*.crt
+__pycache__/
