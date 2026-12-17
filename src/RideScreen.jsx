@@ -3,6 +3,7 @@ import {BookingServices,ServiceDetails} from './BookingServices.jsx'
 import {PoolChoice,PoolStatus,poolError} from './Carpool.jsx'
 import {poolOffer} from '../shared/pool-price.mjs'
 import {BidPicker,CounterOffers} from './Negotiation.jsx'
+import {driverOfferSeconds} from '../shared/rules.mjs'
 import {bidFare} from '../shared/bids.mjs'
 import {serviceError,serviceFare,minimumRentalHours} from '../shared/services.mjs'
 import {RiderRouteChange} from './RouteChange.jsx'
@@ -74,9 +75,9 @@ function SearchProgress({ride}) {
     {ride.womenOnly && <p>{tr('Matching only with women drivers who opted in.')}</p>}
     {continuous && elapsed<30 && ride.priority && ride.priority!=='all' && <p>First priority goes to {ride.priority==='nearby'?'the nearest available driver sharing GPS':'your favourite drivers'}.</p>}
     {continuous && currentLanguage()==='ur' ? <p role="status" dir="rtl" lang="ur">
-      {ride.matchRound ? 'ڈرائیور نے سواری منسوخ کر دی۔ ' : ''}آپ کی درخواست ہر 30 سیکنڈ بعد <bdi>{category}</bdi> ڈرائیوروں کو بھیجی جائے گی جب تک کوئی قبول نہ کرے یا آپ منسوخ نہ کریں۔ تلاش منسوخ کرنے کی کوئی فیس نہیں۔
+      {ride.matchRound ? 'ڈرائیور نے سواری منسوخ کر دی۔ ' : ''}آپ کی درخواست ہر {driverOfferSeconds(ride)} سیکنڈ بعد <bdi>{category}</bdi> ڈرائیوروں کو بھیجی جائے گی جب تک کوئی قبول نہ کرے یا آپ منسوخ نہ کریں۔ تلاش منسوخ کرنے کی کوئی فیس نہیں۔
       {!!ride.walletReservedCents && ' تلاش کے دوران والیٹ کی رقم محفوظ رہے گی۔'}
-    </p> : continuous ? <p role="status">{ride.matchRound ? 'Your driver cancelled. ' : ''}We’ll keep offering your ride to {category} drivers every 30 seconds until someone accepts or you cancel. You can cancel this search for free.
+    </p> : continuous ? <p role="status">{ride.matchRound ? 'Your driver cancelled. ' : ''}We’ll keep offering your ride to {category} drivers every {driverOfferSeconds(ride)} seconds until someone accepts or you cancel. You can cancel this search for free.
       {!!ride.walletReservedCents && ' Your wallet credit stays reserved while we search.'}</p>
       : <p>Your request is open to Roam’s {category} drivers. You’ll see their details here when someone accepts.</p>}
   </div>

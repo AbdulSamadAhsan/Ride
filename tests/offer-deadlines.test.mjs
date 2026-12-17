@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { test } from 'node:test'
 import { makeDispatch } from '../api/dispatch.mjs'
+import { defaultCatalog } from '../shared/catalog.mjs'
 
 const token = () => randomBytes(32).toString('hex')
 const plan = {
@@ -10,13 +11,14 @@ const plan = {
   riders:1, vehicle:0, when:null,
 }
 
-async function setup() {
+async function setup(rules) {
   let time = Date.UTC(2026, 1, 1), rides = [], version = 0
+  let catalog = rules && {...defaultCatalog,rules}
   const owners = new Map(), sessions = new Map()
   const post = makeDispatch({
     accounts: {authorize:async (_, body) => sessions.get(body.key)},
     sourceSalt:token(), now:() => time,
-    read:async () => ({rides:structuredClone(rides), version}),
+    read:async () => ({rides:structuredClone(rides), version, catalog}),
     write:async (next, expected) => {
       if (version !== expected) return false
       rides = structuredClone(next)
@@ -50,7 +52,11 @@ async function setup() {
     login, ride, now:() => time, advance:ms => {time += ms}, version:() => version,
     status:async () => (await send({action:'status', token:rider})).ride,
     cancel:async () => (await send({action:'cancel', token:rider})).ride,
-    bookAnother:async () => (await send({action:'create', token:token(), plan})).ride,
+    setRules:next => {
+      catalog = {...defaultCatalog,revision:(catalog?.revision??0)+1,rules:next}
+      version++
+    },
+    bookAnother:async () => (await send({action:'create', token:token(), plan, catalogRevision:catalog?.revision})).ride,
   }
 }
 
@@ -115,6 +121,40 @@ test('30 seconds from first offer per driver, shared across tabs and logins', as
   assert.deepEqual((await b('accept')).ride, accepted, 'An assigned ride stays assigned past the deadline')
   assert.deepEqual((await a('list')).rides, [])
   await a('accept', {offerRound:1}, 409)
+})
+
+test('driver deadlines stay with the booked rules across fleet edits, renewals and rematching', async () => {
+  const f = await setup({driverOfferSeconds:10})
+  const a = f.login('A'), b = f.login('B')
+  const [original] = (await a('list')).rides
+  checkOffer(original, f.ride.id, f.now()+10_000)
+  f.advance(5_000)
+  f.setRules({driverOfferSeconds:600})
+  const second = await f.bookAnother()
+  const both = (await a('list')).rides
+  checkOffer(both.find(r=>r.id===original.id), original.id, original.acceptBy)
+  checkOffer(both.find(r=>r.id===second.id), second.id, f.now()+600_000)
+  f.advance(5_000)
+  await a('accept', {offerRound:0,driverOfferSeconds:600}, 409)
+  await a('reject', {offerRound:0}, 409)
+  await b('accept', {}, 409)
+  checkOffer((await a('list')).rides.find(r=>r.id===original.id), original.id, f.now()+10_000, 1)
+  await a('accept', {offerRound:1})
+  await a('cancelDriver')
+  checkOffer((await b('list')).rides.find(r=>r.id===original.id), original.id, f.now()+10_000, 0, 1)
+  f.advance(31_000)
+  assert.equal((await a('accept', {id:second.id,offerRound:0})).ride.status, 'accepted')
+})
+
+test('requests without timer rules keep the original deadline even before the first driver poll', async () => {
+  const f = await setup()
+  f.setRules({driverOfferSeconds:90,riderCounterSeconds:15})
+  f.advance(30_000)
+  const a = f.login('A')
+  await a('accept', {}, 409)
+  checkOffer((await a('list')).rides[0], f.ride.id, f.now()+30_000)
+  f.advance(30_000)
+  checkOffer((await a('list')).rides[0], f.ride.id, f.now()+30_000, 1)
 })
 
 test('independent 30-second renewals keep the original booking beyond three minutes until one driver accepts', async () => {

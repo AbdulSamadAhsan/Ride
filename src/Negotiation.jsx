@@ -1,6 +1,7 @@
 import {useEffect,useState} from 'react'
 import {ChevronDown,Clock3,Handshake} from 'lucide-react'
-import {bidFare,counterEarnings,counterOfferSeconds,maxBid,minBid,validBid} from '../shared/bids.mjs'
+import {riderCounterSeconds} from '../shared/rules.mjs'
+import {bidFare,counterEarnings,maxBid,minBid,validBid} from '../shared/bids.mjs'
 import {dispatch} from './dispatch.js'
 import {money} from './Earnings.jsx'
 import './negotiation.css'
@@ -101,7 +102,7 @@ function DriverProposal({ride,auth,plate,refresh,disabled}) {
         <div className="bid-price">Fare before tax <b>{money(subtotalCents)}</b></div>
         <div className="bid-price" aria-live="polite">You keep <b>{money(netCents)}</b></div>
         <p>{bidPercent===ride.bidPercent?'Choose another price or accept the original offer below.':
-          <>The rider has up to {counterOfferSeconds} seconds to accept. Stay online to receive the trip.</>}</p>
+          <>The rider has up to {riderCounterSeconds(ride)} seconds to accept. Stay online to receive the trip.</>}</p>
         <button className="primary" type="button" onClick={submit} disabled={busy||disabled||bidPercent===ride.bidPercent}>
           {busy?'Sending…':'Send counteroffer'}
         </button>
@@ -134,7 +135,7 @@ function RiderOffers({ride,token,refresh,disabled}) {
   }
   return <section className="bid-box" aria-label="Driver counteroffers">
     <div className="bid-heading"><Handshake size={19} aria-hidden/>Your offer · {money(ride.quoteCents)}</div>
-    <p role="status">{counters.length?'Accept a counteroffer to confirm the ride at its new total.':<>You have up to {counterOfferSeconds} seconds to review each driver’s counteroffer.</>}</p>
+    <p role="status">{counters.length?'Accept a counteroffer to confirm the ride at its new total.':<>You have up to {riderCounterSeconds(ride)} seconds to review each driver’s counteroffer.</>}</p>
     {counters.map(counter=><article key={counter.id} className="bid-counter">
       <div className="bid-price"><b><bdi>{counter.name}</bdi> · {counter.bidPercent}%</b><CounterTime offer={counter} now={now}/></div>
       <div className="bid-price">New total <b>{money(counter.totalCents)}</b></div>

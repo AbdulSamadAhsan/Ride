@@ -75,6 +75,7 @@ function fixture(balance=0,repeatAccess) {
 
 test('daily schedule prices are frozen, future dispatch is exactly once, and only one fare is held or paid at a time',async()=>{
   const f=fixture(3*total)
+  f.change(s=>{s.catalog.rules.driverOfferSeconds=75})
   const first=withBookingTip(customerFare(base,offerFor('WELCOME20')),1000,80)
   const payload={requirePin:false,useWallet:true,expectedWalletCents:first.totalCents,expectedTotalCents:first.totalCents,
     promoCode:'WELCOME20',tipCents:1000,expectedDriverTipPercent:80}
@@ -94,7 +95,7 @@ test('daily schedule prices are frozen, future dispatch is exactly once, and onl
   const {otp}=await f.self('endOtp',{id:ride.id})
   const paid=await f.drive('finish',{id:ride.id,otp})
   assert.equal(paid.ride.fare.walletPaidCents,first.totalCents)
-  f.change(s=>{s.catalog.categories[0].perKmCents=99999;s.catalog.rules.driverBonusCents=0})
+  f.change(s=>{s.catalog.categories[0].perKmCents=99999;s.catalog.rules.driverBonusCents=0;s.catalog.rules.driverOfferSeconds=15})
   f.at(later-15*minute-1)
   assert.equal((await f.drive()).rides.length,0)
   assert.equal((await f.profile('wallet')).walletReservedCents,0)
@@ -107,6 +108,8 @@ test('daily schedule prices are frozen, future dispatch is exactly once, and onl
   assert.notEqual(z.activeToken,f.token)
   const {ride:second}=await f.self('status',{token:z.activeToken})
   assert.equal(second.id,x.rides[0].id)
+  assert.equal(second.driverOfferSeconds,75)
+  assert.equal(x.rides[0].acceptBy,later-15*minute+75000)
   assert.equal(second.plan.when,later)
   assert.equal(second.plan.stops[0].name,'Shop')
   assert.equal(second.pickupNote,'By the gate')

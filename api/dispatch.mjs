@@ -26,7 +26,7 @@ import { makeStore, store } from '../shared/store.mjs'
 import { bridgeRequest, databasePool, postgresIO } from '../shared/postgres.mjs'
 import { driverPassRate } from '../shared/passes.mjs'
 import { canMatch, mountMatch, updatePresence } from '../shared/matching.mjs'
-import { validateRules, effectiveCategory, served, outdatedRuleEdit } from '../shared/rules.mjs'
+import { validateRules, effectiveCategory, served, outdatedRuleEdit, driverOfferSeconds, riderCounterSeconds } from '../shared/rules.mjs'
 import { companyActions, readBulletin, driverOfficeActions, riderOfficeActions, handleOffice, withCases } from '../shared/office.mjs'
 import { isPakistanPoint } from '../shared/region.mjs'
 import { airportRestricted } from '../shared/airport.mjs'
@@ -35,7 +35,6 @@ import { defaultCatalog, normalizeCatalog, saveCategory } from '../shared/catalo
 
 const minute = 60_000
 const legacySearchWindow = 3 * minute
-const acceptanceWindow = 30_000
 const hour = 60 * minute
 const day = 24 * hour
 const pageSize = 50
@@ -301,7 +300,7 @@ function view(r, isRider = false, serverNow) {
     ...negotiationView(r,isRider,serverNow),
     ...(isRider && reservedNext(r,serverNow) && {queuedDriver:r.nextRide.driver}),
     ...(searchesContinuously(r) && {searchStartedAt:r.searchStartedAt}),
-    ...(isRider && status==='searching' && {dispatchAt:r.dispatchAt,priority:r.priority,womenOnly:r.womenOnly}),
+    ...(isRider && status==='searching' && {driverOfferSeconds:r.driverOfferSeconds,dispatchAt:r.dispatchAt,priority:r.priority,womenOnly:r.womenOnly}),
     ...(r.previousDrivers?.length && {matchRound:r.previousDrivers.length}),
     category:r.category ?? defaultCatalog.categories[plan?.vehicle],
     guest: r.guest && (isRider || driver) ? {name:r.guest.name,
@@ -510,6 +509,7 @@ function historyPage(history, cursor, isDriver, present, counterpartScore, walle
 // Store the first deadline once per driver. Subsequent windows follow server
 // time without rewriting a booking, rotating its PIN or touching its wallet.
 function offerWindow(ride,owner,time) {
+  const acceptanceWindow=driverOfferSeconds(ride)*1000
   const first=ride.offerDeadlines?.[owner]
   if (first===undefined) {
     // A client without an inbox poll can only act during the initial window.
@@ -549,7 +549,7 @@ async function editCategory(body,read,write) {
   for (let attempt=0;attempt<6;attempt++) {
     const snapshot=await read(true,{action:'list'})
     const current=snapshot.catalog ?? defaultCatalog
-    if (body.action==='saveRules' && outdatedRuleEdit(current.rules,body.rules)) return fail('Reload Roam Admin to keep the current promo schedules, tip share and airport settings.',409)
+    if (body.action==='saveRules' && outdatedRuleEdit(current.rules,body.rules)) return fail('Reload Roam Admin to keep the current offer timers, promo schedules, tip share and airport settings.',409)
     if (body.revision!==current.revision) return fail('Rates changed. Refresh the categories and review your changes.',409)
     try {
       const catalog=normalizeCatalog(current)
@@ -951,6 +951,7 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, reviewEn
               continue
             }
             for (const request of fresh) {
+              const acceptanceWindow=driverOfferSeconds(request)*1000
               request.offerDeadlines ??= {}
               request.offerDeadlines[owner] = searchesContinuously(request) ? time+acceptanceWindow
                 : Math.min(time+acceptanceWindow,request.expiresAt)
@@ -1075,6 +1076,10 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, reviewEn
             fare, earnings:bookedEarnings(plan.vehicle,fare,category),
             riderName:clean(riderAccount ? identity.name : body.riderName,40) || undefined,
             createdAt:time, searchStartedAt:time }
+          // Freeze both windows when the booking is created. A catalog edit
+          // cannot renumber an existing offer round or reset a countdown.
+          ride.driverOfferSeconds=driverOfferSeconds(catalog.rules)
+          if(validBid(fare.bidPercent))ride.riderCounterSeconds=riderCounterSeconds(catalog.rules)
           const program=await bookRewards({rules:programs,profile:riderAccount ? profile : undefined,
             guest,records,time,code:body.referralCode,resolve:accounts.referrer})
           if (program.error) return fail(program.error)

@@ -212,6 +212,75 @@ test('a rider can accept until the last millisecond of a minute across driver re
   assert.equal(ride.quoteCents,offer.totalCents)
 })
 
+test('short rider window expires during a longer driver offer and replacements get a fresh deadline',async()=>{
+  const f=await fixture()
+  const [a]=f.drivers
+  f.queue().catalog.rules={...rules,driverOfferSeconds:120,riderCounterSeconds:10}
+  await f.book()
+  f.queue().catalog.rules={...rules,driverOfferSeconds:30,riderCounterSeconds:60}
+  const request=await f.list(a)
+  assert.equal(request.acceptBy,start+120000)
+  assert.equal(request.riderCounterSeconds,10)
+  f.advance(5000)
+  await f.counter(a,request,105,{riderCounterSeconds:600})
+  const pending=await f.status()
+  assert.equal(pending.driverOfferSeconds,120)
+  assert.equal(pending.riderCounterSeconds,10)
+  const [first]=pending.counterOffers
+  assert.equal(first.expiresAt,start+15000)
+  f.advance(10000)
+  assert.deepEqual((await f.status()).counterOffers,[])
+  await f.decide(pending,first,'takeCounter',{riderCounterSeconds:600},409)
+  await f.decide(pending,first,'declineCounter',{},409)
+  await f.counter(a,request,110)
+  const updated=await f.status()
+  const [second]=updated.counterOffers
+  assert.equal(second.expiresAt,start+25000)
+  assert.notEqual(first.id,second.id)
+  await f.decide(pending,first,'takeCounter',{},409)
+  f.advance(9999)
+  const {ride}=await f.decide(updated,second)
+  assert.equal(ride.status,'accepted')
+  assert.equal(ride.quoteCents,second.totalCents)
+})
+
+test('changing only the rider window preserves 30-second driver renewals throughout a long counteroffer',async()=>{
+  const f=await fixture()
+  const [a]=f.drivers
+  f.queue().catalog.rules={...rules,riderCounterSeconds:600}
+  await f.book()
+  const request=await f.list(a)
+  assert.equal(request.acceptBy,start+30000)
+  await f.counter(a,request)
+  const pending=await f.status()
+  const [offer]=pending.counterOffers
+  assert.equal(offer.expiresAt,start+600000)
+  f.queue().catalog.rules={...rules,riderCounterSeconds:10}
+  for(let round=1;round<20;round++) {
+    f.advance(30000)
+    const renewed=await f.list(a)
+    assert.equal(renewed.offerRound,round)
+    assert.equal(renewed.myCounter.expiresAt,offer.expiresAt)
+  }
+  f.advance(29999)
+  assert.deepEqual((await f.status()).counterOffers,[offer])
+  assert.equal((await f.decide(pending,offer)).ride.status,'accepted')
+})
+
+test('a stored search predating the timer fields retains its original offer durations',async()=>{
+  const f=await fixture()
+  const [a]=f.drivers
+  await f.book()
+  const [old]=f.queue().rides
+  delete old.driverOfferSeconds
+  delete old.riderCounterSeconds
+  f.queue().catalog.rules={...rules,driverOfferSeconds:80,riderCounterSeconds:15}
+  const request=await f.list(a)
+  assert.equal(request.acceptBy,start+30000)
+  await f.counter(a,request)
+  assert.equal((await f.status()).counterOffers[0].expiresAt,start+60000)
+})
+
 test('each counteroffer expires separately at 60 seconds without resetting on refresh',async()=>{
   const f=await fixture()
   const [a,b]=f.drivers

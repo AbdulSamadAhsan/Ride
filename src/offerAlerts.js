@@ -1,6 +1,6 @@
 const seenKey = 'roam.driver.seenOffers.1'
 
-// Reassignment and a missed 30-second offer are separate events. Keep their
+// Reassignment and a missed offer are separate events. Keep their
 // order so a stale response or a refresh cannot ring again for the old offer.
 export class OfferAlerts {
   seen = new Map()

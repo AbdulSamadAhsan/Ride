@@ -7,6 +7,7 @@ import {airportRestricted} from './airport.mjs'
 import {isLiveRide} from './customer.mjs'
 import {arrivalState,freshFix} from './arrival.mjs'
 import {defaultCatalog} from './catalog.mjs'
+import {driverOfferSeconds} from './rules.mjs'
 
 export const liveActions=['adminLiveRides','adminAssignDriver','adminWithdrawOffer']
 const allowed=status=>['searching','accepted','arrived'].includes(status)
@@ -130,7 +131,7 @@ function liveView(snapshot,drivers,time) {
     const reason=lock(ride,time)
     const eligible=reason?[]:drivers.filter(d=>canAssign(snapshot,ride,d.owner,d.driver,time)).map(d=>d.driverId)
     const live=driver && ride.adminPositionAt===driverPosition?.at && freshFix(driverPosition,time)
-    return {id,status,createdAt,when:plan.when,dispatchAt,vehicle:plan.vehicle,
+    return {id,status,createdAt,driverOfferSeconds:driverOfferSeconds(ride),when:plan.when,dispatchAt,vehicle:plan.vehicle,
       riderName:label(ride.guest?.name||ride.riderName,'Rider').split(/\s+/)[0],
       categoryTitle:ride.category?.title??defaultCatalog.categories[plan.vehicle]?.title??'Ride',
       totalCents:ride.fare?.totalCents??0,matchRound:ride.previousDrivers?.length??0,
@@ -174,7 +175,7 @@ export async function manageDispatch({body,request,accounts,read,write,now,assig
       if(mode==='offer') {
         delete ride.counters
         ride.manualOffer={id:randomBytes(16).toString('hex'),owner:chosen.owner,plate:chosen.driver.plate,
-          name:chosen.driver.name,routeVersion:ride.routeVersion??0,expiresAt:time+30000}
+          name:chosen.driver.name,routeVersion:ride.routeVersion??0,expiresAt:time+driverOfferSeconds(ride)*1000}
       } else {
         await assign(snapshot,ride,chosen.owner,chosen.driver,time,'direct')
       }

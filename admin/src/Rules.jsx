@@ -1,11 +1,15 @@
 import { useRef, useState } from 'react'
 import { ArrowUp, Check, Plus, SlidersHorizontal, Trash2 } from 'lucide-react'
-import { emptyRules, validateRules } from '../../shared/rules.mjs'
+import { emptyRules, offerTimerLimits, validateRules } from '../../shared/rules.mjs'
 import { parseCashCents } from '../../shared/totals.mjs'
 import { Dialog } from './Dialog.jsx'
 import { money } from './model.js'
 import './rules.css'
 
+const timers=[
+  ['riderCounterSeconds','Customer response','Time to accept each fare counteroffer from a driver.'],
+  ['driverOfferSeconds','Driver response','Time to accept new or repeated requests and exclusive admin offers.'],
+]
 const amounts=[
   ['loyaltyCents','Rider loyalty reward','Wallet credit per paid ride.'],
   ['driverBonusCents','Driver bonus','Extra driver earnings per paid ride.'],
@@ -21,7 +25,7 @@ const rupees=cents=>String(cents/100)
 const number=value=>String(value).trim()===''?NaN:Number(value)
 const schedules={always:'Every day',friday:'Fridays only',august14:'14 August only',paused:'Paused'}
 const promoLists=['builtInPromotions','promotions']
-const sections=['Refunds, rewards and tips','Monthly passes','Peak hours','Pickup areas','Promo codes']
+const sections=['Offer timers','Refunds, rewards and tips','Monthly passes','Peak hours','Pickup areas','Promo codes']
 const promoTiming=p=>schedules[p.schedule??'always']
 
 function toDraft(rules) {
@@ -33,6 +37,7 @@ function toDraft(rules) {
 
 function toRules(draft) {
   const rules={...draft}
+  for(const [key] of timers) rules[key]=number(draft[key])
   for(const key of amountKeys) rules[key]=parseCashCents(draft[key])
   for(const key of ['driverTipPercent','refundPercent','surgePercent','surgeStart','surgeEnd','riderPassPercent','driverPassPercent']) rules[key]=number(draft[key])
   for (const key of promoLists) rules[key]=draft[key].map(p=>({...p,percent:number(p.percent),cap:parseCashCents(p.cap)}))
@@ -42,8 +47,9 @@ function toRules(draft) {
 
 function Summary({rules}) {
   return <>
-    <p>These are the fleet defaults. Category settings stay in effect. Deleting a promo code also clears its category discounts.</p>
+    <p>Offer timers apply to new bookings only. Category settings stay in effect. Deleting a promo code also clears its category discounts.</p>
     <dl className="rules-facts">
+      {timers.map(([key,label])=><div key={key}><dt>{label}</dt><dd>{rules[key]} seconds</dd></div>)}
       <div><dt>Dispute refund</dt><dd>{rules.refundPercent?rules.refundPercent+'%':'Off'}</dd></div>
       {amounts.map(([key,label])=><div key={key}><dt>{label}</dt><dd>{rules[key]?money(rules[key]):'Off'}</dd></div>)}
       <div><dt>Driver share of tips</dt><dd>{rules.driverTipPercent}%</dd></div>
@@ -121,6 +127,19 @@ function Editor({current,revision,busy,save,close}) {
             {sections.map((section,i)=><option key={section} value={i}>{section}</option>)}
           </select>
         </label>
+        <fieldset>
+          <legend>Offer timers</legend>
+          <p id="timer-limits">Enter {offerTimerLimits.min}–{offerTimerLimits.max} whole seconds for each timer. Changes apply to new bookings only.</p>
+          <div className="rules-grid">
+            {timers.map(([key,label,hint])=><div key={key}>
+              <label>{label} (seconds)
+                <input type="number" inputMode="numeric" min={offerTimerLimits.min} max={offerTimerLimits.max} step="1" required
+                  aria-describedby={key+'-hint timer-limits'} value={draft[key]} onChange={e=>update(key,e.target.value)}/>
+              </label>
+              <p id={key+'-hint'}>{hint}</p>
+            </div>)}
+          </div>
+        </fieldset>
         <p>Enter amounts in PKR up to Rs 999,999.99 and use whole percentages. Existing bookings and paid passes keep their agreed rates.</p>
         <fieldset>
           <legend>Refunds, rewards and tips</legend>
@@ -265,6 +284,7 @@ export function Rules({catalog,busy,save}) {
   return <>
     <section className="panel rules-launch">
       <div><h2>Operating rules</h2>
+        <p><strong>Offer timers</strong> · Customer {rules.riderCounterSeconds}s · Driver {rules.driverOfferSeconds}s</p>
         <p>Fleet defaults for rewards, tips, passes, refunds and pricing. Use Rewards &amp; promos on a category to set its own amounts.</p>
         <p>{rules.surgePercent?'Peak +'+rules.surgePercent+'% · '+hours[rules.surgeStart]+'–'+hours[rules.surgeEnd]+' PKT':'Peak pricing off'} · {codes.length} promo codes{paused?' ('+paused+' paused)':''}</p>
       </div>

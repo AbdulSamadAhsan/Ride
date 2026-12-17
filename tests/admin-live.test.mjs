@@ -408,3 +408,28 @@ test('the dispatcher cannot bypass a block, another active assignment or schedul
   await f.assign(open,b,'direct',denied)
   assert.deepEqual((await target()).eligible,[])
 })
+
+test('exclusive offers use the booking’s driver timer even after the owner changes both timers',async()=>{
+  const f=await fixture()
+  const [a,b]=f.drivers
+  const rules={driverOfferSeconds:55,riderCounterSeconds:18}
+  await f.admin('saveRules',{revision:0,rules,key:f.staff},[401,403])
+  await f.admin('saveRules',{revision:0,rules})
+  const ride=await f.book({catalogRevision:1,driverOfferSeconds:10})
+  assert.equal(ride.driverOfferSeconds,55)
+  await f.list(a)
+  const initial=await f.first()
+  assert.equal(initial.driverOfferSeconds,55)
+  await f.admin('saveRules',{revision:1,rules:{driverOfferSeconds:12,riderCounterSeconds:42}})
+  await f.assign(initial,a,'offer',200,{driverOfferSeconds:10})
+  const offer=(await f.list(a)).rides[0]
+  assert.equal(offer.acceptBy,start+55000)
+  assert.equal((await f.first()).manualOffer.expiresAt,start+55000)
+  f.advance(31000)
+  assert.deepEqual((await f.list(b)).rides,[])
+  assert.equal((await f.list(a)).rides[0].acceptBy,offer.acceptBy)
+  f.advance(24000)
+  await f.drive(a,'accept',answer(offer),denied)
+  assert.equal((await f.first()).manualOffer,undefined)
+  assert.equal((await f.list(b)).rides[0].acceptBy,f.time()+55000)
+})

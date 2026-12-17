@@ -737,7 +737,7 @@ export function Driver({account, riding, suggested}) {
             : <div className="dr-empty">
               <span><MapPinned size={32}/></span>
               <h3>{suspended ? 'Requests paused' : loading || connectionError ? 'Connecting to Roam' : tr('Waiting for requests')}</h3>
-              {!suspended && (currentLanguage()==='ur' ? <p lang="ur" dir="rtl"><bdi>{vehicle.title}</bdi> کی درخواستوں کے لیے ڈیش بورڈ کھلا رکھیں۔ عام درخواست ہر 30 سیکنڈ بعد آتی ہے جب تک آپ اسے رد نہ کریں یا تلاش ختم نہ ہو۔ روم کے منتظمین آپ کو براہ راست سواری دے سکتے ہیں یا 30 سیکنڈ کی پیشکش بھیج سکتے ہیں۔</p> : <p>Keep this dashboard open for {vehicle.title} requests. Regular requests repeat every 30 seconds until you reject them or the search ends. Roam admins can assign a pickup directly or send you a 30-second offer.</p>)}
+              {!suspended && (currentLanguage()==='ur' ? <p lang="ur" dir="rtl"><bdi>{vehicle.title}</bdi> کی درخواستوں کے لیے ڈیش بورڈ کھلا رکھیں۔ ہر درخواست پر باقی وقت دکھایا جاتا ہے۔ عام درخواستیں اس وقت تک دوبارہ آتی ہیں جب تک آپ انہیں رد نہ کریں یا تلاش ختم نہ ہو۔ روم کے منتظمین آپ کو براہ راست سواری دے سکتے ہیں یا محدود وقت کی پیشکش بھیج سکتے ہیں۔</p> : <p>Keep this dashboard open for {vehicle.title} requests. Each offer shows its own countdown. Regular requests repeat until you reject them or the search ends. Roam admins can assign a pickup directly or send you a timed offer.</p>)}
             </div>}
           </div>
         </section>

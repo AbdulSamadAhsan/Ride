@@ -1,5 +1,6 @@
 import {randomBytes} from 'node:crypto'
-import {bidFare,counterOfferSeconds,validBid} from './bids.mjs'
+import {riderCounterSeconds} from './rules.mjs'
+import {bidFare,validBid} from './bids.mjs'
 import {customerFare,isLiveRide,withBookingTip} from './customer.mjs'
 import {label} from './driver-safety.mjs'
 import {canAssign,pendingOffer} from './live-dispatch.mjs'
@@ -17,6 +18,7 @@ export function negotiationView(ride,isRider,time) {
   if(!validBid(ride.fare?.bidPercent))return {}
   const {bidPercent,adjustmentCents}=ride.fare
   const view={bidPercent,adjustmentCents}
+  if(ride.status==='searching')view.riderCounterSeconds=riderCounterSeconds(ride)
   if(isRider && open(ride,time)) {
     view.counterNow=time
     view.counterOffers=validCounters(ride,time).filter(c=>!c.declined)
@@ -74,7 +76,7 @@ export async function handleNegotiation({snapshot,ride,body,owner,identity,time,
     if(netCents!==expectedNetCents)return fail('Your earnings changed. Check your requests and try again.',409)
     ride.counters=[...counters,{id:randomBytes(16).toString('hex'),owner,plate:driver.plate,
       name:label(driver.name,'Driver').split(/\s+/)[0],round:matchRound,bidPercent,netCents,
-      totalCents:fare.totalCents,expiresAt:time+counterOfferSeconds*1000}]
+      totalCents:fare.totalCents,expiresAt:time+riderCounterSeconds(ride)*1000}]
     return
   }
   if(ride.owner!==owner)return unavailable()

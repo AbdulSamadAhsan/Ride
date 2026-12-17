@@ -156,3 +156,31 @@ test('admin settings keep schedules, airport exemptions and driver share on relo
     {builtInPromotions:[]},{builtInPromotions:[...rules.builtInPromotions].reverse()},
     {promotions:[{...rules.promotions[0],schedule:'anyday'}]}])assert.throws(()=>validateRules({...rules,...override}))
 })
+
+test('offer timers validate independently and an outdated form cannot reset custom durations',async()=>{
+  const {send}=fixture()
+  const first=await send('saveRules',admin,{revision:0,rules:{driverOfferSeconds:10,driverBonusCents:500}})
+  assert.equal(first.catalog.rules.driverOfferSeconds,10)
+  assert.equal(first.catalog.rules.riderCounterSeconds,60)
+  const second={...first.catalog.rules,riderCounterSeconds:600}
+  for(const key of ['driverOfferSeconds','riderCounterSeconds']) {
+    for(const invalid of [null,false,'30',0,-1,9,10.5,601]) {
+      await send('saveRules',admin,{revision:1,rules:{...second,[key]:invalid}},400)
+    }
+  }
+  assert.deepEqual((await send('catalog',{})).catalog,first.catalog)
+  await send('saveRules',a,{revision:1,rules:second},403)
+  await send('saveRules',admin,{revision:0,rules:second},409)
+  const {catalog}=await send('saveRules',admin,{revision:1,rules:second})
+  assert.deepEqual(catalog.rules,second)
+  for(const key of ['driverOfferSeconds','riderCounterSeconds']) {
+    await send('saveRules',admin,{revision:2,rules:{...second,[key]:undefined}},409)
+  }
+  const changed=await send('saveCategory',admin,{revision:2,category:catalog.categories[0]})
+  assert.deepEqual(changed.catalog.rules,second)
+  const restored=await send('saveRules',admin,{revision:3,rules:{...second,driverOfferSeconds:30}})
+  assert.equal(restored.catalog.rules.riderCounterSeconds,600)
+  assert.equal(restored.catalog.rules.driverOfferSeconds,30)
+  assert.equal(restored.catalog.rules.driverBonusCents,500)
+  assert.deepEqual((await send('adminOverview',admin)).catalog,restored.catalog)
+})

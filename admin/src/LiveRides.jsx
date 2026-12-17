@@ -3,6 +3,7 @@ import {
   ArrowLeft, ArrowRight, CarFront, Check, ChevronRight, CircleAlert, Clock3,
   Inbox, LoaderCircle, LocateFixed, Radio, RefreshCw, Search, UserRound,
 } from 'lucide-react'
+import { driverOfferSeconds } from '../../shared/rules.mjs'
 import { AccessError, assignDriver, liveRides, withdrawDriverOffer } from './client.js'
 import { Dialog } from './Dialog.jsx'
 import { labels, matches, money, ref, stamp, time } from './model.js'
@@ -124,7 +125,8 @@ function Assignment({initial,ride,drivers,now,stale,loading,saving,refresh,submi
   const valid=withdraw||candidates.some(d=>d.driverId===chosen?.driverId&&d.plate===chosen.plate&&d.car===chosen.car)
   const filtered=candidates.filter(d=>matches(query,d.name,d.plate,d.car))
   const title=withdraw?'Withdraw offer':reassign?'Reassign driver':'Assign driver'
-  const confirm=withdraw?title:mode==='offer'?'Send 30-second offer':title
+  const duration=driverOfferSeconds(initial)
+  const confirm=withdraw?title:mode==='offer'?'Send '+duration+'-second offer':title
   async function save() {
     if(saving||stale||changed||!valid)return
     setError('')
@@ -145,9 +147,9 @@ function Assignment({initial,ride,drivers,now,stale,loading,saving,refresh,submi
         !chosen?<>
           <div className="dispatch-options" role="group" aria-label="Assignment method">
             <button type="button" aria-pressed={mode==='direct'} onClick={()=>setMode('direct')}>Assign now</button>
-            <button type="button" aria-pressed={mode==='offer'} onClick={()=>setMode('offer')}>30-second offer</button>
+            <button type="button" aria-pressed={mode==='offer'} onClick={()=>setMode('offer')}>{duration}-second offer</button>
           </div>
-          <p>{mode==='offer'?'Only the selected driver can accept this offer for 30 seconds.':'The selected driver receives this ride immediately and can cancel as usual.'}</p>
+          <p>{mode==='offer'?'Only the selected driver can accept this offer for '+duration+' seconds.':'The selected driver receives this ride immediately and can cancel as usual.'}</p>
           <div className="dispatch-count"><strong>Eligible drivers · {candidates.length}</strong>
             <button type="button" className="icon" disabled={loading} aria-label="Refresh eligible drivers" onClick={refresh}><RefreshCw size={16} className={loading?'spin':''}/></button>
           </div>
@@ -164,7 +166,7 @@ function Assignment({initial,ride,drivers,now,stale,loading,saving,refresh,submi
           <div className="vehicle"><CarFront size={22}/><div><b>{driverLabel(chosen)}</b><small dir="auto">{chosen.car}</small></div></div>
           {!valid?<p className="form-error" role="alert">This driver is no longer available. Choose another driver.</p>:<>
             <p>{mode==='offer'?
-              'Send an exclusive offer for 30 seconds? '+(reassign?'The current driver stays assigned until the new driver accepts.':'Normal matching resumes if the offer expires or is declined.'):
+              'Send an exclusive offer for '+duration+' seconds? '+(reassign?'The current driver stays assigned until the new driver accepts.':'Normal matching resumes if the offer expires or is declined.'):
               'Assign this ride immediately? The rider and driver will see the update in Roam.'}</p>
             {reassign&&<p className="dispatch-caution">When the driver changes, the previous chat and trip link are cleared. The cancellation grace period restarts and any start PIN changes.</p>}
           </>}

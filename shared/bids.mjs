@@ -1,8 +1,6 @@
 import {calculateFare,earningsFor} from './fare.mjs'
 
 export const minBid=80, maxBid=120
-// A driver's proposal has its own deadline, independent of the driver inbox timer.
-export const counterOfferSeconds=60
 export const validBid=percent=>Number.isInteger(percent) && percent>=minBid && percent<=maxBid
 export function bidFare(plan,category,percent) {
   if(percent===undefined)return calculateFare(plan,category)

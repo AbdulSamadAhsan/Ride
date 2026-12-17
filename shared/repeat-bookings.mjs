@@ -36,7 +36,7 @@ export function scheduleRepeat({snapshot,ride,body,time,profile,riderAccount,fai
   if(booked.some(d=>d===plan.when || dates.includes(d)))return fail('You already have a pickup scheduled at this time.',409)
   if(booked.length+count>30)return fail('You can have up to 30 scheduled pickups. Manage your dates in My rides.',409)
   const series={id:randomBytes(16).toString('hex'),frequency,count,dates,profile,legacyOwner,
-    plan,category,fare,riderName,guest:guest && {...guest},pickupNote,pinRequired,priority,womenOnly,
+    driverOfferSeconds:ride.driverOfferSeconds,plan,category,fare,riderName,guest:guest && {...guest},pickupNote,pinRequired,priority,womenOnly,
     useWallet:body.useWallet===true,loyaltyCents:ride.rewards?.loyaltyCents,driverBonusCents:ride.rewards?.driverBonusCents}
   const book=snapshot.office??={payments:[],cases:[]}
   book.repeatBookings??=[]
@@ -114,7 +114,7 @@ export async function advanceRepeats({snapshot,due,time,activeRider,history,book
     const plan={...s.plan,when}
     const number=1+(when-s.plan.when)/(s.frequency==='daily'?day:7*day)
     const ride={id:hash('trip:'+owner).slice(0,24),accountRequest,owner,legacyOwner,historyOwner:profile,
-      category,plan,status:'searching',cancellationTerms:true,createdAt:time,searchStartedAt:time,
+      driverOfferSeconds:s.driverOfferSeconds,category,plan,status:'searching',cancellationTerms:true,createdAt:time,searchStartedAt:time,
       fare,earnings:bookedEarnings(plan.vehicle,fare,category),riderScore:ratingSummary(records,'riderRating'),
       riderName,guest:guest && {...guest},pickupNote,pinRequired,priority,womenOnly,
       repeat:{frequency:s.frequency,count:s.count,number}}
