@@ -93,7 +93,7 @@ export function useRequest(showingReceipt,catalogRevision) {
       const seq = version.current
       try {
         const started=performance.now()
-        const {ride,now} = await dispatch({action:'status',token})
+        const {ride,now} = await dispatch({action:'status',token,includeScore:true})
         if (stopped || version.current !== seq) return
         if (ride.driverPosition) ride.positionClock=started-(ride.serverNow-ride.driverPosition.at)
         setRide(ride.searchStartedAt!=null && Number.isFinite(now)
@@ -153,6 +153,8 @@ export function useRequest(showingReceipt,catalogRevision) {
     }
     setRide(current=>current?.id===updated.id ? {
       ...publicRide,repeat:current.repeat,call:activeRide(updated) ? current.call : undefined,rating:current.rating,startPin:updated.pinRequired ? current.startPin : undefined,
+      // A collection in driver mode can still carry the score at assignment.
+      ...(current.status==='completed' && {driverScore:current.driverScore}),
       ...(activeRide(updated) && {shareVersion:current.shareVersion,tripShare:current.tripShare}),
       quotePriorPenaltyCents:activeRide(updated) ? current.quotePriorPenaltyCents : undefined,
       ...(updated.fare && current.quotePriorPenaltyCents && {fare:{...updated.fare,priorPenaltyCents:current.quotePriorPenaltyCents}}),
@@ -161,11 +163,11 @@ export function useRequest(showingReceipt,catalogRevision) {
     if (!activeRide(updated)) forget(token,updated)
   }
 
-  function onRated(updated) {
+  function onRated(updated,driverScore) {
     if (ride?.id !== updated.id) return
     ++version.current
     // History and the end screen can both show the same paid receipt.
-    setRide(current=>current?.id===updated.id ? {...current,rating:updated.rating,
+    setRide(current=>current?.id===updated.id ? {...current,rating:updated.rating,driverScore:driverScore??current.driverScore,
       ...(updated.fare?.tipCents && {fare:updated.fare}),
       ...(updated.cashTopUp && {cashTopUp:updated.cashTopUp})} : current)
   }

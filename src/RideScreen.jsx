@@ -100,6 +100,7 @@ export function RideScreen({kind='ride',changeKind,invitation,signIn,plan, reque
   const reached = ride?.reachedStops ?? 0
   const searching = status === 'searching'
   const driver = ride && activeRide(ride) && ride.driver
+  const shownDriver = status==='completed' ? ride.driver : driver
   const officeMatch=driver && (ride.assignedByAdmin || ride.adminOfferAccepted)
   const driverMap=useDriverMap(driver ? ride : undefined)
   const canRetry = status === 'expired' || status === 'cancelled'
@@ -221,13 +222,13 @@ export function RideScreen({kind='ride',changeKind,invitation,signIn,plan, reque
         {status==='completed' && <WalletTip ride={ride}/>}
         {status==='completed' && ride.fare && <PrintReceipt ride={ride}/>}
         {ride && status==='completed' && <CashTopUp key={ride.id} ride={ride}/>}
-        {driver && <div className="rs-driver">
-          <span className="rs-initial">{driver.name.slice(0,1).toUpperCase()}</span>
+        {shownDriver && <div className="rs-driver">
+          <span className="rs-initial">{shownDriver.name.slice(0,1).toUpperCase()}</span>
           <div className="rs-identity">
-            <div><strong>{driver.name}</strong><PersonScore score={ride.driverScore} role="driver"/></div>
-            <small>{driver.car}</small>
+            <div><strong>{shownDriver.name}</strong><PersonScore score={ride.driverScore} role="driver"/></div>
+            <small>{shownDriver.car}</small>
           </div>
-          <b>{driver.plate}</b>
+          <b>{shownDriver.plate}</b>
         </div>}
         {ride?.driver && <DriverSafety key={'safety-'+ride.id+'-'+(ride.matchRound ?? 0)} ride={ride}/>}
         {officeMatch && status !== 'riding' && <div className="rs-draft" role="status">

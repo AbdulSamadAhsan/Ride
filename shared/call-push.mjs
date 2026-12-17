@@ -60,15 +60,18 @@ export function pushService(env = process.env, send = sendNotification) {
     publicKey,
     async send(subscription, payload) {
       const target = sanitizeSubscription(subscription)
-      const { type, role, rideId, notice, expiresAt } = payload ?? {}
-      if (!target || type !== 'roam-call' || (role !== 'rider' && role !== 'driver')
+      const { type, role, kind, rideId, notice, expiresAt, muted } = payload ?? {}
+      const call = type === 'roam-call' && (role === 'rider' || role === 'driver')
+      const ride = type === 'roam-ride' && ['request','offer','assigned'].includes(kind) && typeof muted === 'boolean'
+      if (!target || (!call && !ride)
         || typeof rideId !== 'string' || !/^[a-f0-9]{24}$/.test(rideId)
         || typeof notice !== 'string' || !/^[a-f0-9]{32}$/.test(notice)
         || !Number.isSafeInteger(expiresAt)) return 'invalid'
       const remaining = expiresAt - Date.now()
       if (remaining <= 0) return 'expired'
       // Never serialize the full caller, ride, or signaling data.
-      const body = JSON.stringify({ type, role, rideId, notice, expiresAt })
+      const body = JSON.stringify(call ? { type, role, rideId, notice, expiresAt }
+        : { type, kind, rideId, notice, expiresAt, muted })
       try {
         const response = await send(target, body, {
           TTL: Math.min(45, Math.ceil(remaining / 1000)),

@@ -102,3 +102,25 @@ test('only 404 and 410 retire a subscription and provider failures never leak re
     assert.equal(await pushService(env, async () => response).send(subscription, call()), expected)
   }
 })
+
+test('driver request alerts are encrypted, urgent, short-lived and contain no booking details',async()=>{
+  const sent=[]
+  const service=pushService(env,async(...args)=>{sent.push(args);return {statusCode:201}})
+  const base={type:'roam-ride',kind:'request',muted:false,rideId:'a'.repeat(24),
+    notice:'c'.repeat(32),expiresAt:Date.now()+90_000}
+  for(const kind of ['request','offer','assigned']) {
+    const payload={...base,kind,muted:kind==='offer'}
+    assert.equal(await service.send(subscription,{...payload,role:'driver',plan:{},phone:'private'}),'sent')
+    const [target,body,options]=sent.pop()
+    assert.deepEqual(JSON.parse(body),payload)
+    assert.equal(options.urgency,'high')
+    assert.equal(options.TTL,45)
+    const request=webpush.generateRequestDetails(target,body,options)
+    assert.equal(request.headers['Content-Encoding'],'aes128gcm')
+    assert.ok(!request.body.includes(payload.notice))
+  }
+  for(const bad of [{kind:'call'},{kind:['offer']},{muted:1},{muted:undefined},{notice:''}])
+    assert.equal(await service.send(subscription,{...base,...bad}),'invalid')
+  assert.equal(await service.send(subscription,{...base,expiresAt:Date.now()}),'expired')
+  assert.deepEqual(sent,[])
+})

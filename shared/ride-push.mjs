@@ -1,0 +1,105 @@
+import {createHmac} from 'node:crypto'
+import {isLiveRide} from './customer.mjs'
+import {canAssign,canReceiveOffer,driverShift,pendingOffer} from './live-dispatch.mjs'
+import {reservedNext} from './next-ride.mjs'
+import {poolMate} from './pool.mjs'
+
+// Bind the short-lived check to one subscription, session and round. A
+// notification is never a login, a ride token or a way to accept an offer.
+function noticeFor(recipient,ride,kind,expiry) {
+  const round=[recipient.subscription.keys.auth,ride.id,kind,expiry,ride.searchStartedAt,
+    ride.previousDrivers?.length,ride.assignmentRevision,ride.pool?.revision,
+    kind==='offer' ? ride.manualOffer?.id : ride.acceptedAt]
+  return expiry+createHmac('sha256',recipient.sessionHash).update(JSON.stringify(round)).digest('hex').slice(0,24)
+}
+
+function eligible(snapshot,ride,kind,owner,driver,time) {
+  if(kind==='assigned')return ride.status==='accepted' && ride.driverHash===owner &&
+    ride.driver?.plate===driver.plate && isLiveRide(ride,time)
+  if(snapshot.rides.some(r=>r!==ride && (r.driverHash===owner && isLiveRide(r,time) ||
+      reservedNext(r,time)?.owner===owner || pendingOffer(r,time)?.owner===owner)))return false
+  if(kind==='offer')return canReceiveOffer(snapshot,ride,owner,driver,time)
+  return ride.status==='searching' && !pendingOffer(ride,time) && canAssign(snapshot,ride,owner,driver,time)
+}
+
+function online(snapshot,recipient,time) {
+  const shift=driverShift(snapshot,recipient,time)
+  return shift?.online && shift.vehicle===recipient.driver.vehicle && shift.plate===recipient.driver.plate
+}
+
+export async function rideAlertState({id,notice,kind},accounts,read,now) {
+  const unavailable={available:false}
+  if(!['request','offer','assigned'].includes(kind) || typeof id!=='string' || !/^[a-f0-9]{24}$/.test(id) ||
+      typeof notice!=='string' || !/^[a-f0-9]{32}$/.test(notice))return unavailable
+  const expiry=notice.slice(0,8)
+  const until=parseInt(expiry,16)*1000
+  if(until<=now())return unavailable
+  const snapshot=await read(false,{action:'list'})
+  const ride=snapshot.rides.find(r=>r.id===id)
+  if(!ride || !isLiveRide(ride,now()))return unavailable
+  const recipient=(await accounts.rideRecipients()).find(r=>noticeFor(r,ride,kind,expiry)===notice)
+  const time=now()
+  if(!recipient || until<=time || !online(snapshot,recipient,time) ||
+      !eligible(snapshot,ride,kind,recipient.owner,recipient.driver,time))return unavailable
+  return {available:true,muted:recipient.muted}
+}
+
+async function deliver(push,accounts,jobs) {
+  const gone=[]
+  async function run() {
+    while(jobs.length) {
+      const {recipient,payload}=jobs.pop()
+      try {
+        if(await push.send(recipient.subscription,payload)==='gone')gone.push(recipient)
+      } catch { /* Other devices can still be reached. */ }
+    }
+  }
+  await Promise.all(Array.from({length:Math.min(8,jobs.length)},run))
+  if(gone.length)await accounts.retireRideAlerts(gone)
+}
+
+// Scheduled dispatch and the end of a priority window are claimed on a
+// regular dispatch check. Never start or renew the driver's inbox timer here.
+export function prepareRequest(snapshot,ride,time) {
+  if(ride.pool?.peer && !ride.pool.leader)ride=poolMate(snapshot,ride)??ride
+  const skip=ride.deferredAlert?.skip??[]
+  delete ride.deferredAlert
+  if(ride.dispatchAt>time) {
+    ride.deferredAlert={at:ride.dispatchAt}
+    return
+  }
+  if(ride.priority && time<ride.searchStartedAt+30000 && !ride.rejectedBy?.length && !ride.previousDrivers?.length) {
+    const first=(snapshot.office?.driverShifts??[]).filter(s=>s.online && s.until>time &&
+      eligible(snapshot,ride,'request',s.owner,s,time)).map(s=>s.session)
+    ride.deferredAlert={at:ride.searchStartedAt+30000,skip:first}
+  }
+  return {ride,kind:'request',skip}
+}
+
+export function makeRideNotifier({accounts,push,background,now}) {
+  if(!push || !accounts?.rideRecipients)return
+  // Only invoke after the queue's conditional write succeeds. Failed push
+  // delivery or subscription reads cannot roll back a committed booking.
+  return async function notify(snapshot,events) {
+    try {
+      if(!events.some(Boolean) || !snapshot.office?.driverShifts?.some(s=>s.online && s.until>now()))return
+      const recipients=await accounts.rideRecipients()
+      const time=now()
+      const jobs=[]
+      for(const recipient of recipients) {
+        if(!online(snapshot,recipient,time))continue
+        for(const event of events) {
+          if(!event)continue
+          const {ride,kind,skip}=event
+          if(skip?.includes(driverShift(snapshot,recipient,time).session) ||
+              !eligible(snapshot,ride,kind,recipient.owner,recipient.driver,time))continue
+          const expiresAt=kind==='offer' ? ride.manualOffer.expiresAt : time+45000
+          const expiry=Math.ceil(expiresAt/1000).toString(16).padStart(8,'0')
+          const notice=noticeFor(recipient,ride,kind,expiry)
+          jobs.push({recipient,payload:{type:'roam-ride',kind,rideId:ride.id,notice,expiresAt,muted:recipient.muted}})
+        }
+      }
+      if(jobs.length)background(deliver(push,accounts,jobs).catch(()=>{}))
+    } catch { /* The live inbox is independent of Web Push. */ }
+  }
+}

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { dispatch, newToken, readToken } from './dispatch.js'
 
 const deviceKey = 'roam.call-device.1'
-const blocked = 'Allow notifications for Roam in your browser or device settings, then try again.'
+export const blocked = 'Allow notifications for Roam in your browser or device settings, then try again.'
 const unavailable = 'This browser can’t receive call alerts. Keep Roam open for calls.'
 
 export function readCallDevice() {
@@ -19,21 +19,23 @@ export async function dismissCallAlert(notice) {
   } catch { /* The worker also times out unanswered calls. */ }
 }
 
-function unsupported() {
+export function unsupported(kind='call') {
   if (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1)) {
     if (!window.matchMedia('(display-mode: standalone)').matches && !(navigator).standalone) {
-      return 'On iOS 16.4 or later, use Share → Add to Home Screen, then open Roam from its icon and enable call alerts.'
+      return `On iOS 16.4 or later, use Share → Add to Home Screen, then open Roam from its icon and enable ${kind} alerts.`
     }
   }
-  if (!window.isSecureContext || !('serviceWorker' in navigator) || !('Notification' in window) || !('PushManager' in window)) return unavailable
+  if (!window.isSecureContext || !workers() || !window.Notification || !window.PushManager) {
+    return kind==='ride' ? 'This browser can’t receive background alerts. Keep Roam open for ride requests.' : unavailable
+  }
   return ''
 }
 
-function workers() {
+export function workers() {
   try { return navigator.serviceWorker } catch { return undefined }
 }
 
-async function subscribe() {
+export async function subscribe({preserveShared=false,silent=false}={}) {
   const {publicKey} = await dispatch({action:'pushKey'})
   if (!publicKey) throw new Error('unconfigured')
   const key = Uint8Array.from(atob(publicKey.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0))
@@ -43,9 +45,14 @@ async function subscribe() {
   if (existing) {
     const previous = existing.options?.applicationServerKey
     if (!previous || (previous.byteLength===key.length && new Uint8Array(previous).every((b,i)=>b===key[i]))) return existing
+    if (preserveShared) throw new Error('key-mismatch')
     await existing.unsubscribe() // Key rotation requires a new browser subscription.
   }
-  return pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key})
+  const options={userVisibleOnly:true,applicationServerKey:key}
+  // Some browsers request push permission separately. Only create a missing
+  // subscription on restore if the browser confirms consent in advance.
+  if (silent && await pushManager.permissionState?.(options)!=='granted') throw new Error('push-permission')
+  return pushManager.subscribe(options)
 }
 
 export function useCallAlerts(role,id,auth) {

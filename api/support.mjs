@@ -20,6 +20,8 @@ ${help.map(([title,answer])=>title+' '+answer).join('\n')}`
 // Use published answers when the provider is unavailable. The same articles
 // remain available directly in the existing help dialog.
 function guide(role,question) {
+  const rideAlerts = role==='driver' && /\b(?:rides?|requests?|offers?|bookings?|push)\b/i.test(question)
+    && !/\b(?:calls?|calling|ringtone|ringback)\b/i.test(question)
   const choices = [
     [/split (?:a |my |the )?(?:ride|fare|payment|bill)|separate payments?|pay (?:a |my )?(?:fare )?share|passenger payment/i,/passengers split a fare/],
     [/negotiat|bargain|bid fare|fare bid|counter[ -]?offer|offer (?:a |my )?fare/i,/negotiate a fare/],
@@ -60,6 +62,7 @@ function guide(role,question) {
     [/profile|name|photo/i,/update my profile/],
     [/collect|payment|cash|wallet|pay\b/i,role==='driver'?/collect payment/:/How do I pay[?]/],
     [/earn|commission|fees?|deduction|gst/i,role==='driver'?/driver fees/:/How do I pay[?]/],
+    ...(rideAlerts ? [[/\b(?:alerts?|notifications?|notify|push|background|closed|ringing|sounds?|bell)\b/i,/background ride alerts/]] : []),
     [/online|accept|reject/i,/accept or reject/],
     [/history|past|receipt|book again/i,/past rides/],
     [/rate|rating|stars/i,/ratings/],

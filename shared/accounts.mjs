@@ -1,4 +1,5 @@
 import {accessStatus,isSuspended,suspensionDeadline} from './suspension.mjs'
+import {sanitizeSubscription} from './call-push.mjs'
 import {audit} from './audit.mjs'
 import {createHash, randomBytes, scrypt, timingSafeEqual} from 'node:crypto'
 import {handleDocuments,discardDocument,pendingDocuments,memoryDocuments,privateDocuments} from './documents.mjs'
@@ -16,6 +17,8 @@ const rememberedLifetime = 400 * 24 * hour
 const random = () => randomBytes(32).toString('hex')
 const digest = value => createHash('sha256').update(value).digest('hex')
 const identifier = s => typeof s==='string' && /^[a-f0-9]{64}$/.test(s)
+const samePush = (a,b) => !!a && !!b && a.endpoint===b.endpoint &&
+  a.keys?.auth===b.keys?.auth && a.keys?.p256dh===b.keys?.p256dh
 const respond = (value,status=200) => Response.json(value,{status,headers:{'Cache-Control':'private, no-store'}})
 const fail = (error,status=400) => respond({error},status)
 const expired = () => fail('Your session has ended. Sign in again.',401)
@@ -221,6 +224,91 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
   function driverSessions(data,user,time) {
     return data.sessions.filter(s=>s.id===user.id && s.role==='driver' && s.until>time && identifier(s.hash))
       .map(({hash,until})=>({hash,until}))
+  }
+  // A browser's ride notifications belong to its driver session. Session
+  // replacement or logout removes the subscription without touching calls.
+  async function rideAlerts(body,request,configured) {
+    if(!validSessionKey('driver',body?.key))return expired()
+    const binding=Object.hasOwn(body,'subscription')
+    const muting=Object.hasOwn(body,'muted')
+    const writing=binding || muting
+    const remove=binding && body.subscription===null
+    const changed=()=>fail('Ride alerts changed. Refresh and try again.',409)
+    let original
+    const transfers=new Set()
+    for(let attempt=0;attempt<6;attempt++) {
+      const {data,version}=await storage.read(writing)
+      const time=now()
+      const auth=session(data,'driver',body,time,request)
+      if(!auth)return expired()
+      const {record,user}=auth
+      const current=record.rideAlerts
+      if(!writing)return respond({enabled:!!current,muted:current?.muted===true})
+      if(muting && typeof body.muted!=='boolean')return fail('Choose whether to mute ride alerts.')
+      let next
+      if(!remove) {
+        if(isSuspended(user,time))return suspendedAccount()
+        if(!configured)return fail('Ride notifications are unavailable.',503)
+        if(!binding && !current)return changed()
+        const subscription=sanitizeSubscription(binding?body.subscription:current.subscription)
+        if(!subscription)return fail('Check your notification permission and try again.')
+        const muted=body.muted??current?.muted??false
+        next={subscription,muted}
+        // A shared browser endpoint can receive requests for one session only.
+        if(binding)for(const other of data.sessions) {
+          if(other===record || other.role!=='driver' || other.rideAlerts?.subscription?.endpoint!==subscription.endpoint)continue
+          if(attempt && !transfers.has(other.hash))return changed()
+          transfers.add(other.hash)
+          delete other.rideAlerts
+        }
+      }
+      const status={enabled:!!next,muted:next?.muted??false}
+      const unchanged=(!current && !next) || (samePush(current?.subscription,next?.subscription) && current.muted===next.muted)
+      if(unchanged && !transfers.size)return respond(status)
+      // Do not let a delayed retry overwrite a newer choice on this device.
+      if(attempt && (original?.muted!==current?.muted ||
+        original && !samePush(original.subscription,current?.subscription)))return changed()
+      original=current
+      if(next)record.rideAlerts=next
+      else delete record.rideAlerts
+      if(await storage.write(data,version))return respond(status)
+    }
+    return changed()
+  }
+  // Server-only delivery records. Never include these capabilities in
+  // authorize(), the driver directory or an admin response.
+  async function rideRecipients() {
+    const {data}=await storage.read(false)
+    const time=now()
+    const users=new Map(data.users.map(u=>[u.id,u]))
+    const recipients=[]
+    for(const s of data.sessions) {
+      if(s.role!=='driver' || !s.rideAlerts || !(s.until>time) || !identifier(s.hash))continue
+      const user=users.get(s.id)
+      if(!user?.driver || isSuspended(user,time))continue
+      const subscription=sanitizeSubscription(s.rideAlerts.subscription)
+      if(!subscription)continue
+      const {name,car,plate,vehicle}=user.driver
+      recipients.push({owner:user.owner,driver:{name,car,plate,vehicle},sessionHash:s.hash,
+        subscription,muted:s.rideAlerts.muted===true})
+    }
+    return recipients
+  }
+  async function retireRideAlerts(recipients) {
+    if(!recipients.length)return
+    // A provider can report a dead endpoint after the browser rotated keys
+    // or moved to another session. Only remove the actual failed binding.
+    const gone=new Map(recipients.map(r=>[r.sessionHash,r.subscription]))
+    for(let attempt=0;attempt<6;attempt++) {
+      const {data,version}=await storage.read(true)
+      let dirty=false
+      for(const s of data.sessions) {
+        if(s.role!=='driver' || !samePush(s.rideAlerts?.subscription,gone.get(s.hash)))continue
+        delete s.rideAlerts
+        dirty=true
+      }
+      if(!dirty || await storage.write(data,version))return
+    }
   }
   async function activeDriver(owner,checkSessions) {
     const {data}=await storage.read(false)
@@ -662,5 +750,6 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
     const matches=data.riders.filter(r=>identifier(r.profile) && referralCode(r.profile)===code)
     if (matches.length===1 && !isSuspended(matches[0],now())) return matches[0].profile
   }
-  return {handle,authorize,claimed,manage,dispatchDrivers,activeDriver,activeRider,repeatAccess,walletRecipient,documents,referrer}
+  return {handle,authorize,claimed,manage,dispatchDrivers,activeDriver,activeRider,repeatAccess,walletRecipient,documents,referrer,
+    rideAlerts,rideRecipients,retireRideAlerts}
 }

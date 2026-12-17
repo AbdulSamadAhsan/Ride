@@ -6,6 +6,7 @@ import {DriverRouteChange} from './RouteChange.jsx'
 import {currentLanguage,tr} from './language.mjs'
 import { Itinerary, directions } from './Itinerary.jsx'
 import { DriverTools, useDriverTools } from './DriverTools.jsx'
+import { RideAlerts } from './RideAlerts.jsx'
 import { DriverDemand } from './DriverDemand.jsx'
 import { sortedOffers } from './DriverTools.mjs'
 import { callSounds } from './callSounds.js'
@@ -206,7 +207,7 @@ export function useDriver(driverMode, riderRide, onChange) {
   // A private offer may refer to a ride already seen in the general inbox.
   const bellOffers=useMemo(()=>offers.map(offer=>offer.manualOfferId
     ? {...offer,id:offer.id+'.'+offer.manualOfferId} : offer),[offers])
-  const rideBell = useDriverBell(!!session && !offline,bellOffers,!!trip || !driverMode)
+  const rideBell = useDriverBell(!!session && !offline,bellOffers,driverMode,trip?.id)
   const [checkout, setCheckout] = useState()
   const [notice, setNotice] = useState('')
   const [connectionError, setConnectionError] = useState('')
@@ -332,7 +333,7 @@ export function useDriver(driverMode, riderRide, onChange) {
         const result = await dispatch({ action: 'list', key, token, vehicle: driver.vehicle, previousId: tripId,
           includeNext:nextOpen && driverMode && !document.hidden || undefined,
           tripOnly:offline || undefined, countOnly:!driverMode || undefined,
-          sessionAvailability:true,expectedPlate:driver.plate })
+          sessionAvailability:true,includeScore:!!tripId,expectedPlate:driver.plate })
         if (version !== sequence.current) return
         const serverOffline=result.online===false
         if (!result.ride && !tripId && result.online!=null && offline!==serverOffline) {
@@ -403,6 +404,7 @@ export function useDriver(driverMode, riderRide, onChange) {
     const timer = setInterval(sync, callDelay || (chatOpen ? 2400 : tripId ? 4500 : 7000))
     document.addEventListener('visibilitychange', sync)
     window.addEventListener('roam-call-wake', sync)
+    window.addEventListener('roam-ride-wake', sync)
     window.addEventListener('online', sync)
     window.addEventListener('pageshow', sync)
     return () => {
@@ -410,6 +412,7 @@ export function useDriver(driverMode, riderRide, onChange) {
       clearInterval(timer)
       document.removeEventListener('visibilitychange', sync)
       window.removeEventListener('roam-call-wake', sync)
+      window.removeEventListener('roam-ride-wake', sync)
       window.removeEventListener('online', sync)
       window.removeEventListener('pageshow', sync)
     }
@@ -485,7 +488,7 @@ export function useDriver(driverMode, riderRide, onChange) {
         : command === 'stopReached'
           ? {action:command,id,key,token,routeVersion:trip?.routeVersion,stopNumber:(trip?.reachedStops ?? 0)+1}
           : command === 'finish'
-            ? {action:command,id,key,token,routeVersion:trip?.routeVersion,otp:code ?? ''}
+            ? {action:command,id,key,token,routeVersion:trip?.routeVersion,otp:code ?? '',includeScore:true}
             : { action: command, id, key, token, pin:code })
       if (command==='accept' || command==='cancelDriver') tools.record(command,id)
       onChange(ride)
@@ -710,6 +713,7 @@ export function Driver({account, riding, suggested}) {
               <RefreshCw className={loading ? 'spin' : ''} size={17}/>
             </button>
           </div>}
+          {auth && !trip && !suspended && <RideAlerts key={auth.token} auth={auth} offline={offline}/>}
           {!offline && !trip && !connectionError && !suspended && !loading && <DriverDemand offers={offers}/>}
           {!offline && !trip && suggested !== undefined && vehicles[suggested] && profile.vehicle !== suggested &&
             <p className="dr-category">Your rider request is for {vehicles[suggested].title}. Choose that ride type if your vehicle qualifies.</p>}

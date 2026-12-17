@@ -1783,6 +1783,93 @@ test('only participants can see current counterpart averages on a completed rece
   await f.denied({...driverQuery,key:token(),detailsId:shared.id},403)
 })
 
+test('includeScore refreshes both receipts after reviews and edits without changing active trip scores', async () => {
+  const f = fixture()
+  const profile = token()
+  const receipt = async body => (await f.ok({...body, includeScore:true})).ride
+  const {ride:{id}} = await f.ok(book(profile, {token:rider}))
+  await complete(f,id)
+  const driverScore = {count:1, average:2}
+  const riderScore = {count:1, average:4}
+  const byRider = await receipt(rate(profile,id,2))
+  const byDriver = await receipt(rateRider(id,4))
+  assert.equal(byRider.rating,2)
+  assert.deepEqual(byRider.driverScore,driverScore)
+  assert.equal(byDriver.riderRating,4)
+  assert.deepEqual(byDriver.riderScore,riderScore)
+  assert.equal((await f.status()).driverScore,undefined)
+  assert.deepEqual((await receipt({action:'status',token:rider})).driverScore,driverScore)
+  const paid = await receipt(collect(id,'transfer'))
+  assert.deepEqual(paid.riderScore,riderScore)
+
+  const {ride:next} = await f.ok(book(profile,{token:secondRider}))
+  const status = {action:'status',token:secondRider}
+  assert.deepEqual((await f.list()).rides[0].riderScore,riderScore)
+  assert.deepEqual((await f.ok(accept(next.id))).ride.riderScore,riderScore)
+  assert.deepEqual((await receipt(status)).driverScore,driverScore)
+
+  const editedDriver = {count:1, average:5}
+  const editedRider = {count:1, average:3}
+  assert.deepEqual((await receipt(rate(profile,id,5))).driverScore,editedDriver)
+  assert.deepEqual((await receipt(rateRider(id,3))).riderScore,editedRider)
+  const version = f.version()
+  assert.deepEqual((await receipt(rate(profile,id,5))).driverScore,editedDriver)
+  assert.deepEqual((await receipt(rateRider(id,3))).riderScore,editedRider)
+  const retry = await receipt(collect(id))
+  assert.deepEqual(retry.fare,paid.fare)
+  assert.deepEqual(retry.riderScore,editedRider)
+  assert.equal(f.version(),version)
+  assert.deepEqual((await receipt(status)).driverScore,driverScore)
+  assert.deepEqual((await f.list()).ride.riderScore,riderScore)
+
+  await f.ok({action:'arrive',...driver,id:next.id})
+  await f.ok({action:'start',...driver,id:next.id})
+  const finished = await receipt(await f.authorizeFinish(next.id))
+  assert.deepEqual(finished.riderScore,editedRider)
+  assert.deepEqual((await receipt(status)).driverScore,editedDriver)
+  const previous = {action:'list',...driver,vehicle:0,previousId:next.id,includeScore:true}
+  assert.deepEqual((await f.ok(previous)).completedRide.riderScore,editedRider)
+  assert.equal((await f.ok({...previous,...otherDriver})).completedRide,undefined)
+})
+
+test('scoresOnly returns just the account summary and limits detailsId to owned completed rides', async () => {
+  const f = fixture()
+  const profile = token()
+  const stranger = token()
+  const scores = (query,detailsId) => f.ok({...query,scoresOnly:true,detailsId})
+  const riderQuery = riderHistory(profile)
+  const driverQuery = driverHistory()
+  const {id} = await complete(f,(await f.ok(book(profile))).ride.id)
+  for (const query of [riderQuery,driverQuery]) assert.deepEqual(await scores(query,id),{})
+  await f.ok(rate(profile,id,2))
+  await f.ok(rateRider(id,5))
+  const anotherRider = await complete(f,(await f.ok(book(stranger))).ride.id)
+  const anotherDriver = await complete(f,(await f.ok(book(profile))).ride.id,otherDriver)
+  await f.ok(rate(stranger,anotherRider.id,4))
+  await f.ok(rateRider(anotherDriver.id,4,otherDriver))
+  const {ride:active} = await f.ok(book(profile))
+  await f.ok(accept(active.id))
+  const ratingSummary = {count:2,average:3}
+  const riderRatingSummary = {count:2,average:4.5}
+  assert.deepEqual(await scores(riderQuery,id),{riderRatingSummary,counterpartScore:ratingSummary})
+  assert.deepEqual(await scores(driverQuery,id),{ratingSummary,counterpartScore:riderRatingSummary})
+  for (const detailsId of [undefined,active.id,anotherRider.id]) {
+    assert.deepEqual(await scores(riderQuery,detailsId),{riderRatingSummary})
+  }
+  for (const detailsId of [undefined,active.id,anotherDriver.id]) {
+    assert.deepEqual(await scores(driverQuery,detailsId),{ratingSummary})
+  }
+  const driverEdit = await f.ok({...rate(profile,id,3),includeScore:true})
+  const riderEdit = await f.ok({...rateRider(id,2),includeScore:true})
+  const newDriverScore = {count:2,average:3.5}
+  const newRiderScore = {count:2,average:3}
+  assert.deepEqual(driverEdit.ride.driverScore,newDriverScore)
+  assert.deepEqual(riderEdit.ride.riderScore,newRiderScore)
+  assert.deepEqual(await scores(riderQuery,id),{riderRatingSummary:newRiderScore,counterpartScore:newDriverScore})
+  assert.deepEqual(await scores(driverQuery,id),{ratingSummary:newDriverScore,counterpartScore:newRiderScore})
+  await f.denied({...driverQuery,key:token(),scoresOnly:true,detailsId:id},403)
+})
+
 test('simultaneous payment and rating both survive a conflicting write in either order', async () => {
   for (const ratingFirst of [true, false]) {
     const f = fixture()

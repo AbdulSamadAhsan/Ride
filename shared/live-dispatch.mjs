@@ -199,7 +199,7 @@ function liveView(snapshot,drivers,time) {
 
 // Only the active ledger is needed. Both owner privileges and driver
 // availability are resolved again on every optimistic write retry.
-export async function manageDispatch({body,request,accounts,read,write,now,assign,fail,reply}) {
+export async function manageDispatch({body,request,accounts,read,write,now,assign,notify,fail,reply}) {
   const {action,id,mode,driverId,expectedVersion,expectedPlate}=body
   const viewing=action==='adminLiveRides'
   for(let attempt=0;attempt<6;attempt++) {
@@ -231,7 +231,10 @@ export async function manageDispatch({body,request,accounts,read,write,now,assig
       }
     }
     ride.assignmentRevision=(ride.assignmentRevision??0)+1
-    if(await write(snapshot.rides,snapshot.version,snapshot))return reply({ok:true})
+    if(await write(snapshot.rides,snapshot.version,snapshot)) {
+      if(action==='adminAssignDriver')await notify?.(snapshot,[{ride,kind:mode==='offer'?'offer':'assigned'}])
+      return reply({ok:true})
+    }
   }
   return fail('Live rides changed. Refresh and retry.',409)
 }

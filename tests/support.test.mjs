@@ -132,6 +132,16 @@ test('the guide explains tipping before request and driver credit on payment',as
   assert.equal(calls.length,0)
 })
 
+test('the local guide distinguishes driver ride alerts from calls and rider requests', async () => {
+  const {send} = fixture({env:{}})
+  for (const question of ['How do I enable driver push notifications?', 'New ride requests when Roam is closed?', 'Why are background ride alerts silent?']) {
+    const {data} = await send({...driver,question})
+    assert.match(data.answer, /Requests → Background ride alerts → Enable.*Add to Home Screen.*Mute ride sounds/)
+  }
+  assert.match((await send({...driver,question:'Why is my ride call ringing?'})).data.answer,/Enable ringtone/)
+  assert.match((await send({...rider,question:'How do I request a ride?'})).data.answer,/See prices/)
+})
+
 test('without a key the guide answers rider and driver questions locally', async () => {
   const { send, calls } = fixture({ env: {} })
   for (const [input, topic] of [[rider, /My rides.*wallet balance/i], [driver, /Ride history.*earnings/i]]) {

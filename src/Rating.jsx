@@ -24,10 +24,10 @@ export function RideRating({ride,onRated,access,driver}) {
     setSaving(true)
     setError('')
     try {
-      const result = await dispatch(driver
-        ? {action:'rateRider',key:driver.key,token:driver.token,id:ride.id,rating:selection}
-        : {action:'rate',token:access ?? historyToken(),id:ride.id,rating:selection})
-      onRated(result.ride)
+      const {ride:updated} = await dispatch({id:ride.id,rating:selection,includeScore:true,
+        ...(driver ? {action:'rateRider',key:driver.key,token:driver.token}
+          : {action:'rate',token:access ?? historyToken()})})
+      onRated(updated,driver ? updated.riderScore : updated.driverScore)
       setSelection(undefined)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Rating could not be saved. Try again.')

@@ -9,6 +9,9 @@ const start = 1_800_000_000_000
 const call = {
   type:'roam-call', role:'rider', rideId:'a'.repeat(24), notice:'b'.repeat(32), expiresAt:start + 45_000,
 }
+const ride = {
+  type:'roam-ride', kind:'request', rideId:'a'.repeat(24), notice:'b'.repeat(32), expiresAt:start + 30_000, muted:false,
+}
 
 function tab(hash, reply) {
   return {
@@ -46,8 +49,8 @@ function worker(tabs = [], check = () => false) {
     setTimeout, clearTimeout,
     fetch:async (url, options) => {
       requests.push({url, ...options, body:JSON.parse(options.body)})
-      const ringing = await check()
-      return {ok:true, json:async () => ({ringing})}
+      const state = await check()
+      return {ok:true, json:async () => typeof state === 'boolean' ? {ringing:state} : state}
     },
   }
   runInNewContext(script, context)
@@ -67,9 +70,11 @@ function worker(tabs = [], check = () => false) {
       try { await dispatch('push', {data:{json:() => data}}) }
       finally { context.setTimeout = setTimeout }
     },
-    click:data => dispatch('notificationclick', {
-      notification:{data, tag:'roam-call-' + data.notice, close() {}},
+    pushRide:data => dispatch('push', {data:{json:() => data}}),
+    click:(data, tag=data.type + '-' + data.notice) => dispatch('notificationclick', {
+      notification:{data, tag, close() {}},
     }),
+    advance:ms => { now += ms },
   }
 }
 
@@ -155,4 +160,125 @@ test('expired and malformed alerts cannot ring, wake clients or navigate', async
     await app.click({...call, ...change})
   }
   assert.deepEqual([app.shown, active.messages, app.requests, app.opened], [[], [], [], []])
+})
+
+for (const kind of ['request','offer','assigned']) {
+  test('closed dashboard gets a private, verified '+kind+' notification with no polling or auto-accept', async () => {
+    const app = worker([], () => ({available:true}))
+    const payload = {...ride, kind}
+    await app.pushRide({...payload, rider:'Private', pickup:'Address', key:'secret', url:'https://example.org'})
+    assert.equal(app.shown.length, 1)
+    const alert = app.shown[0]
+    assert.match(alert.title, /Roam ride/)
+    assert.doesNotMatch(alert.title + alert.body, /Private|Address|secret|example.org/)
+    assert.equal(alert.tag, 'roam-ride-' + ride.notice)
+    assert.deepEqual(alert.data, payload)
+    assert.notEqual(alert.silent, true)
+    assert.ok(alert.vibrate.length > 1)
+    await app.click(alert.data, alert.tag)
+    assert.deepEqual(app.opened, ['/#driver'])
+    assert.equal(app.requests.length, 1)
+    const request = app.requests[0]
+    assert.equal(request.url, '/api/dispatch')
+    assert.equal(request.method, 'POST')
+    assert.equal(request.credentials, 'omit')
+    assert.equal(request.cache, 'no-store')
+    assert.equal(request.redirect, 'error')
+    assert.ok(request.signal instanceof AbortSignal)
+    assert.deepEqual(request.body, {action:'rideAlertState', id:ride.rideId, kind, notice:ride.notice})
+  })
+}
+
+test('a foreground driver handles sound while other app tabs wake and only the matching dashboard is focused', async () => {
+  const foreground = tab('#driver', true), rider = tab('', false), hidden = tab('#driver', false)
+  const shared = tab('#trip=secret', true), office = tab('#office', true), external = tab('#driver', true)
+  external.url = 'https://other.example/#driver'
+  const app = worker([rider, hidden, foreground, shared, office, external], () => ({available:true}))
+  await app.pushRide(ride)
+  assert.equal(app.shown[0].silent, true)
+  assert.equal(app.shown[0].vibrate, undefined)
+  await app.click(ride)
+  for (const client of [foreground, rider, hidden]) {
+    assert.deepEqual(client.messages, [ride, {...ride, type:'roam-ride-open'}])
+    assert.equal(client.focused, client === foreground)
+  }
+  for (const client of [shared, office, external]) assert.deepEqual(client.messages, [])
+  assert.deepEqual(app.opened, [])
+})
+
+test('silent and unresponsive tabs cannot prevent a background bell or redirect a rider on click', async () => {
+  const rider = tab('', false), sleeping = tab('#driver')
+  const app = worker([rider, sleeping], () => ({available:true}))
+  await app.pushRide(ride)
+  assert.deepEqual(sleeping.messages, [ride])
+  assert.notEqual(app.shown[0].silent, true)
+  assert.ok(app.shown[0].vibrate.length)
+  await app.click({...ride, url:'https://other.example/#trip=secret'})
+  assert.deepEqual(app.opened, ['/#driver'])
+  assert.equal(rider.focused || sleeping.focused, false)
+})
+
+test('either the push or current driver preference can mute sound and vibration without hiding the ride', async () => {
+  for (const muted of [true, false]) {
+    const hidden = tab('#driver', false)
+    const app = worker([hidden], () => ({available:true, muted:!muted}))
+    await app.pushRide({...ride, muted})
+    assert.equal(app.shown[0].silent, true)
+    assert.equal(app.shown[0].vibrate, undefined)
+    assert.deepEqual(hidden.messages, [{...ride, muted:true}])
+  }
+})
+
+test('duplicate ride notices cannot ring twice or resurface after dismissal', async () => {
+  const app = worker([], () => ({available:true}))
+  await Promise.all([app.pushRide(ride), app.pushRide(ride)])
+  app.shown[0].close()
+  await app.pushRide(ride)
+  assert.equal(app.shown.length, 1)
+  assert.equal(app.requests.length, 1)
+  await app.pushRide({...ride, notice:'c'.repeat(32)})
+  assert.equal(app.shown.length, 2)
+})
+
+test('unavailable, unverified and expired offers never ring or wake app tabs', async () => {
+  for (const state of [{available:false}, {available:1}, {available:true, muted:'false'}, null, 'offline', 'expired']) {
+    const client = tab('#driver', true)
+    const app = worker([client], () => {
+      if (state === 'offline') throw Error('network')
+      if (state === 'expired') {
+        app.advance(30_000)
+        return {available:true}
+      }
+      return state
+    })
+    await app.pushRide({...ride, kind:'offer'})
+    assert.deepEqual([app.shown, client.messages], [[], []])
+    assert.equal(app.requests.length, 1)
+  }
+})
+
+test('a late click opens the live driver inbox, without replaying the expired alert', async () => {
+  const app = worker([], () => ({available:true}))
+  await app.pushRide(ride)
+  app.advance(60_000)
+  await app.pushRide(ride)
+  await app.click(app.shown[0].data, app.shown[0].tag)
+  assert.equal(app.shown.length,1)
+  assert.equal(app.requests.length,1)
+  assert.deepEqual(app.opened,['/#driver'])
+})
+
+test('ride notices require well-formed payloads and a matching tag on click', async () => {
+  const client = tab('#driver', true)
+  const app = worker([client], () => ({available:true}))
+  for (const change of [
+    {kind:'accept'}, {kind:['request']}, {muted:0}, {muted:undefined}, {rideId:'A'.repeat(24)},
+    {notice:'../bad'}, {expiresAt:0}, {expiresAt:Infinity}, {type:'roam-ride-open'},
+  ]) {
+    await app.pushRide({...ride, ...change})
+    await app.click({...ride, ...change})
+  }
+  await app.click(ride, 'roam-call-' + ride.notice)
+  await app.click(call, 'roam-ride-' + ride.notice)
+  assert.deepEqual([app.shown, client.messages, app.requests, app.opened], [[], [], [], []])
 })

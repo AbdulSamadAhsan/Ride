@@ -1,0 +1,329 @@
+import assert from 'node:assert/strict'
+import {createECDH,randomBytes} from 'node:crypto'
+import test from 'node:test'
+import {makeDispatch} from '../api/dispatch.mjs'
+import {makeAccounts,memoryAccounts,passwordRecord} from '../shared/accounts.mjs'
+
+const token=()=>randomBytes(32).toString('hex')
+const publicKey=()=>createECDH('prime256v1').generateKeys().toString('base64url')
+const start=Date.UTC(2026,11,18,10)
+const plan={
+  pickup:{name:'F-7 Markaz',lat:33.7214,lon:73.0558,address:'Private street 101'},
+  dropoff:{name:'Centaurus Mall',lat:33.70778,lon:73.04964},
+  when:null,riders:1,vehicle:0,
+}
+const booking=()=>({action:'create',token:token(),plan,riderName:'Hassan',pickupNote:'By the blue gate',requirePin:true})
+
+async function post(dispatch,body,expected=200) {
+  const response=await dispatch(new Request('https://roam.invalid/api/dispatch',{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),
+  }))
+  const raw=await response.text()
+  const data=JSON.parse(raw)
+  assert.equal(response.status,expected,body.action+' '+(data.error??''))
+  assert.match(response.headers.get('cache-control'),/no-store/)
+  assert.doesNotMatch(raw,/"(?:subscription|endpoint|p256dh|sessionHash|driverHash|driverShifts|rideAlerts|notice)"\s*:/)
+  return data
+}
+
+// Register once, then isolate the account directory and dispatch queue in every test.
+async function register() {
+  const password=token()
+  const settings={adminEmail:'office@example.test',adminPassword:await passwordRecord(password)}
+  const storage=memoryAccounts(),now=()=>start
+  const accounts=makeAccounts({storage,now,...settings})
+  const dispatch=makeDispatch({accounts,now,read:async()=>({rides:[]})})
+  const {key}=await post(dispatch,{action:'loginAdmin',email:settings.adminEmail,password})
+  const drivers=[]
+  for(const name of ['Ali','Talha','Zara','Sana','Asad']) {
+    const plate='TEST-'+name.toUpperCase()
+    const driver={name,plate,car:'Blue car',vehicle:name==='Asad'?1:0}
+    const user=await post(dispatch,{action:'registerDriver',email:name+'@example.test',password:token(),driver})
+    const subscription={endpoint:'https://fcm.googleapis.com/fcm/send/test-'+name,
+      keys:{p256dh:publicKey(),auth:randomBytes(16).toString('base64url')}}
+    drivers.push({plate,auth:{token:user.token,key:user.key},subscription})
+  }
+  const directory=await post(dispatch,{action:'adminAccounts',key})
+  for(const d of drivers)d.id=directory.accounts.find(a=>a.plate===d.plate).id
+  return {settings,key,drivers,records:(await storage.read()).data}
+}
+const seed=register()
+
+async function fixture() {
+  const {settings,records,key,drivers}=await seed
+  const storage=memoryAccounts()
+  await storage.write(records,0)
+  let clock=start,queue={version:0,rides:[]},conflicts=0
+  const now=()=>clock
+  const tasks=[],deliveries=[],failing=new Set()
+  const push={publicKey:publicKey(),async send(subscription,payload) {
+    const committed=queue.rides.some(r=>r.id===payload.rideId)
+    deliveries.push({subscription,payload,committed})
+    if(failing.has(subscription.endpoint))throw new Error('Simulated provider outage')
+    return 'sent'
+  }}
+  const dispatch=makeDispatch({
+    accounts:makeAccounts({storage,now,...settings}),now,push,background:task=>tasks.push(task),
+    read:async()=>structuredClone(queue),
+    write:async(rides,version,snapshot)=>{
+      if(conflicts) {conflicts--;return false}
+      if(version!==queue.version)return false
+      queue=structuredClone({...snapshot,version:version+1,rides})
+      return true
+    },
+  })
+  async function send(body,expected) {
+    const result=await post(dispatch,body,expected)
+    while(tasks.length)await Promise.all(tasks.splice(0))
+    return result
+  }
+  const drive=(d,action,fields={},expected)=>send({action,...d.auth,...fields},expected)
+  const list=(d,fields={})=>drive(d,'list',{sessionAvailability:true,expectedPlate:d.plate,...fields})
+  async function enroll(d,muted=false) {
+    await list(d)
+    const result=await drive(d,'rideAlerts',{subscription:d.subscription,muted})
+    assert.deepEqual(result,{enabled:true,muted})
+  }
+  const state=({rideId,notice,kind},fields={})=>send({action:'rideAlertState',id:rideId,notice,kind,...fields})
+  const admin=(action,fields={})=>send({action,key,...fields})
+  async function assign(id,d,mode='direct') {
+    const ride=(await admin('adminLiveRides')).rides.find(r=>r.id===id)
+    await admin('adminAssignDriver',{id,mode,driverId:d.id,expectedPlate:d.plate,expectedVersion:ride.version})
+  }
+  function take(d,kind,rideId,muted=false) {
+    const index=deliveries.findIndex(item=>item.subscription.endpoint===d.subscription.endpoint && item.payload.kind===kind)
+    assert.ok(index>=0,'Expected '+kind+' notification for '+d.plate)
+    const [{subscription,payload,committed}]=deliveries.splice(index,1)
+    assert.equal(committed,true)
+    assert.deepEqual(subscription,d.subscription)
+    const {notice,expiresAt}=payload
+    assert.match(notice,/^[a-f0-9]{32}$/)
+    assert.ok(Number.isSafeInteger(expiresAt) && expiresAt>clock)
+    // Only an opaque notice and routing fields may leave the server.
+    assert.deepEqual(payload,{type:'roam-ride',kind,rideId,notice,expiresAt,muted})
+    return payload
+  }
+  return {drivers,send,drive,list,enroll,state,admin,assign,take,deliveries,now,
+    advance:ms=>{clock+=ms},loseWrites:n=>{conflicts=n},failFor:d=>failing.add(d.subscription.endpoint)}
+}
+
+test('one private alert per committed request, including retries, with the full timer on first open',async()=>{
+  const f=await fixture()
+  const [driver]=f.drivers
+  await f.enroll(driver)
+  const body=booking()
+  f.loseWrites(6)
+  await f.send(body,409)
+  assert.deepEqual(f.deliveries,[])
+  f.loseWrites(1)
+  const {ride:{id}}=await f.send(body)
+  assert.equal((await f.send(body)).ride.id,id)
+  const notice=f.take(driver,'request',id)
+  assert.deepEqual(await f.state(notice),{available:true,muted:false})
+  assert.deepEqual(await f.state(notice,{notice:token().slice(0,32)}),{available:false})
+  assert.deepEqual(await f.state(notice,{id:token().slice(0,24)}),{available:false})
+  assert.deepEqual(await f.state(notice,{kind:'assigned'}),{available:false})
+  await f.admin('adminOverview')
+  await f.list(driver,{countOnly:true})
+  f.advance(97_000)
+  assert.deepEqual(await f.state(notice),{available:false})
+  const [offer]=(await f.list(driver)).rides
+  assert.equal(offer.id,id)
+  assert.equal(offer.offerRound,0)
+  assert.equal(offer.acceptBy,f.now()+30_000)
+  assert.deepEqual(f.deliveries,[])
+  await f.drive(driver,'accept',{id})
+  assert.deepEqual(await f.state(notice),{available:false})
+})
+
+test('only online, eligible, unoccupied drivers receive the request',async()=>{
+  const f=await fixture()
+  const [eligible,offline,suspended,busy,wrongCategory]=f.drivers
+  await f.enroll(busy)
+  const first=(await f.send(booking())).ride
+  f.take(busy,'request',first.id)
+  await f.list(busy)
+  await f.drive(busy,'accept',{id:first.id})
+  for(const d of [eligible,offline,suspended,wrongCategory])await f.enroll(d)
+  await f.drive(offline,'setDriverAvailability',{online:false})
+  await f.admin('setSuspension',{accountId:suspended.id,role:'driver',suspended:true,reason:'Checking registration'})
+  f.advance(120_000)
+  const {ride}=await f.send(booking())
+  f.take(eligible,'request',ride.id)
+  assert.deepEqual(f.deliveries,[])
+})
+
+test('scheduled pickup sends once on the first dispatch check within 15 minutes of pickup',async()=>{
+  const f=await fixture()
+  const [driver]=f.drivers
+  await f.enroll(driver)
+  const body={...booking(),autoDispatch:true,plan:{...plan,when:start+3_600_000}}
+  const {ride}=await f.send(body)
+  const status=()=>f.send({action:'status',token:body.token})
+  f.advance(45*60_000-1)
+  await status()
+  assert.deepEqual((await f.list(driver)).rides,[])
+  assert.deepEqual(f.deliveries,[])
+  f.advance(1)
+  f.loseWrites(1)
+  await status()
+  const notice=f.take(driver,'request',ride.id)
+  assert.equal((await f.state(notice)).available,true)
+  await status()
+  f.advance(8_000)
+  const [offer]=(await f.list(driver)).rides
+  assert.equal(offer.acceptBy,f.now()+30_000)
+  assert.deepEqual(f.deliveries,[])
+})
+
+for(const release of ['timeout','rejection'])test('nearby priority alerts widen once on '+release+' while matching preferences stay in effect',async()=>{
+  const f=await fixture()
+  const [nearest,other,unmatched]=f.drivers
+  for(const d of [nearest,other,unmatched])await f.enroll(d)
+  const position={nearby:true,women:true,lat:33.72,lon:73.055}
+  await f.drive(nearest,'presence',position)
+  await f.drive(other,'presence',{...position,lat:33.69})
+  const body={...booking(),priority:'nearby',womenOnly:true}
+  const {ride:{id}}=await f.send(body)
+  f.take(nearest,'request',id)
+  assert.deepEqual(f.deliveries,[])
+  const status=()=>f.send({action:'status',token:body.token})
+  if(release==='timeout') {
+    f.advance(29_999)
+    await status()
+    assert.deepEqual(f.deliveries,[])
+    f.advance(1)
+    await status()
+  } else {
+    await f.list(nearest)
+    await f.drive(nearest,'reject',{id})
+  }
+  f.take(other,'request',id)
+  f.advance(30_001)
+  await status()
+  assert.deepEqual((await f.list(unmatched)).rides,[])
+  assert.deepEqual(f.deliveries,[])
+})
+
+for(const release of ['expiry','withdrawal'])test('priority handoff waits for an overlapping admin offer’s '+release,async()=>{
+  const f=await fixture()
+  const [nearest,other]=f.drivers
+  await f.enroll(nearest)
+  await f.enroll(other)
+  await f.drive(nearest,'presence',{nearby:true,women:false,lat:33.72,lon:73.055})
+  const body={...booking(),priority:'nearby'}
+  const status=()=>f.send({action:'status',token:body.token})
+  const {ride:{id}}=await f.send(body)
+  f.take(nearest,'request',id)
+  f.advance(5_000)
+  await f.assign(id,nearest,'offer')
+  const offer=f.take(nearest,'offer',id)
+  f.advance(25_000)
+  await status()
+  assert.equal((await f.state(offer)).available,true)
+  assert.deepEqual(f.deliveries,[])
+  if(release==='withdrawal') {
+    f.advance(1_000)
+    const [ride]=(await f.admin('adminLiveRides')).rides
+    await f.admin('adminWithdrawOffer',{id,expectedVersion:ride.version})
+  } else f.advance(5_000)
+  await status()
+  assert.deepEqual(await f.state(offer),{available:false})
+  f.take(other,'request',id)
+  f.advance(5_000)
+  await status()
+  assert.deepEqual(f.deliveries,[])
+})
+
+test('subscription changes need valid credentials and a valid browser endpoint, and disabling invalidates notices',async()=>{
+  const f=await fixture()
+  const [driver,other]=f.drivers
+  await f.list(driver)
+  const fields={subscription:driver.subscription,muted:false}
+  await f.drive(driver,'rideAlerts',{...fields,key:other.auth.key},401)
+  await f.drive(driver,'rideAlerts',{...fields,subscription:{...driver.subscription,endpoint:'https://example.invalid/push'}},400)
+  await f.enroll(driver,true)
+  const {ride}=await f.send(booking())
+  const notice=f.take(driver,'request',ride.id,true)
+  assert.deepEqual(await f.state(notice),{available:true,muted:true})
+  await f.drive(driver,'rideAlerts',{muted:false})
+  assert.deepEqual(await f.state(notice),{available:true,muted:false})
+  assert.equal((await f.drive(driver,'rideAlerts',{subscription:null,muted:false})).enabled,false)
+  assert.deepEqual(await f.state(notice),{available:false})
+  await f.send(booking())
+  assert.deepEqual(f.deliveries,[])
+})
+
+test('a worker rechecks late notices after a driver goes offline, signs out or the rider cancels',async()=>{
+  const f=await fixture()
+  const [offline,logout,available]=f.drivers
+  for(const driver of [offline,logout,available])await f.enroll(driver)
+  const body=booking()
+  const {ride:{id}}=await f.send(body)
+  const notices=[offline,logout,available].map(d=>f.take(d,'request',id))
+  await f.drive(offline,'setDriverAvailability',{online:false})
+  await f.drive(logout,'logoutDriver',{sessionAvailability:true})
+  assert.deepEqual(await f.state(notices[0]),{available:false})
+  assert.deepEqual(await f.state(notices[1]),{available:false})
+  assert.equal((await f.state(notices[2])).available,true)
+  await f.send({action:'cancel',token:body.token})
+  assert.deepEqual(await f.state(notices[2]),{available:false})
+})
+
+test('a timed admin offer and direct reassignment notify only the intended driver',async()=>{
+  const f=await fixture()
+  const [first,second]=f.drivers
+  await f.enroll(first)
+  await f.enroll(second)
+  const {ride:{id}}=await f.send(booking())
+  const old=f.take(first,'request',id)
+  f.take(second,'request',id)
+  await f.assign(id,first,'offer')
+  const offer=f.take(first,'offer',id)
+  assert.deepEqual(await f.state(old),{available:false})
+  assert.equal((await f.state(offer)).available,true)
+  const [request]=(await f.list(first)).rides
+  assert.equal(offer.expiresAt,request.acceptBy)
+  assert.deepEqual(f.deliveries,[])
+  await f.drive(first,'accept',{id,manualOfferId:request.manualOfferId})
+  assert.deepEqual(await f.state(offer),{available:false})
+  await f.assign(id,second)
+  const assigned=f.take(second,'assigned',id)
+  assert.equal((await f.state(assigned)).available,true)
+  assert.equal((await f.list(second)).ride.id,id)
+  assert.deepEqual(f.deliveries,[])
+})
+
+test('driver cancellation starts a fresh notification round without alerting the previous driver',async()=>{
+  const f=await fixture()
+  const [first,second]=f.drivers
+  await f.enroll(first)
+  await f.enroll(second)
+  const {ride:{id}}=await f.send(booking())
+  f.take(first,'request',id)
+  const original=f.take(second,'request',id)
+  await f.list(first)
+  await f.drive(first,'accept',{id})
+  assert.deepEqual(await f.state(original),{available:false})
+  await f.drive(first,'cancelDriver',{id})
+  const replacement=f.take(second,'request',id)
+  assert.notEqual(original.notice,replacement.notice)
+  assert.deepEqual(await f.state(original),{available:false})
+  assert.equal((await f.state(replacement)).available,true)
+  assert.equal((await f.list(second)).rides[0].matchRound,1)
+  assert.deepEqual(f.deliveries,[])
+})
+
+test('provider errors leave the booking, other deliveries and foreground acceptance intact',async()=>{
+  const f=await fixture()
+  const [first,second]=f.drivers
+  await f.enroll(first)
+  await f.enroll(second)
+  f.failFor(first)
+  const {ride}=await f.send(booking())
+  f.take(first,'request',ride.id)
+  f.take(second,'request',ride.id)
+  assert.deepEqual(f.deliveries,[])
+  assert.equal((await f.list(first)).rides[0].id,ride.id)
+  assert.equal((await f.drive(first,'accept',{id:ride.id})).ride.status,'accepted')
+})

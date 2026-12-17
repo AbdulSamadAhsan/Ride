@@ -233,12 +233,19 @@ export function ReceiptDialog({ride,driver,close,back,onUpdate,rebook,riderAcces
     setError('')
   }
 
+  function updateSplit(updated) {
+    // Split payments return the rating snapshot from assignment. Keep the
+    // fresh score from a review saved while the driver collects shares.
+    onUpdate(driver && ride.riderScore && updated.riderRating===ride.riderRating
+      ? {...updated,riderScore:ride.riderScore} : updated)
+  }
+
   async function collect() {
     if (busy || !driver || !canCollect || !ready) return
     setBusy(true)
     setError('')
     try {
-      const result = await dispatch({action:'collect',token:driver.token,key:driver.key,id:ride.id,method,
+      const result = await dispatch({action:'collect',token:driver.token,key:driver.key,id:ride.id,method,includeScore:true,
         cashReceivedCents:entry.amount,passengerChange})
       const paid = result.ride.fare
       setDifferentPayment(paid?.method !== method || paid.cashReceivedCents !== entry.amount ||
@@ -255,7 +262,7 @@ export function ReceiptDialog({ride,driver,close,back,onUpdate,rebook,riderAcces
     <div className="receipt">
       {fare ? <Total fare={fare} driver={!!driver} split={ride.splitFare}/> : !driver && ride.cancellation ? <CancellationSummary ride={ride}/>
         : <b>{ride.status === 'expired' ? 'Expired' : ride.status === 'cancelled' ? 'Cancelled' : 'Completed'}</b>}
-      {ride.split && <SplitReceipt ride={ride} driver={driver} onUpdate={onUpdate}/>}
+      {ride.split && <SplitReceipt ride={ride} driver={driver} onUpdate={updateSplit}/>}
       {ride.service && <ServiceDetails ride={ride} driver={!!driver}/>}
       {!driver && <WalletTip ride={ride}/>}
       {fare && <WalletPayment fare={fare}/>}
@@ -294,7 +301,8 @@ export function ReceiptDialog({ride,driver,close,back,onUpdate,rebook,riderAcces
           <Breakdown fare={fare} driver={!!driver}/>
           {!driver && <p className="payment-note">Based on the estimated distance and time for the agreed route.</p>}
         </>}
-        <TripDetails ride={ride} driver={!!driver} score={counterpartScore}/>
+        <TripDetails ride={ride} driver={!!driver} score={ride.status==='completed'
+          ? counterpartScore ?? displayRating(driver ? ride.riderScore : ride.driverScore) : undefined}/>
         {fare && <PrintReceipt ride={ride} driver={!!driver}/>}
         {!driver && ride.driver && <DriverSafety ride={ride} access={riderAccess}/>}
         {ride.status==='completed' && <RideRating driver={driver} ride={ride} onRated={onUpdate} access={riderAccess}/>}
@@ -403,15 +411,26 @@ function HistoryList({driver,onUpdate,rebook,latest,access,walletOnly,toggleWall
     let loading = false
     let timer
     let pending = false
+    let watchScores = false
     const opened=Date.now()
-    async function load() {
-      if (document.hidden || loading) return
+    function updateScores(result) {
+      setRatings(key ? result.ratingSummary : result.riderRatingSummary)
+      setCounterpart(choice ? {id:choice, score:displayRating(result.counterpartScore)} : undefined)
+    }
+    async function load(mode) {
+      if (stopped || document.hidden || loading) return
       loading = true
       try {
         if (!access) throw new Error('Allow site storage to open history on this device.')
-        const page = (cursor, detailsId) => dispatch(key ? {action:'driverHistory',key,token:access,cursor,detailsId}
-          : {action:'riderHistory',token:access,cursor,detailsId,walletOnly:walletOnly || undefined})
+        const page = (cursor, detailsId) => dispatch({token:access,cursor,detailsId,scoresOnly:mode==='scores'||undefined,
+          ...(key ? {action:'driverHistory',key} : {action:'riderHistory',walletOnly:walletOnly || undefined})})
         const result = await page(undefined,choice || undefined)
+        // Reviews can change after payment. Refresh just the visible scores
+        // without replacing receipts, form drafts or other history pages.
+        if (mode==='scores') {
+          if (!stopped) updateScores(result)
+          return
+        }
         const trips = [...result.rides]
         let cursor = result.nextCursor
         for (let n=1; !stopped && cursor && n<pages; n++) {
@@ -428,24 +447,27 @@ function HistoryList({driver,onUpdate,rebook,latest,access,walletOnly,toggleWall
           pending = (!key && ((walletOnly && !!riderSession())
             || !!result.topUps?.some(t=>t.status==='pending') || trips.some(r=>r.cashTopUp?.status==='pending')))
             || trips.slice(0,50).some(r=>r.fare && !r.fare.paidAt) || trips.some(r=>r.id===choice && (r.fare && !r.fare.paidAt || r.cases?.some(c=>c.status==='open')))
+          watchScores = (!walletOnly || !!choice) && trips.some(r=>r.status==='completed')
           setMore(!!cursor)
           setRides(trips)
           setBalance(result.walletBalanceCents ?? 0)
           setHeld(result.walletReservedCents ?? 0)
           setPendingFee(result.pendingFeeCents ?? 0)
           setPendingPenalty(result.pendingPenaltyCents ?? 0)
-          setRatings(key ? result.ratingSummary : result.riderRatingSummary)
-          setCounterpart(choice ? {id:choice, score:displayRating(result.counterpartScore)} : undefined)
+          updateScores(result)
           setTotals(result.earningsSummary)
           setError('')
         }
       } catch (reason) {
-        if (!stopped) setError(reason instanceof Error ? reason.message : 'Could not load your history.')
+        if (!stopped && mode!=='scores') setError(reason instanceof Error ? reason.message : 'Could not load your history.')
       } finally {
         loading = false
         if (!stopped) setFetching(false)
         clearTimeout(timer)
-        if (pending && !stopped) timer = window.setTimeout(load,Date.now()-opened<120000 ? 9000 : 60000)
+        if ((pending || watchScores) && !stopped) {
+          const delay=Date.now()-opened<120000 ? (pending ? 9000 : 12000) : 60000
+          timer = window.setTimeout(()=>load(pending?'history':'scores'),delay)
+        }
       }
     }
     load()
@@ -513,10 +535,11 @@ function HistoryList({driver,onUpdate,rebook,latest,access,walletOnly,toggleWall
       close={dismiss} back={dismiss} rebook={rebook}
       refreshCases={refreshCases}
       counterpartScore={selected.status==='completed' && counterpart?.id===choice ? counterpart.score : undefined}
-      onUpdate={ride=>{
+      onUpdate={(ride,score)=>{
         setRides(prev=>prev?.map(r=>r.id===ride.id ? ride : r))
+        if(score) setCounterpart({id:ride.id,score})
         setRefresh(n=>n+1)
-        onUpdate(ride)
+        onUpdate(ride,score)
       }}/>}
   </div>
 }

@@ -1,4 +1,4 @@
-// Calls only. Leave page loads, ride requests and caching to the browser.
+// Call and driver notifications only. Leave page loads and caching to the browser.
 self.addEventListener('install', event => event.waitUntil(self.skipWaiting()))
 self.addEventListener('activate', event => event.waitUntil(self.clients.claim()))
 
@@ -6,13 +6,19 @@ function validNotice(value) {
   return typeof value === 'string' && /^[a-f0-9]{32}$/.test(value)
 }
 
-function readCall(value) {
-  if (value?.type !== 'roam-call') return
-  const {type, role, rideId, notice, expiresAt} = value
-  if (role !== 'driver' && role !== 'rider') return
+function readAlert(value, opening = false) {
+  const {type, role, kind, rideId, notice, expiresAt, muted} = value ?? {}
   if (typeof rideId !== 'string' || !/^[a-f0-9]{24}$/.test(rideId) || !validNotice(notice)) return
-  if (!Number.isSafeInteger(expiresAt) || expiresAt <= Date.now()) return
-  return {type, role, rideId, notice, expiresAt}
+  if (!Number.isSafeInteger(expiresAt) || expiresAt <= 0) return
+  // A late tap can still open the current inbox. Never ring a stale
+  // request or use an expired notice to open an incoming call.
+  if (expiresAt <= Date.now() && !(opening && type === 'roam-ride')) return
+  if (type === 'roam-call' && (role === 'driver' || role === 'rider')) {
+    return {type, role, rideId, notice, expiresAt}
+  }
+  if (type === 'roam-ride' && ['request','offer','assigned'].includes(kind) && typeof muted === 'boolean') {
+    return {type, kind, rideId, notice, expiresAt, muted}
+  }
 }
 
 async function windows() {
@@ -84,15 +90,58 @@ async function showCall(call) {
   await watchCall(call)
 }
 
+const rideTitles = {request:'New Roam ride request', offer:'New Roam ride offer', assigned:'Roam ride assigned'}
+const rideTag = notice => 'roam-ride-' + notice
+const recentRides = new Map()
+
+// Check once before waking the app. A ride may have been declined, withdrawn
+// or picked up by another driver while the push was waiting for connectivity.
+async function showRide(ride) {
+  const {kind, rideId, notice, expiresAt} = ride
+  const tag = rideTag(notice)
+  for (const [key, until] of recentRides) if (until <= Date.now()) recentRides.delete(key)
+  if (recentRides.has(notice)) return
+  recentRides.set(notice, expiresAt)
+  try {
+    const alerts = await self.registration.getNotifications({tag})
+    if (alerts.some(alert => alert.tag === tag) || expiresAt <= Date.now()) return
+    const response = await fetch('/api/dispatch', {
+      method:'POST', credentials:'omit', cache:'no-store', redirect:'error',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({action:'rideAlertState', id:rideId, kind, notice}),
+      signal:AbortSignal.timeout(Math.max(1, Math.min(6000, expiresAt - Date.now()))),
+    })
+    if (!response.ok) return
+    const state = await response.json()
+    if (state?.available !== true || expiresAt <= Date.now()) return
+    if (state.muted !== undefined && typeof state.muted !== 'boolean') return
+    ride.muted = ride.muted || state.muted === true
+  } catch {
+    recentRides.delete(notice)
+    return
+  }
+
+  // A visible dashboard can ring in-page. Background and closed windows
+  // rely on the device's notification settings for sound and vibration.
+  const foreground = await askTabs(ride)
+  if (expiresAt <= Date.now()) return
+  await self.registration.showNotification(rideTitles[kind], {
+    body:'Open your driver dashboard to review the ride.',
+    icon:'/roam-192.png', badge:'/roam-badge.png', tag, data:ride,
+    ...(ride.muted || foreground ? {silent:true} : {vibrate:[300, 150, 300]}),
+  })
+}
+
 self.addEventListener('push', event => {
-  let call
-  try { call = readCall(event.data.json()) } catch { return }
-  if (call) event.waitUntil(Promise.allSettled([showCall(call), wakeTabs(call)]))
+  let alert
+  try { alert = readAlert(event.data.json()) } catch { return }
+  if (alert?.type === 'roam-call') event.waitUntil(Promise.allSettled([showCall(alert), wakeTabs(alert)]))
+  if (alert?.type === 'roam-ride') event.waitUntil(showRide(alert))
 })
 
 // Ask each tab to verify its own signed-in role and current ride. A hidden
 // or suspended tab may not reply, so keep the click's user activation brief.
-function matchingTab(client, call) {
+function matchingTab(client, message) {
   return new Promise((resolve, reject) => {
     const {port1, port2} = new MessageChannel()
     function finish(matches) {
@@ -103,24 +152,33 @@ function matchingTab(client, call) {
     }
     const timer = setTimeout(() => finish(false), 350)
     port1.onmessage = event => finish(event.data === true)
-    try { client.postMessage({...call, type:'roam-call-open'}, [port2]) }
+    try { client.postMessage(message, [port2]) }
     catch { finish(false) }
   })
 }
 
-async function openCall(call) {
+async function askTabs(message) {
   try {
-    const client = await Promise.any((await windows()).map(tab => matchingTab(tab, call)))
-    await client.focus()
-    return
-  } catch { /* No matching live tab. Open the app with a routing hint only. */ }
-  if (call.expiresAt > Date.now()) {
-    await self.clients.openWindow('/#incoming=' + call.role + '.' + call.rideId + '.' + call.notice)
+    return await Promise.any((await windows()).map(tab => matchingTab(tab, message)))
+  } catch { /* No matching live tab. */ }
+}
+
+async function openAlert(alert) {
+  const client = await askTabs({...alert, type:alert.type + '-open'})
+  if (client) {
+    try { await client.focus(); return } catch { /* The matching tab closed. */ }
+  }
+  if (alert.type === 'roam-ride' || alert.expiresAt > Date.now()) {
+    const route = alert.type === 'roam-ride' ? '/#driver'
+      : '/#incoming=' + alert.role + '.' + alert.rideId + '.' + alert.notice
+    await self.clients.openWindow(route)
   }
 }
 
 self.addEventListener('notificationclick', event => {
   event.notification.close()
-  const call = readCall(event.notification.data)
-  if (call && event.notification.tag === tagFor(call.notice)) event.waitUntil(openCall(call))
+  const alert = readAlert(event.notification.data, true)
+  if (!alert) return
+  const tag = alert.type === 'roam-ride' ? rideTag(alert.notice) : tagFor(alert.notice)
+  if (event.notification.tag === tag) event.waitUntil(openAlert(alert))
 })
