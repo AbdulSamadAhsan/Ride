@@ -1,12 +1,19 @@
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { AccessError, adminRegisterDriver } from './client.js'
+import { X } from 'lucide-react'
 import { Dialog } from './Dialog.jsx'
 
-export function RegisterDriver({access,categories,logout,close,registered,dedicatedBus=false}) {
+export function RegisterDriver({access,categories,logout,close,registered,dedicatedBus=false,inline=false}) {
   const [busOnly,setBusOnly]=useState(dedicatedBus)
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState('')
   const sending=useRef(false)
+  const panel=useRef(null)
+  useLayoutEffect(()=>{
+    if(!inline)return
+    panel.current.scrollIntoView({block:'start'})
+    panel.current.querySelector('input[name=name]').focus({preventScroll:true})
+  },[inline])
   async function submit(event) {
     event.preventDefault()
     if(sending.current)return
@@ -46,8 +53,7 @@ export function RegisterDriver({access,categories,logout,close,registered,dedica
     }
   }
   const dismiss=()=>{if(!sending.current)close(!!error)}
-  return <Dialog title={dedicatedBus?'Add bus driver':'Register driver'} close={dismiss} busy={busy}>
-    <form className="access-form driver-registration" onSubmit={submit} autoComplete="off" aria-busy={busy}>
+  const form=<form className="access-form driver-registration" onSubmit={submit} autoComplete="off" aria-busy={busy}>
       <fieldset disabled={busy}>
         <legend>Driver details</legend>
         {!dedicatedBus&&<label>Driver type
@@ -91,5 +97,13 @@ export function RegisterDriver({access,categories,logout,close,registered,dedica
         <button type="submit" className="primary" disabled={busy}>{busy?'Registering…':'Register driver'}</button>
       </div>
     </form>
-  </Dialog>
+  if(inline)return <section ref={panel} className="panel bus-registration" aria-label="Add bus driver"
+    onKeyDown={e=>{if(e.key==='Escape')dismiss()}}>
+    <header>
+      <h2>Add bus driver</h2>
+      <button type="button" className="icon" disabled={busy} onClick={dismiss} aria-label="Close registration"><X size={18}/></button>
+    </header>
+    {form}
+  </section>
+  return <Dialog title={dedicatedBus?'Add bus driver':'Register driver'} close={dismiss} busy={busy}>{form}</Dialog>
 }

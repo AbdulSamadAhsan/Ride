@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import {randomBytes} from 'node:crypto'
 import test from 'node:test'
+import {busDriverGroups,busDriverRef} from '../admin/src/model.js'
 import {adminGateway} from '../admin/api/admin.mjs'
 import {makeDispatch} from '../api/dispatch.mjs'
 import {makeAccounts,memoryAccounts,passwordRecord} from '../shared/accounts.mjs'
@@ -699,4 +700,33 @@ test('suspending a passenger or sharing driver hides live GPS on already-issued 
   await suspend('driver',driver.id)
   assert.equal((await ticket(other)).busPosition,undefined)
   await f.drive(driver,'busLocation',tracking(trip),403)
+})
+
+test('the bus driver directory and driver choices work before any departures exist',async()=>{
+  const f=await fixture()
+  async function register(email) {
+    const {accounts}=await f.admin('adminRegisterDriver',{driver:{name:'Sara',busOnly:true},email,password:token()})
+    return accounts.find(account=>account.email===email)
+  }
+  const first=await register('first@example.test')
+  const second=await register('second@example.test')
+  assert.notEqual(busDriverRef(first.id),busDriverRef(second.id))
+  async function checkDrivers(expectedIds) {
+    const feed=await f.admin('adminBusTrips')
+    assert.deepEqual(feed.trips,[])
+    const {busDrivers,rideDrivers}=busDriverGroups(feed.drivers)
+    assert.deepEqual(busDrivers.map(driver=>driver.id),expectedIds)
+    assert.deepEqual(rideDrivers.map(driver=>driver.id),f.crew.map(driver=>driver.id))
+    const directory=(await f.admin('adminAccounts')).accounts.filter(a=>a.busOnly)
+    assert.deepEqual(directory.map(d=>d.id).sort(),[first.id,second.id].sort())
+    assert.deepEqual(directory.filter(d=>!d.suspended).map(d=>d.id).sort(),[...expectedIds].sort())
+  }
+  await checkDrivers([second.id,first.id])
+  const setAccess=suspended=>f.admin('setSuspension',{role:'driver',accountId:second.id,suspended,reason:'Licence review'})
+  await setAccess(true)
+  await checkDrivers([first.id])
+  await f.admin('saveBusTrip',{trip:route(second.id)},400)
+  await setAccess(false)
+  await checkDrivers([second.id,first.id])
+  assert.equal((await f.publish({driverId:second.id})).driverId,second.id)
 })

@@ -1,4 +1,4 @@
-export const sections = ['Overview','Insights','Live rides','Rides','Bus routes','Drivers','Leaderboard','Riders','Accounts','Ride categories','Payments','Wallet top-ups','Driver documents','Driver reports','Disputes','Lost items']
+export const sections = ['Overview','Insights','Live rides','Rides','Bus routes','Bus drivers','Drivers','Leaderboard','Riders','Accounts','Ride categories','Payments','Wallet top-ups','Driver documents','Driver reports','Disputes','Lost items']
 export const documentKinds = {cnic:'CNIC',licence:'Driving licence',vehicle:'Vehicle registration'}
 export const reportTopics = {safety:'Safety',conduct:'Conduct',vehicle:'Vehicle',payment:'Payment',other:'Other'}
 export const caseTitle = (item)=>({
@@ -10,6 +10,16 @@ const withPaisa = new Intl.NumberFormat('en-PK',{minimumFractionDigits:2,maximum
 export const money = (cents)=>'Rs '+(cents%100?withPaisa:amounts).format(cents/100)
 export const ref = (id)=>'#'+id.slice(0,8).toUpperCase()
 export const busDriverRef = id=>'#'+id.slice(-8).toUpperCase()
+// Dispatch lists active accounts in registration order, independently
+// of the timetable. Show the latest bus-only registrations first.
+export function busDriverGroups(drivers) {
+  const busDrivers=[],rideDrivers=[]
+  for(const driver of drivers) {
+    if(driver.busOnly)busDrivers.push(driver)
+    else rideDrivers.push(driver)
+  }
+  return {busDrivers:busDrivers.reverse(),rideDrivers}
+}
 export const cashCollectors={company:'Roam office',driver:'Ride driver'}
 const dateFormat=(options)=>new Intl.DateTimeFormat('en-GB',{...options,timeZone:'Asia/Karachi'})
 export const shortDay=dateFormat({day:'numeric',month:'short'}).format

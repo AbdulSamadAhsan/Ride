@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ArrowUpRight, BusFront, CircleAlert, CreditCard, FileQuestion, Flag, IdCard, LayoutDashboard, LogOut, Menu, PackageSearch,
+  ArrowUpRight, BusFront, CircleAlert, ContactRound, CreditCard, FileQuestion, Flag, IdCard, LayoutDashboard, LogOut, Menu, PackageSearch,
   RefreshCw, Route, ShieldCheck, SquareCheck, Tags, Users, CarFront, Wallet, X, ChartColumn, Radio, Trophy,
 } from 'lucide-react'
 import { Brand } from './Brand.jsx'
@@ -26,8 +26,10 @@ import { TopUpAccountEditor, TopUpDestinations } from './TopUpAccounts.jsx'
 import { Accounts } from './Accounts.jsx'
 import { DriverDocuments, DriverReview } from './DriverReview.jsx'
 
-const icons=[LayoutDashboard,ChartColumn,Radio,Route,BusFront,CarFront,Trophy,Users,ShieldCheck,Tags,CreditCard,Wallet,IdCard,Flag,FileQuestion,PackageSearch]
+const icons=[LayoutDashboard,ChartColumn,Radio,Route,BusFront,ContactRound,CarFront,Trophy,Users,ShieldCheck,Tags,CreditCard,Wallet,IdCard,Flag,FileQuestion,PackageSearch]
+const busPages={'#bus-drivers':'Bus drivers','#bus-routes':'Bus routes'}
 const info={
+  'Bus drivers':'Register dedicated drivers, manage account access and schedule a departure.',
   Overview:'Monitor bookings, collected fares and outstanding reviews.',
   Insights:'Track revenue, demand and driver activity across Pakistan.',
   Rides:'Open an in-progress ride to complete it with an admin OTP, or look up a past journey.',
@@ -46,7 +48,7 @@ const info={
 export function Dashboard({access,initial,logout}) {
   const [data,setData]=useState(initial)
   const [receivedAt,setReceivedAt]=useState(Date.now)
-  const [route,setRoute]=useState({page:'Overview'})
+  const [route,setRoute]=useState(()=>({page:busPages[location.hash]??'Overview'}))
   const [selected,setSelected]=useState()
   const [error,setError]=useState('')
   const [success,setSuccess]=useState('')
@@ -57,6 +59,7 @@ export function Dashboard({access,initial,logout}) {
   const revision=useRef(0)
   const menu=useRef(null)
   const {page}=route
+  const accountPage=page==='Accounts'||page==='Bus drivers'
   const separateFeed=page==='Live rides'||page==='Bus routes'
   const driverMap=useMemo(()=>new Map(data.drivers.map(d=>[d.id,d])),[data.drivers])
   const navigate=(page,filter,day,rider)=>{
@@ -67,6 +70,20 @@ export function Dashboard({access,initial,logout}) {
     setRoute({page,filter,day,rider})
     window.scrollTo(0,0)
   }
+  // Allow a direct link to each bus section after sign-in. Never put a
+  // driver ID, form contents or session information in the URL.
+  useEffect(()=>{
+    const hash=Object.keys(busPages).find(key=>busPages[key]===page)
+    if(hash || busPages[location.hash])history.replaceState(history.state,'',location.pathname+location.search+(hash??''))
+  },[page])
+  useEffect(()=>{
+    const change=()=>{
+      const target=busPages[location.hash]
+      if(target && target!==page)navigate(target)
+    }
+    window.addEventListener('hashchange',change)
+    return ()=>window.removeEventListener('hashchange',change)
+  },[page])
   const counts={
     Payments:[data.payments,data.payouts,data.driverPasses].reduce((n,list)=>n+(list?.filter(p=>p.status==='pending').length??0),0),
     'Wallet top-ups':data.topUps?.filter(p=>p.status==='pending').length,
@@ -160,7 +177,7 @@ export function Dashboard({access,initial,logout}) {
     return ()=>clearTimeout(timer)
   },[success])
   useEffect(()=>{
-    if(saving || selected || separateFeed || page==='Accounts'||page==='Driver documents') return
+    if(saving || selected || separateFeed || accountPage||page==='Driver documents') return
     const update=()=>{if(!document.hidden) void refresh()}
     const timer=setInterval(update,page==='Insights'?30000:60000)
     document.addEventListener('visibilitychange',update)
@@ -213,7 +230,7 @@ export function Dashboard({access,initial,logout}) {
         <div><h1>{page==='Overview'?'Fleet overview':page}</h1><p>{info[page]}</p></div>
         {page==='Driver documents'?<button className="icon" aria-label="Refresh documents" title="Refresh documents"
           onClick={()=>setDocumentRefresh(n=>n+1)}><RefreshCw size={17}/></button>:
-        page==='Accounts'?<button className="icon" aria-label="Refresh accounts" title="Refresh accounts"
+        accountPage?<button className="icon" aria-label="Refresh accounts" title="Refresh accounts"
           onClick={()=>{setAccountRefresh(n=>n+1);void refresh()}}><RefreshCw size={17}/></button>:<div className="sync">
           <span className={error?'stale':''}>{error?'Last update':'Updated'} {time(data.now)} PKT</span>
           <button className="icon" aria-label="Refresh data" title="Refresh data" disabled={loading||saving}
@@ -221,7 +238,7 @@ export function Dashboard({access,initial,logout}) {
         </div>}
       </header>}
       {success&&<div className="flash" role="status"><SquareCheck size={17}/>{success}</div>}
-      {error&&!separateFeed&&page!=='Accounts'&&<div className="flash warn" role="alert"><CircleAlert size={17}/>{error} <button onClick={()=>void refresh()}>Retry</button></div>}
+      {error&&!separateFeed&&!accountPage&&<div className="flash warn" role="alert"><CircleAlert size={17}/>{error} <button onClick={()=>void refresh()}>Retry</button></div>}
       {page==='Payments'&&<>
         <DriverPasses items={data.driverPasses} now={data.now} select={setSelected} busy={saving || loading}/>
         <Payouts items={data.payouts} drivers={driverMap} select={setSelected} busy={saving || loading}/>
@@ -239,15 +256,18 @@ export function Dashboard({access,initial,logout}) {
       {page==='Live rides'?
         <LiveRides key={route.filter} access={access} initialId={route.filter} logout={logout}/>:
         page==='Bus routes'?
-        <BusRoutes access={access} logout={logout}/>:
+        <BusRoutes key={route.filter} access={access} logout={logout} initialDriverId={route.filter}
+          showDrivers={()=>navigate('Bus drivers')}/>:
         page==='Leaderboard'?
         <Leaderboard data={data} drivers={driverMap} select={setSelected}/>:
         page==='Insights'?
         <Insights data={data} receivedAt={receivedAt} drivers={driverMap} select={setSelected} navigate={navigate}/>:
         page==='Overview'?
         <Overview data={data} counts={counts} drivers={driverMap} navigate={navigate} select={setSelected} save={save} saving={saving}/>:
-        page==='Accounts'?
-        <Accounts access={access} logout={logout} refreshKey={accountRefresh} initialRole={route.filter}
+        accountPage?
+        <Accounts key={page} access={access} logout={logout} refreshKey={accountRefresh}
+          initialRole={page==='Bus drivers'?'bus':route.filter} busDirectory={page==='Bus drivers'}
+          onSchedule={id=>navigate('Bus routes',id)}
           categories={data.catalog.categories} onDriverAdded={refresh} onWalletChange={walletChanged}/>:
         page==='Driver documents'?
         <DriverDocuments key={route.filter} access={access} logout={logout} data={data} refreshKey={documentRefresh}

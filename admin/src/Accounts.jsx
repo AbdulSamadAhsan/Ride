@@ -107,7 +107,7 @@ function AccessDialog({account,access,logout,close,updated}) {
   </Dialog>
 }
 
-export function Accounts({access,logout,refreshKey,initialRole='',categories,onDriverAdded,onWalletChange}) {
+export function Accounts({access,logout,refreshKey,initialRole='',categories,onDriverAdded,onWalletChange,busDirectory=false,onSchedule}) {
   const [accounts,setAccounts]=useState([])
   const [selected,setSelected]=useState()
   const [recipient,setRecipient]=useState()
@@ -120,23 +120,32 @@ export function Accounts({access,logout,refreshKey,initialRole='',categories,onD
   const [status,setStatus]=useState('')
   const [query,setQuery]=useState('')
   const [offset,setOffset]=useState(0)
+  const refreshId=useRef(0)
+  function applyChange(next) {
+    // Registration and access changes return the full directory. A refresh
+    // started before this change may still be carrying the previous list.
+    refreshId.current++
+    setAccounts(next)
+    setLoading(false)
+    setError('')
+  }
   useEffect(()=>{
-    let cancelled=false
+    const id=++refreshId.current
     setLoading(true)
     setError('')
     setSuccess('')
     adminAccounts(access).then(rows=>{
-      if(cancelled)return
+      if(id!==refreshId.current)return
       setAccounts(rows)
       // Dismiss stale restore dialogs when an account expires on this page.
       setSelected(previous=>previous && rows.some(a=>a.role===previous.role && a.id===previous.id &&
         a.suspended===previous.suspended && a.changedAt===previous.changedAt) ? previous : undefined)
     }).catch(e=>{
-      if(cancelled) return
+      if(id!==refreshId.current)return
       if(e instanceof AccessError) logout(expired)
       else setError((e).message)
-    }).finally(()=>{if(!cancelled) setLoading(false)})
-    return ()=>{cancelled=true}
+    }).finally(()=>{if(id===refreshId.current) setLoading(false)})
+    return ()=>{refreshId.current++}
   },[access,refreshKey,retry])
   useEffect(()=>{
     if(loading)return
@@ -164,10 +173,11 @@ export function Accounts({access,logout,refreshKey,initialRole='',categories,onD
     const timeout=setTimeout(()=>setSuccess(''),5500)
     return ()=>clearTimeout(timeout)
   },[success])
-  const rows=accounts.filter(a=>(!role||(role==='bus'?a.busOnly:a.role===role))&&(!status||a.suspended===(status==='suspended'))&&
+  const scope=busDirectory?'bus':role
+  const rows=accounts.filter(a=>(!scope||(scope==='bus'?a.role==='driver'&&a.busOnly===true:a.role===scope))&&(!status||a.suspended===(status==='suspended'))&&
     matches(query,a.name,a.email,a.plate,a.id,accountRef(a),roleName(a)))
   const first=Math.max(0,Math.min(offset,Math.floor((rows.length-1)/pageSize)*pageSize))
-  const filtered=!!(query||role||status)
+  const filtered=!!(query||(!busDirectory&&role)||status)
   const visible=rows.slice(first,first+pageSize)
   return <>
     {success&&<div className="flash access-feedback" role="status"><SquareCheck size={17}/>{success}</div>}
@@ -175,25 +185,42 @@ export function Accounts({access,logout,refreshKey,initialRole='',categories,onD
       {accounts.length>0&&'Showing the last available accounts. '}{error}
       <button onClick={()=>setRetry(n=>n+1)}>Retry</button>
     </div>}
-    <section className="panel access-list" aria-label="Registered accounts" aria-busy={loading}>
+    {registering&&<RegisterDriver access={access} categories={categories} logout={logout}
+      dedicatedBus={busDirectory} inline={busDirectory}
+      close={refresh=>{setRegistering(false);if(refresh)setRetry(n=>n+1)}}
+      registered={(next,account)=>{
+        applyChange(busDirectory?[account,...next.filter(a=>a!==account)]:next)
+        setRole(account.busOnly?'bus':'driver')
+        setStatus('')
+        setQuery('')
+        setOffset(0)
+        setRegistering(false)
+        setSuccess(roleName(account)+' registered. '+account.name+' can sign in with '+account.email+'.')
+        window.scrollTo(0,0)
+        void onDriverAdded?.()
+      }}/>}
+    <section className={'panel access-list'+(busDirectory?' bus-directory':'')}
+      aria-label={busDirectory?'Registered bus drivers':'Registered accounts'} aria-busy={loading}>
       <div className="filters">
         <label className="search"><Search size={18}/><input aria-label="Search accounts" type="search" value={query}
-          placeholder="Name, email, plate or ID" onChange={e=>{setQuery(e.target.value);setOffset(0)}}/></label>
-        <select aria-label="Account role" value={role} onChange={e=>{setRole(e.target.value);setOffset(0)}}>
+          placeholder={busDirectory?'Name, email or ID':'Name, email, plate or ID'} onChange={e=>{setQuery(e.target.value);setOffset(0)}}/></label>
+        {!busDirectory&&<select aria-label="Account role" value={role} onChange={e=>{setRole(e.target.value);setOffset(0)}}>
           <option value="">All roles</option><option value="rider">Riders</option><option value="driver">Drivers</option>
           <option value="bus">Bus drivers</option>
-        </select>
+        </select>}
         <select aria-label="Account status" value={status} onChange={e=>{setStatus(e.target.value);setOffset(0)}}>
           <option value="">All statuses</option><option value="active">Active</option><option value="suspended">Suspended</option>
         </select>
-        <button type="button" className="primary register-driver" disabled={loading||!!error} aria-haspopup="dialog"
-          onClick={()=>setRegistering(true)}><UserRoundPlus size={17} aria-hidden/>Register driver</button>
+        <button type="button" className="primary register-driver" disabled={loading||(busDirectory?registering:!!error)}
+          aria-haspopup={busDirectory?undefined:'dialog'} aria-expanded={busDirectory?registering:undefined}
+          onClick={()=>setRegistering(true)}><UserRoundPlus size={17} aria-hidden/>{busDirectory?'Add bus driver':'Register driver'}</button>
       </div>
       {loading?<div className="empty" role="status"><LoaderCircle size={23} className="spin"/>Loading accounts…</div>:<>
         {filtered&&<div className="results">{rows.length} {rows.length===1?'result':'results'}
           <button onClick={()=>{setQuery('');setRole('');setStatus('');setOffset(0)}}>Clear filters <X size={13}/></button>
         </div>}
-        {!rows.length?<div className="empty"><Inbox size={27}/>{error?'Accounts unavailable.':filtered?'No matching accounts.':'No registered accounts yet.'}</div>:<>
+        {!rows.length?<div className="empty"><Inbox size={27}/>{error?'Accounts unavailable.':filtered?'No matching accounts.':
+          busDirectory?'No bus drivers registered yet.':'No registered accounts yet.'}</div>:<>
           <div className="access-grid thead" aria-hidden><span>Account</span><span>Role</span><span>Access</span><span/></div>
           {visible.map(a=><article key={a.role+a.id} className="access-grid" aria-label={roleName(a)+' '+a.email}>
             <Identity account={a}/>
@@ -204,6 +231,8 @@ export function Accounts({access,logout,refreshKey,initialRole='',categories,onD
               {a.suspended&&<small className="access-until">{a.suspendedUntil?'Restores '+stamp(a.suspendedUntil):'Until manually restored'}</small>}
             </div>
             <div className="account-buttons">
+              {busDirectory && !a.suspended && <button type="button" className="primary" disabled={!!error}
+                aria-label={'New departure for '+a.email} onClick={()=>onSchedule(a.id)}>New departure</button>}
               {a.role==='rider' && !a.suspended && <button type="button" className="primary" disabled={!!error}
                 aria-haspopup="dialog" aria-label={'Top up wallet for '+a.email} onClick={()=>setRecipient(a)}>
                 <Wallet size={16} aria-hidden/>Top up wallet
@@ -223,19 +252,6 @@ export function Accounts({access,logout,refreshKey,initialRole='',categories,onD
         </>}
       </>}
     </section>
-    {registering&&<RegisterDriver access={access} categories={categories} logout={logout}
-      close={refresh=>{setRegistering(false);if(refresh)setRetry(n=>n+1)}}
-      registered={(next,account)=>{
-        setAccounts(next)
-        setRole(account.busOnly?'bus':'driver')
-        setStatus('')
-        setQuery('')
-        setOffset(0)
-        setRegistering(false)
-        setSuccess(roleName(account)+' registered. '+account.name+' can sign in with '+account.email+'.')
-        window.scrollTo(0,0)
-        void onDriverAdded()
-      }}/>}
     {recipient && <WalletCredit account={recipient} access={access} logout={logout}
       close={refresh=>{
         setRecipient(undefined)
@@ -253,7 +269,7 @@ export function Accounts({access,logout,refreshKey,initialRole='',categories,onD
     {selected&&<AccessDialog account={selected} access={access} logout={logout}
       close={refresh=>{setSelected(undefined);if(refresh) setRetry(n=>n+1)}}
       updated={next=>{
-        setAccounts(next)
+        applyChange(next)
         const target=next.find(a=>a.role===selected.role && a.id===selected.id)
         setSuccess(selected.email+(selected.suspended?' restored.':target.suspendedUntil?
           ' suspended until '+stamp(target.suspendedUntil)+'.':' suspended until manually restored.'))
