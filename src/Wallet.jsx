@@ -168,7 +168,7 @@ export function PaymentPlan(props) {
   </>
 }
 
-function PaymentDetails({plan,total,disabled,waitingEnabled,returnWaiting}) {
+function PaymentDetails({plan,total,disabled,waitingEnabled,returnWaiting,hourly}) {
   const {balance,forGuest,choice:{useWallet,expectedWalletCents}} = plan
   const due = total-expectedWalletCents
   if (plan.failed) return <div className="error" role="alert">{tr('Couldn’t check your wallet.')} <button className="text-link" onClick={plan.retry}>{tr('Retry')}</button></div>
@@ -187,7 +187,7 @@ function PaymentDetails({plan,total,disabled,waitingEnabled,returnWaiting}) {
   </section>
   if (!balance) return <div className="rs-pay">
     <Banknote size={22}/><div><strong>{tr(forGuest ? 'Passenger pays the driver' : 'Pay the driver directly')}</strong>
-      {currentLanguage()==='ur' ? <p lang="ur" dir="rtl">{forGuest?'مسافر':'آپ'} سفر کے اختتام پر <bdi>{money(total)}</bdi> نقد یا ٹرانسفر کے ذریعے ادا کریں گے۔</p>
+      {currentLanguage()==='ur' ? <p lang="ur" dir="rtl">{forGuest?'مسافر':'آپ'} سفر کے اختتام پر {hourly?'حتمی کرایہ':<bdi>{money(total)}</bdi>} نقد یا ٹرانسفر کے ذریعے ادا کریں گے۔</p>
         : <p>{forGuest ? <>Your wallet is empty. Your passenger pays {money(total)} in cash or by transfer at drop-off.</>
           : 'Pay by cash or transfer after the ride. You can ask your driver to credit cash change to your wallet.'}</p>}
     </div>
@@ -211,10 +211,11 @@ function PaymentDetails({plan,total,disabled,waitingEnabled,returnWaiting}) {
           : 'We’ll reserve the fare now and charge your wallet when the ride ends. Your passenger pays nothing.'}</p>
       </> : expectedWalletCents > 0 ? <>
         <div className="wallet-line">{tr('From wallet')} <strong>{money(expectedWalletCents)}</strong></div>
-        <div className="wallet-line cash-due">{tr('Cash due to driver')} <strong>{money(due)}</strong></div>
+        <div className="wallet-line cash-due">{hourly?'Estimated cash':tr('Cash due to driver')} <strong>{money(due)}</strong></div>
         <p>{useWallet ? 'We’ll reserve the fare and pay it from your wallet when the ride ends.'
           : 'We’ll use your wallet balance first. Pay the rest in cash at the end of the ride.'}</p>
-      </> : <p>Pay {money(total)} in cash or by transfer after the ride. Your wallet balance stays available.</p>}
+      </> : <p>Pay {hourly?'the final fare':money(total)} in cash or by transfer after the ride. Your wallet balance stays available.</p>}
+      {hourly && expectedWalletCents>0 && <p>We’ll release any unused wallet credit when the rental ends.</p>}
       {returnWaiting && expectedWalletCents>0 ? <p>When your ride ends, we’ll release any unused wallet credit. Pay waiting charges separately in cash.</p>
         : waitingEnabled && expectedWalletCents>0 && <p>Any pickup waiting charge is payable in cash at drop-off, separately from this wallet hold.</p>}
     </div>
@@ -236,7 +237,7 @@ export function WalletHold({ride,driver=false}) {
   const due = ride.quoteCents - ride.walletReservedCents
   return <div className="wallet-hold">
     <div className="wallet-line"><span><Wallet size={16}/>Wallet reserved</span><strong>{money(ride.walletReservedCents)}</strong></div>
-    <div className="wallet-line cash-due">{ride.splitFare?'All shares remaining':ride.service?.reservedWaitMinutes!=null?'Estimated cash':driver ? 'Cash to collect' : 'Cash due at drop-off'}<strong>{money(due)}</strong></div>
+    <div className="wallet-line cash-due">{ride.splitFare?'All shares remaining':(ride.service?.reservedWaitMinutes!=null || ride.service?.type==='rental')?'Estimated cash':driver ? 'Cash to collect' : 'Cash due at drop-off'}<strong>{money(due)}</strong></div>
   </div>
 }
 

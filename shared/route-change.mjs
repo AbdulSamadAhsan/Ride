@@ -13,14 +13,14 @@ export const riderRouteActions=['quoteRoute','requestRoute','withdrawRoute']
 // the proposal. Only the assigned driver sees the projected net payment.
 export function routeView(ride,rider,change=ride.routeChange) {
   const {id,plan,fare,earnings,walletCents}=change
-  // The comparison shows travel time for both routes. The rental charge
-  // still uses the entire reserved window from the original booking.
+  // The comparison shows travel time for both routes. Rental quotes use
+  // the original reservation until the final OTP confirms elapsed time.
   const minutes=ride.service?.type==='rental' ? estimateTrip(routePoints(plan)).minutes : fare.minutes
   return {id,plan,km:fare.km,minutes,totalCents:fare.totalCents,walletCents,
     ...(!rider && {netCents:earningsWithBonus({earnings,rewards:ride.rewards}).netCents})}
 }
 
-// Both route edits and early round trips use the original pricing terms.
+// Route edits and timed rides use the original pricing terms.
 export function reprice(ride,plan,bookedEarnings,base=serviceFare(plan,ride.category,ride.service)) {
   const old=ride.fare
   // Pre-upgrade promo bookings have only a saved discount. Preserve that

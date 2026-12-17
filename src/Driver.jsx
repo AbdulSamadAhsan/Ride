@@ -151,7 +151,8 @@ function RequestCard({ ride:bookedRide, savedUpdates, pending, act, chat, auth, 
     {!open && <PickupInfo ride={ride} driver/>}
     {!open && chat && <RideChat role="driver" ride={ride} disabled={pending} {...chat}/>}
     {(estimate || ride.quoteCents !== undefined) && <div className="dr-estimate">
-      <span>{estimate ? 'Estimated ' + estimate.minutes + ' min · ' + estimate.km + ' km' : isRoundTrip(ride.service) ? 'Travel fare' : 'Rider total'}
+      <span>{estimate ? 'Estimated ' + estimate.minutes + ' min · ' + estimate.km + ' km' :
+        ride.service?.type==='rental' ? 'Rental estimate' : isRoundTrip(ride.service) ? 'Travel fare' : 'Rider total'}
         {ride.quoteCommissionCents !== undefined && <small>Rider commission {money(ride.quoteCommissionCents)}</small>}
         {ride.quoteGstCents !== undefined && <small>Rider GST {money(ride.quoteGstCents)}</small>}
         {ride.quoteInsuranceCents !== undefined && <small>Rider insurance {money(ride.quoteInsuranceCents)}</small>}

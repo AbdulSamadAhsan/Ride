@@ -17,6 +17,8 @@ function trip(ride, driverId, now) {
   const totalCents = fare?.totalCents ?? 0
   const roundTrip=returnSchedule(ride.service)
   const adjustment=status==='completed' && roundTrip && fare?.roundTripAdjustment
+  const rental=ride.service?.type==='rental' && Number.isSafeInteger(ride.service.hours)
+  const rentalAdjustment=status==='completed' && rental && fare?.rentalAdjustment
   // Group by booking history, not by first name. A session credential or
   // owner hash must never be needed in the admin browser.
   const riderId = createHash('sha256').update('roam:admin:rider:'+(ride.historyOwner || ride.owner || id)).digest('hex').slice(0,16)
@@ -40,6 +42,12 @@ function trip(ride, driverId, now) {
       estimatedMinutes:adjustment.estimatedMinutes,reservedWaitMinutes:adjustment.reservedWaitMinutes,
       travelSavingsCents:adjustment.travelSavingsCents,waitSavingsCents:adjustment.waitSavingsCents,
       walletReleasedCents:adjustment.walletReleasedCents,
+    }}),
+    ...(rental && {rental:{hours:ride.service.hours,
+      ...(Number.isSafeInteger(ride.service.startedAt) && {startedAt:ride.service.startedAt})}}),
+    ...(rentalAdjustment && {minutes:fare.minutes,rentalAdjustment:{
+      reservedMinutes:rentalAdjustment.reservedMinutes,savingsCents:rentalAdjustment.savingsCents,
+      walletReleasedCents:rentalAdjustment.walletReleasedCents,
     }}),
     ...(fare?.waitingCents && {waitingCents:fare.waitingCents,waitingMinutes:fare.waitingMinutes}),
     totalCents,netCents:earnings?.netCents ?? fare?.subtotalCents ?? totalCents,

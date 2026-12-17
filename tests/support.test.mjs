@@ -167,7 +167,7 @@ test('without a key the guide answers rider and driver questions locally', async
     ['rider','Can passengers split a fare?',/Pay a fare share/],
     ['rider','Can I bid for a fare or negotiate?',/80–120%/],
     ['rider','How do I join a carpool?',/20% off/],
-    ['rider','Hourly rates?',/booked minutes/],
+    ['rider','Hourly rates?',/booked minutes.*finish early.*end OTP.*wallet credit released/],
     ['rider','How does parcel delivery work?',/Share end OTP/],
     ['driver','Accept next ride?',/Find next ride/],
   ])assert.match((await send({role,question})).data.answer,expected)

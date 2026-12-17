@@ -15,7 +15,8 @@ function RentalOptions({value,plan,onChange,disabled}) {
   const {hours}=value
   const minimum=minimumRentalHours(plan)
   const {minutes,km}=estimateTrip(routePoints(plan))
-  const hourly=ratesFor(plan).perMinuteCents*60
+  const perMinute=ratesFor(plan).perMinuteCents
+  const hourly=perMinute*60
   const update=next=>onChange({type:'rental',hours:next})
   const error=serviceError(value,plan)
   return <section className="booking-service" aria-label="Hourly rental">
@@ -37,8 +38,8 @@ function RentalOptions({value,plan,onChange,disabled}) {
       <span>{hours} × {money(hourly)} per hour</span>
       <strong>{money(hours*hourly)}</strong>
     </div>
-    <p>Your route covers {km} km and takes about {minutes} minutes. The fare includes the full rental time, base fare, distance and applicable charges.</p>
-    <p>Your rental starts when the trip begins. The price stays the same if you finish early. Book again if you need more time.</p>
+    <p>Planned route · {km} km · about {minutes} min</p>
+    <p><strong>Finish early and pay for the time used.</strong> We charge {money(perMinute)} per started minute from trip start to end OTP confirmation, up to {hours*60} minutes. The base fare, distance and minimum fare still apply.</p>
   </section>
 }
 
@@ -85,7 +86,7 @@ export function BookingServices(props) {
 }
 
 // Keep the timer on dispatch time, including when the device clock is wrong.
-// Finishing early or late never changes the price or bypasses the final OTP.
+// This countdown is for display. Only dispatch settles the time at the end OTP.
 function RentalClock({service}) {
   const {hours,startedAt,serverNow}=service
   const until=startedAt+hours*3600000
@@ -101,10 +102,12 @@ function RentalClock({service}) {
       document.removeEventListener('visibilitychange',tick)
     }
   },[deadline])
-  const left=Math.min(hours*60,Math.max(0,Math.ceil((deadline-now)/60000)))
+  const seconds=hours*3600
+  const left=Math.min(seconds,Math.max(0,Math.ceil((deadline-now)/1000)))
+  const remaining=Math.floor(left/60)+' min '+String(left%60).padStart(2,'0')+' sec'
   return <div>
-    <p role="timer">{left?'Reserved until '+pickupStamp(until)+' · '+left+' min left':'Booked time ended. Finish at a safe stop using the end OTP.'}</p>
-    <progress aria-label="Rental time used" value={Math.max(0,hours*60-left)} max={hours*60}/>
+    <p role="timer">{left?'Reserved until '+pickupStamp(until)+' · '+remaining+' left':'Booked time ended. Finish at a safe stop using the end OTP.'}</p>
+    <progress aria-label="Rental time used" value={seconds-left} max={seconds}/>
   </div>
 }
 
@@ -114,8 +117,9 @@ export function ServiceDetails({ride,driver=false}) {
   const active=['searching','accepted','arrived','riding'].includes(status)
   if(service?.type==='rental')return <section className="booked-service" aria-label="Hourly rental">
     <div className="service-heading"><Clock3 size={18} aria-hidden/>Hourly rental · {duration(service.hours)}</div>
-    {status==='riding' && Number.isSafeInteger(service.startedAt) ? <RentalClock service={service}/> :
-      active && <p>The clock starts when the trip begins. The fare covers the reserved time and the booked route.</p>}
+    {status==='riding' && Number.isSafeInteger(service.startedAt) && <RentalClock service={service}/>}
+    {active && <p>{driver?'Your earnings adjust to the final fare. ':'The fare can drop if you finish early. '}
+      Rental time runs from trip start to end OTP confirmation, up to {service.hours*60} minutes. The minimum fare applies.</p>}
   </section>
   if(service?.type!=='parcel')return null
   const assigned=active && status!=='searching'

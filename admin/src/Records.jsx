@@ -30,7 +30,9 @@ export function RideList({rides,drivers,select,empty}) {
     {rides.map(r=><button key={r.id} className="row" onClick={()=>select({kind:'ride',item:r})}>
       <span><b>{ref(r.id)}</b><small>{shortDay(r.createdAt)} · {time(r.createdAt)}</small></span>
       <span className="route"><b dir="auto">{r.pickup}</b><small dir="auto">{r.roundTrip?'Round trip via '+r.stops.at(-1):r.dropoff}</small></span>
-      <Identity driver={driverFor(drivers,r)}/><b>{money(r.totalCents)}</b><Status value={r.noShow?'noShow':r.status}/><ChevronRight size={16}/>
+      <Identity driver={driverFor(drivers,r)}/>
+      <b>{money(r.totalCents)}{r.rental&&active(r)&&<small>Estimate</small>}</b>
+      <Status value={r.noShow?'noShow':r.status}/><ChevronRight size={16}/>
     </button>)}
   </Rows>
 }
@@ -232,11 +234,16 @@ export function Details({selection,data,drivers,close,select,track}) {
   const r=selection.item
   const driver=driverFor(drivers,r)
   const adjustment=r.roundTripAdjustment
-  const saved=adjustment && adjustment.travelSavingsCents+adjustment.waitSavingsCents
+  const rental=r.rentalAdjustment
+  const released=(rental??adjustment)?.walletReleasedCents
+  const saved=rental?.savingsCents ?? (adjustment && adjustment.travelSavingsCents+adjustment.waitSavingsCents)
   const waitMinutes=adjustment?r.returnWaitMinutes+' of '+adjustment.reservedWaitMinutes:r.returnWaitMinutes
-  const beforeWaiting=adjustment?'Fare before waiting':r.bookingTipCents?'Booked total including tip':'Booked fare'
-  const adjustable=r.status==='riding' && r.roundTrip?.startedAt!=null &&
-    r.roundTrip.reservedWaitMinutes!=null && r.roundTrip.returnStartedAt!=null
+  const adjustable=r.status==='riding' && (r.rental?.startedAt!=null ||
+    (r.roundTrip?.startedAt!=null && r.roundTrip.reservedWaitMinutes!=null && r.roundTrip.returnStartedAt!=null))
+  const hasWait=r.waitingCents>0 || r.returnWaitCents!=null
+  const totalLabel=adjustable?'Maximum fare':'Total fare'
+  const beforeWaiting=r.rental && (rental || adjustable) ? (hasWait?'Fare before waiting':totalLabel) :
+    adjustment?'Fare before waiting':r.bookingTipCents?'Booked total including tip':'Booked fare'
   const refund=data.topUps?.find(t=>t.method==='refund'&&t.rideId===r.id)
   const cashTopUp=data.topUps?.find(t=>t.method==='cashTopUp'&&t.rideId===r.id)
   const reports=data.cases.filter(c=>c.rideId===r.id)
@@ -256,15 +263,20 @@ export function Details({selection,data,drivers,close,select,track}) {
         ...(r.roundTrip.waitingSince?[['At turnaround',stamp(r.roundTrip.waitingSince)]]:[]),
         ...(r.roundTrip.returnStartedAt?[['Return started',stamp(r.roundTrip.returnStartedAt)]]:[]),
       ]:[]),
+      ...(r.rental?[
+        ...(r.rental.startedAt!=null?[['Rental started',stamp(r.rental.startedAt)]]:[]),
+        rental?['Rental time billed',r.minutes+' of '+rental.reservedMinutes+' min']:
+          ['Hourly rental reserved',r.rental.hours*60+' min'],
+      ]:[]),
       ...(r.km!=null?[['Trip distance',r.km+' km']]:[]),
       ...(adjustment?[['Driving time billed',r.minutes+' of '+adjustment.estimatedMinutes+' min']]:[]),
       [beforeWaiting,money(r.totalCents-(r.waitingCents??0)-(r.returnWaitCents??0))],
       ...(r.bookingTipCents?[['Tip included',money(r.bookingTipCents)],['Driver share · '+r.driverTipPercent+'%',money(r.driverTipCents)]]:[]),
       ...(r.waitingCents?[['Pickup wait · '+r.waitingMinutes+' min',money(r.waitingCents)]]:[]),
       ...(r.returnWaitCents!=null?[['Return wait · '+waitMinutes+' min',money(r.returnWaitCents)]]:[]),
-      ...(r.waitingCents||r.returnWaitCents!=null?[[adjustable?'Maximum fare':'Total fare',money(r.totalCents)]]:[]),
-      ...(saved>0?[['Travel and wait savings',money(saved)]]:[]),
-      ...(adjustment?.walletReleasedCents?[['Wallet hold released',money(adjustment.walletReleasedCents)]]:[]),
+      ...(hasWait?[[totalLabel,money(r.totalCents)]]:[]),
+      ...(saved>0?[[rental?'Rental savings':'Travel and wait savings',money(saved)]]:[]),
+      ...(released>0?[['Wallet hold released',money(released)]]:[]),
       ['Payment',paid(r)?(labels[r.method||'']||'Collected'):r.status==='completed'?'Awaiting collection':'No fare collected'],
     ]}/>
     {track&&active(r)&&<button className="secondary complete-trigger" onClick={()=>track(r.id)}>

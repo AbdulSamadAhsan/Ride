@@ -122,6 +122,7 @@ export function RideScreen({kind='ride',changeKind,invitation,signIn,plan:outbou
   const driverMap=useDriverMap(driver ? ride : undefined)
   // Retrying starts a new booking. Active rides keep their original charges.
   const booking = !ride || canRetry
+  const hourly = booking ? kind==='rental' : ride.service?.type==='rental'
   const vehicle = vehicleFor(plan.vehicle,booking ? undefined : ride.category)
   const airportUnavailable = booking && airportRestricted(plan,vehicles[plan.vehicle])
   const needsChoice = booking && (airportUnavailable || !vehicles[plan.vehicle] || vehicle.seats < plan.riders)
@@ -276,7 +277,7 @@ export function RideScreen({kind='ride',changeKind,invitation,signIn,plan:outbou
         {!needsChoice && status !== 'completed' && <div className="fare review" style={{backgroundColor:vehicle.color}}>
           <Car index={plan.vehicle} template={vehicle.template}/>
           <span>{vehicle.title}<small>{minutes} min · {km} km</small></span>
-          <div className="rs-price" aria-live="polite"><b>{money(reviewedFare?.totalCents ?? ride?.quoteCents ?? calculateFare(plan,ride?.category).totalCents)}</b><small>{roundBooking ? 'Travel fare' : canRetry ? 'New fare' : isRoundTrip(ride?.service) ? 'Estimate' : status==='arrived' && vehicle.waitPerMinuteCents ? 'Fare so far' : 'Trip fare'}</small></div>
+          <div className="rs-price" aria-live="polite"><b>{money(reviewedFare?.totalCents ?? ride?.quoteCents ?? calculateFare(plan,ride?.category).totalCents)}</b><small>{roundBooking ? 'Travel fare' : hourly ? 'Estimate' : canRetry ? 'New fare' : isRoundTrip(ride?.service) ? 'Estimate' : status==='arrived' && vehicle.waitPerMinuteCents ? 'Fare so far' : 'Trip fare'}</small></div>
           {estimate && <RideRates category={ratesFor(plan)}/>}
         </div>}
         {!needsChoice && charges.subtotalCents !== undefined && <dl className="customer-tax">
@@ -297,7 +298,7 @@ export function RideScreen({kind='ride',changeKind,invitation,signIn,plan:outbou
           <PickupSettings forGuest={!!guest} value={pickupOptions} update={setPickupOptions}/>}
         {estimate && !request.active && <MatchChoice choice={match} change={setMatch} scheduled={!!plan.when} favourites={payment.favourites}/>}
         {plan.when>Date.now()+900000 && match.autoDispatch && estimate && !request.active && <p>Matching starts automatically 15 minutes before pickup. Your wallet balance stays reserved until cancellation or payment.</p>}
-        {reviewedFare && !request.active && <PaymentPlan plan={payment} total={reviewedFare.totalCents} disabled={request.busy} waitingEnabled={!!vehicle.waitPerMinuteCents} returnWaiting={roundBooking}/>}
+        {reviewedFare && !request.active && <PaymentPlan plan={payment} total={reviewedFare.totalCents} disabled={request.busy} waitingEnabled={!!vehicle.waitPerMinuteCents} returnWaiting={roundBooking} hourly={hourly}/>}
         {kind==='ride' && estimate && !tracking && !request.active && !!plan.when && <RepeatBooking plan={plan} value={repeat}
           onChange={value=>setSchedule({when:plan.when,repeat:value})} estimate={estimate} fare={reviewedFare}
           disabled={request.busy} useWallet={payment.choice.useWallet} forGuest={!!guest}/>}

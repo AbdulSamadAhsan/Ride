@@ -179,6 +179,71 @@ test('rental preserves booked hours across a reviewed route change, completion, 
   assert.equal(paid.ride.fare.timeCents,quote.timeCents)
 })
 
+test('early rental bills the actual minutes on the approved route once and keeps the booked tip',async()=>{
+  const f=fixture()
+  const minute=60_000
+  f.state().catalog={...defaultCatalog,rules:{tipLimitCents:30000,driverTipPercent:75}}
+  const tip=10000
+  const original=serviceFare(plan,category,rental)
+  await f.rider('create',{service:rental,plan,tipCents:tip,expectedDriverTipPercent:75,
+    expectedTotalCents:original.totalCents+tip,expectedWalletCents:0})
+  await f.driver('accept')
+  await f.driver('arrive')
+  f.advance(5*minute)
+  await f.driver('start',{startedAt:f.now()-minute})
+  f.advance(25*minute)
+  const next={dropoff:farther,stops:[],routeVersion:0,matchRound:0}
+  const {proposal}=await f.rider('quoteRoute',next)
+  const pending=await f.rider('requestRoute',{...next,quoteId:proposal.id})
+  await f.driver('decideRoute',{decision:'accepted',proposalId:pending.ride.routeChange.id})
+  const route={...plan,dropoff:farther}
+  const quote=serviceFare(route,category,rental)
+  assert.equal(proposal.totalCents,quote.totalCents+tip)
+  f.advance(19*minute)
+  const {otp}=await f.rider('endOtp')
+  await f.driver('finish',{otp:otp==='111111'?'222222':'111111',routeVersion:1},403)
+  const current=(await f.rider('status')).ride
+  assert.equal(current.status,'riding')
+  assert.equal(current.quoteCents,proposal.totalCents)
+  f.advance(1)
+  const finish=()=>f.driver('finish',{otp,routeVersion:1,startedAt:f.now(),minutes:1,
+    rentalAdjustment:{savingsCents:quote.totalCents}})
+  const [{ride:{fare,earnings}},retry]=await Promise.all([finish(),finish()])
+  assert.deepEqual(retry.ride.fare,fare)
+  const billed=calculateFare(route,category,{bookedMinutes:45})
+  assert.equal(fare.minutes,45)
+  assert.equal(fare.baseCents,quote.baseCents)
+  assert.equal(fare.distanceCents,quote.distanceCents)
+  assert.equal(fare.totalCents,billed.totalCents+tip)
+  assert.equal(fare.driverTipCents,7500)
+  assert.equal(earnings.netCents,earningsFor(0,billed.subtotalCents).netCents+7500)
+  assert.deepEqual(fare.rentalAdjustment,{reservedMinutes:120,savingsCents:quote.totalCents-billed.totalCents,walletReleasedCents:0})
+  f.advance(90*minute)
+  assert.deepEqual((await finish()).ride.fare,fare)
+  const paid=await f.driver('collect',{method:'cash',cashReceivedCents:fare.totalCents})
+  assert.equal(paid.ride.fare.totalCents,fare.totalCents)
+})
+
+test('hourly billing respects started minutes, the time cap and missing legacy start times',async()=>{
+  const minute=60_000
+  const quote=serviceFare(plan,category,rental)
+  for(const [elapsed,minutes] of [[0,1],[minute,1],[minute+1,2],[119*minute,119],
+    [120*minute,120],[150*minute,120],[null,120]]) {
+    const f=fixture()
+    await f.rider('create',{plan,service:rental})
+    for(const step of ['accept','arrive','start'])await f.driver(step)
+    if(elapsed==null)delete f.state().rides[0].service.startedAt
+    else f.advance(elapsed)
+    const {otp}=await f.rider('endOtp')
+    const {ride:{fare}}=await f.driver('finish',{otp})
+    const expected=calculateFare(plan,category,{bookedMinutes:minutes})
+    assert.equal(fare.minutes,minutes)
+    assert.equal(fare.totalCents,expected.totalCents)
+    if(elapsed==null)assert.equal(fare.rentalAdjustment,undefined)
+    else assert.deepEqual(fare.rentalAdjustment,{reservedMinutes:120,savingsCents:quote.totalCents-expected.totalCents,walletReleasedCents:0})
+  }
+})
+
 test('service controls show matching handover instructions and protect recipient details on offers',async()=>{
   const server=await createServer({configFile:false,server:{middlewareMode:true,hmr:false,watch:null},
     optimizeDeps:{noDiscovery:true},logLevel:'silent'})
@@ -187,7 +252,8 @@ test('service controls show matching handover instructions and protect recipient
     const {RiderEndOtp,FinishRide}=await server.ssrLoadModule('/src/EndRide.jsx')
     const render=(view,props)=>renderToStaticMarkup(createElement(view,props))
     assert.equal(render(BookingServices,{plan}),'')
-    assert.match(render(BookingServices,{value:rental,plan}),/Rental hours.*2 hours.*per hour/)
+    assert.match(render(BookingServices,{value:rental,plan}),/Rental hours.*2 hours.*per hour.*Finish early.*per started minute.*end OTP confirmation/)
+    assert.match(render(ServiceDetails,{ride:{service:rental,status:'searching'},driver:true}),/earnings adjust.*120 minutes/)
     assert.match(render(BookingServices,{value:parcel,plan}),/Parcel contents.*Recipient’s phone.*prohibited items/)
     assert.equal(render(ServiceDetails,{ride:{plan}}),'')
     assert.doesNotMatch(render(ServiceDetails,{ride:{service:parcel,status:'searching'},driver:true}),/Aleeza|School books|3001234567/)

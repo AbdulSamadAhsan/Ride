@@ -208,3 +208,31 @@ test('admin reports the saved round-trip fare, zero waiting and released credit 
   assert.equal(legacy.totalCents,12500)
   assert.equal(legacy.roundTripAdjustment,undefined)
 })
+
+test('admin shows reserved rental time and wallet hold before completion and only settled savings afterwards',async()=>{
+  const service={type:'rental',hours:2,startedAt:now-45*60000,notes:privateValue}
+  const adjustment={reservedMinutes:120,savingsCents:27000,walletReleasedCents:15000}
+  const current=ride({service,walletReservedCents:60000,fare:{totalCents:72500,minutes:120}})
+  const settled=ride({status:'completed',expiresAt:now-1,service,adminCompletedAt:now-1,
+    fare:{totalCents:45500,minutes:45,waitingCents:500,waitingMinutes:2,walletPaidCents:45000,
+      rentalAdjustment:{...adjustment,notes:privateValue}}})
+  const older=ride({status:'completed',expiresAt:now-1,service:{type:'rental',hours:2},
+    fare:{minutes:120,totalCents:72500,method:'cash',paidAt:now}})
+  const {rides}=await fixture({rides:[current,settled],archived:[older]}).send()
+  const provisional=rides.find(r=>r.id===current.id)
+  assert.deepEqual(provisional.rental,{hours:2,startedAt:service.startedAt})
+  assert.equal(provisional.totalCents,72500)
+  assert.equal(provisional.walletReservedCents,60000)
+  assert.equal(provisional.rentalAdjustment,undefined)
+  const record=rides.find(r=>r.id===settled.id)
+  assert.equal(record.adminCompletedAt,now-1)
+  assert.deepEqual(record.rentalAdjustment,adjustment)
+  assert.equal(record.minutes,45)
+  assert.equal(record.walletReservedCents,undefined)
+  assert.equal(record.walletPaidCents,45000)
+  assert.equal(record.totalCents-record.walletPaidCents,record.waitingCents)
+  const legacy=rides.find(r=>r.id===older.id)
+  assert.deepEqual(legacy.rental,{hours:2})
+  assert.equal(legacy.totalCents,72500)
+  assert.equal(legacy.rentalAdjustment,undefined)
+})

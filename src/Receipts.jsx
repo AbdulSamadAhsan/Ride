@@ -44,7 +44,15 @@ function Total({fare,driver=false,split}) {
   </div>
 }
 
-function RoundTripSummary({fare,driver=false}) {
+function TimeSummary({fare,driver=false}) {
+  if(fare.rentalAdjustment) {
+    const {reservedMinutes,savingsCents,walletReleasedCents}=fare.rentalAdjustment
+    return <section className="return-summary" aria-label="Hourly rental fare adjustment">
+      <strong>{savingsCents>0 ? (driver?'Rider saved ':'You saved ')+money(savingsCents) : 'Hourly rental'}</strong>
+      <div><span>Rental time billed</span><b>{fare.minutes} of {reservedMinutes} min</b></div>
+      {!driver && walletReleasedCents>0 && <p>Wallet hold released · <b>{money(walletReleasedCents)}</b></p>}
+    </section>
+  }
   const adjustment=fare.roundTripAdjustment
   if(!adjustment)return null
   const {estimatedMinutes,reservedWaitMinutes,travelSavingsCents,waitSavingsCents,walletReleasedCents}=adjustment
@@ -60,6 +68,7 @@ function RoundTripSummary({fare,driver=false}) {
 }
 
 function FareBasis({fare}) {
+  if(fare.rentalAdjustment)return <p className="payment-note">Rental time is rounded up to the next minute and capped at the reservation. Base fare and distance stay the same. The minimum fare applies.</p>
   return <p className="payment-note">{fare.roundTripAdjustment
     ? 'Driving time combines both legs, rounded up once and capped at the estimate. Base fare and distance stay the same. The minimum fare applies.'
     : 'Based on the estimated distance and time for the agreed route.'}</p>
@@ -134,7 +143,7 @@ function ReceiptPaper({ride,driver}) {
       {!!ride.driver && <div><dt>{tr('Driver')}</dt><dd>{ride.driver.name} · {ride.driver.car} · {ride.driver.plate}</dd></div>}
     </dl>
     <h2>Fare breakdown · PKR</h2>
-    <RoundTripSummary fare={fare} driver={driver}/>
+    <TimeSummary fare={fare} driver={driver}/>
     <Breakdown fare={fare} driver={driver} print/>
     <dl className="rp-totals">
       <div><dt>{tr(fare.bookingTipCents?'Total including tip':'Total fare')}</dt><dd>{money(fare.totalCents)}</dd></div>
@@ -200,7 +209,7 @@ function PaymentNote({fare,forGuest}) {
 export function RiderFare({fare,forGuest,ride}) {
   return <section className="rider-receipt">
     <Total fare={fare} split={ride?.splitFare}/>
-    <RoundTripSummary fare={fare}/>
+    <TimeSummary fare={fare}/>
     {ride?.split && <SplitReceipt ride={ride}/>}
     <WalletPayment fare={fare}/>
     {(!ride?.split || fare.paidAt) && <PaymentNote fare={fare} forGuest={forGuest}/>}
@@ -291,7 +300,7 @@ export function ReceiptDialog({ride,driver,close,back,onUpdate,rebook,riderAcces
       {fare ? <Total fare={fare} driver={!!driver} split={ride.splitFare}/> : !driver && ride.cancellation ? <CancellationSummary ride={ride}/>
         : <b>{ride.noShow ? 'Passenger no-show reported' : ride.status === 'expired' ? 'Expired' : ride.status === 'cancelled' ? 'Cancelled' : 'Completed'}</b>}
       {ride.split && <SplitReceipt ride={ride} driver={driver} onUpdate={updateSplit}/>}
-      {fare && <RoundTripSummary fare={fare} driver={!!driver}/>}
+      {fare && <TimeSummary fare={fare} driver={!!driver}/>}
       {ride.service && <ServiceDetails ride={ride} driver={!!driver}/>}
       {!driver && <WalletTip ride={ride}/>}
       {fare && <WalletPayment fare={fare}/>}
@@ -367,6 +376,7 @@ function HistoryItem({ride,select,walletOnly,driver}) {
       {outgoing && <span className="score-chip" title="Rating you gave" aria-label={'You gave '+outgoing+' out of 5'}><Star size={13} fill="currentColor"/>{outgoing}</span>}
     </span>
     {fare && <strong>{money(fare.totalCents)}</strong>}
+    {fare?.rentalAdjustment && <span className="history-credit">Hourly rental · {fare.minutes} of {fare.rentalAdjustment.reservedMinutes} min billed</span>}
     {isRoundTrip(ride.service) && <span className="history-credit">Round trip · {ride.service.returnStartedAt?'Return started':'Scheduled return'} {stamp(ride.service.returnStartedAt??ride.service.returnAt)}</span>}
     {ride.guest && <span className="history-credit">Passenger · {ride.guest.name}</span>}
     {ride.cases?.filter(c=>walletOnly || driver || c.type==='lost').map(c=><span key={c.id} className="history-credit">

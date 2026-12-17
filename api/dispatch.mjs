@@ -1,5 +1,5 @@
 import {beforeReturn,isRoundTrip,roundTripRoute} from '../shared/round-trip.mjs'
-import {settleRoundTrip,startReturn} from '../shared/round-trip-settlement.mjs'
+import {settleTimedFare,startReturn} from '../shared/timed-settlement.mjs'
 import {serviceError,normalizeService,serviceFare,serviceView} from '../shared/services.mjs'
 import {validBid,bidFare} from '../shared/bids.mjs'
 import {negotiationView,driverBidView,handleNegotiation} from '../shared/negotiation.mjs'
@@ -215,10 +215,10 @@ function reopenSearch(ride,time,reassigned=false) {
   return driverView(cancelledAssignment(ride,previous))
 }
 
-// Both completion paths settle only the amount reserved at checkout.
+// Both completion paths settle at most the credit held at checkout.
 // Cash is a separate, driver-confirmed transaction.
 async function completeRide(ride, time, snapshot, accounts) {
-  if(isRoundTrip(ride.service))settleRoundTrip(ride,time,bookedEarnings)
+  settleTimedFare(ride,time,bookedEarnings)
   ride.status = 'completed'
   ride.expiresAt = time
   ride.fare ??= calculateLegacyFare(ride.plan)

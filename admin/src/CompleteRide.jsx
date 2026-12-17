@@ -14,7 +14,8 @@ export function CompleteRide({ride,generate,save,close}) {
   const field=useRef(null)
   const wallet=ride.walletReservedCents??0
   const cash=ride.totalCents-wallet
-  const adjustable=ride.roundTrip?.startedAt!=null && ride.roundTrip.reservedWaitMinutes!=null
+  const adjustable=ride.rental?.startedAt!=null ||
+    (ride.roundTrip?.startedAt!=null && ride.roundTrip.reservedWaitMinutes!=null)
 
   useEffect(()=>{
     if(!code) return
@@ -72,13 +73,17 @@ export function CompleteRide({ride,generate,save,close}) {
         <div className="review-sum"><strong>{money(ride.totalCents)}</strong><span>{adjustable?'Maximum fare':'Total fare'}</span></div>
       </div>
       <dl className="review-facts">
+        {ride.rental&&<div><dt>Hourly rental reserved</dt><dd>{ride.rental.hours*60} min</dd></div>}
         {!!ride.waitingCents&&<div><dt>Includes waiting · {ride.waitingMinutes} min</dt><dd>{money(ride.waitingCents)}</dd></div>}
         {ride.returnWaitCents!=null&&<div><dt>Return wait · {ride.returnWaitMinutes} min</dt><dd>{money(ride.returnWaitCents)}</dd></div>}
         <div><dt>{adjustable?'Wallet credit on hold':'Wallet credit to apply'}</dt><dd>{money(wallet)}</dd></div>
         <div><dt>{adjustable?'Maximum cash due':'Cash due to driver'}</dt><dd>{money(cash)}</dd></div>
       </dl>
       <form onSubmit={verify} autoComplete="off" aria-busy={busy}>
-        {adjustable&&<p>The return wait covers only the minutes used. If driving took less time than estimated, Roam recalculates the fare at completion.{wallet>0?' Roam also releases any unused wallet credit.':''}</p>}
+        {adjustable&&<p>{ride.rental
+          ? 'Roam charges for the minutes used from trip start to OTP confirmation, rounded up and capped at the reserved time. The minimum fare applies.'
+          : 'The return wait covers only the minutes used. If driving took less time than estimated, Roam recalculates the fare at completion.'}
+          {wallet>0?' Roam also releases any unused wallet credit.':''}</p>}
         <p>Complete this ride only after the passenger reaches the destination. {cash>0
           ?'The driver must confirm any final cash payment separately.'
           :'The wallet covers the full fare. Completing the ride will mark it paid.'}</p>

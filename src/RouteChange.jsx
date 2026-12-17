@@ -37,6 +37,7 @@ function RouteReview({ride,proposal,driver}) {
         <th scope="row">{label}</th><td>{from}</td><td>{to}</td>
       </tr>)}</tbody>
     </table>
+    {ride.service?.type==='rental' && <p>Both estimates include the full reservation. The rental clock stays the same. Finishing early can lower the final fare.</p>}
     {ride.status!=='riding' && !!ride.category?.waitPerMinuteCents &&
       <p>Pickup waiting charges are separate until the ride starts.</p>}
     {!!ride.waitingCents && <p>Both fares include {money(ride.waitingCents)} for pickup waiting.</p>}
