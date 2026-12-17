@@ -1,0 +1,121 @@
+.trip-safety-bar,.trip-link-buttons{
+  display:flex;
+  gap:10px;
+}
+.trip-safety-bar{
+  background:white;
+  margin:-12px 0 10px;
+  padding-block:9px;
+  position:sticky;
+  top:0;
+  z-index:3;
+}
+.rs-layout.wrap:has(.trip-safety-bar){overflow:clip}
+.trip-sos,.trip-share,.trip-link-buttons button,.trip-gps button{
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:7px;
+  min-height:48px;
+  padding:8px;
+  flex:1;
+  border-radius:13px;
+  font-weight:700;
+  font-size:15px;
+  letter-spacing:-.02em;
+}
+.trip-sos{color:#ae2329;background:#ffefef}
+.trip-sos:hover{background:#ffdfdf}
+.trip-safety-bar .trip-sos{flex:1.16}
+.modal-wrap>.trip-sos{width:100%;margin-bottom:12px}
+.rs-recover .trip-sos{flex:none;width:min(100%,230px)}
+.trip-share{background:var(--yellow);color:var(--ink)}
+.trip-share:hover{background:#ffba11}
+.trip-gps button:hover,.trip-link-buttons button+button:hover{background:#e7ebee}
+.trip-share.is-on,.trip-share-active{background:#e0f6ec;color:#106547}
+.trip-share.is-on:hover{background:#cff0e0}
+.ride-shortcuts{display:flex;align-items:center;justify-content:center;gap:8px;padding:7px 10px;background:#fff2cb}
+.ride-shortcuts .rs-shortcut{width:auto;min-height:46px;padding:8px;border-radius:12px}
+.ride-shortcuts .trip-share{min-height:46px;flex:0 0 auto;padding-inline:14px}
+dialog .ride-shortcuts{padding:0;background:none;margin-bottom:14px}
+dialog .ride-shortcuts .rs-shortcut{flex:1}
+@media(max-width:420px){
+  .ride-shortcuts{gap:6px;padding-inline:6px}
+  .ride-shortcuts .rs-shortcut{gap:5px;padding-inline:5px;font-size:14px;letter-spacing:-.02em}
+  .ride-shortcuts .rs-shortcut svg{margin:0}
+  .ride-shortcuts .trip-share{padding-inline:9px}
+}
+@media(max-width:365px){
+  .ride-shortcuts .rs-shortcut{font-size:13px}
+  .ride-shortcuts .rs-shortcut span{display:none}
+  dialog .ride-shortcuts .rs-shortcut svg{display:none}
+}
+dialog:has(.trip-share-sheet){scroll-padding-top:76px}
+dialog:has(.trip-share-sheet) .modal-wrap{padding-top:0}
+dialog:has(.trip-share-sheet) .modal-header{
+  position:sticky;
+  top:0;
+  z-index:1;
+  padding-block:19px 13px;
+  background:white;
+  margin:0;
+}
+dialog:has(.trip-share-sheet) .modal-header .circle{width:44px;height:44px}
+.trip-share-sheet strong,.trip-share-active,.trip-url,.trip-permissions>div{
+  display:flex;
+  align-items:center;
+  gap:9px;
+}
+.trip-share-sheet{font-size:16px}
+.modal-wrap .trip-share-sheet p:not(.error){font-size:14px;line-height:1.45}
+.trip-share-active{
+  padding:12px 14px;
+  margin-bottom:12px;
+  border-radius:12px;
+  font-weight:700;
+}
+.trip-url{
+  border:1px solid var(--line);
+  padding:0 14px;
+  border-radius:12px;
+  margin:15px 0 10px;
+}
+.trip-url input{border:0;min-width:0;width:100%;font-size:16px;padding:13px 0}
+.trip-url:focus-within{border-color:var(--ink)}
+.trip-link-buttons button{background:var(--yellow)}
+.trip-link-buttons button:hover,.trip-share-sheet .primary:hover{background:#ffba11}
+.trip-link-buttons button+button,.trip-gps button{background:var(--surface)}
+.trip-copy{margin-top:8px;text-align:center}
+.trip-gps{border-block:1px solid var(--line);margin:18px 0 14px;padding-block:16px}
+.trip-gps p,.trip-permissions p{margin-top:5px}
+.trip-gps button{margin-top:11px;width:100%;min-height:44px}
+.trip-share-sheet .trip-revoke{border-color:#f1cccd;color:#ac262b}
+.trip-share-sheet .trip-revoke:hover{background:#ffefef}
+.trip-permissions{margin:16px 0;padding:18px 16px;border-radius:16px;background:var(--surface)}
+.trip-permissions>div{align-items:flex-start;gap:12px}
+.trip-permissions>div+div{margin-top:17px}
+html:has(.trip-safety-bar){scroll-padding-top:calc(var(--rs-sticky,0px) + 70px)}
+@media(min-height:690px) and (max-width:880px){
+  html:has(.trip-safety-bar){--rs-sticky:66px}
+  .trip-safety-bar{top:var(--rs-sticky)}
+}
+@media(min-height:690px) and (max-width:650px){
+  html:has(.trip-safety-bar){--rs-sticky:125px}
+}
+@media(max-width:600px),(max-height:520px){
+  dialog:has(.trip-share-sheet){
+    width:100%;max-height:calc(100dvh - max(12px,env(safe-area-inset-top)));
+    margin:auto auto 0;border-radius:22px 22px 0 0;
+  }
+  dialog:has(.trip-share-sheet) .modal-wrap{padding:0 max(16px,5vw) calc(22px + env(safe-area-inset-bottom))}
+  dialog:has(.trip-share-sheet) .modal-header{padding-block:12px}
+}
+@media(max-width:410px){
+  .trip-safety-bar,.trip-link-buttons{gap:7px}
+  .trip-sos,.trip-share,.trip-link-buttons button{font-size:14px;gap:5px;padding-inline:4px}
+}
+@media(max-width:350px){
+  .trip-sos,.trip-share,.trip-link-buttons button{font-size:13px;gap:4px}
+  .trip-safety-bar .trip-sos{flex:1.24}
+  .trip-permissions{padding:14px 12px}
+}

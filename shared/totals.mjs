@@ -1,0 +1,85 @@
+import {isLiveRide} from './customer.mjs'
+
+// Cash change is recorded on the paid receipt. It never enters fare or earnings
+// math. A missing cash amount means the driver collected the exact fare.
+export const maxCashCents = 99_999_999
+
+export function parseCashCents(value) {
+  const match = /^(\d{1,6})(?:[.,](\d{1,2}))?$/.exec(value.trim())
+  if (!match) return undefined
+  return Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2,'0'))
+}
+
+export function hasWalletCredit({status, fare}) {
+  return status === 'completed' && fare?.method === 'cash' && !!fare.paidAt
+    && Number.isSafeInteger(fare.walletCreditCents) && fare.walletCreditCents > 0
+    && fare.cashReceivedCents === cashPortion(fare) + fare.walletCreditCents
+}
+
+export function cashPortion(fare) {
+  return fare.totalCents - (fare.walletPaidCents ?? 0)
+}
+
+// Guest bookings require an explicit opt-in even for a partial balance.
+// On personal bookings a partial balance still applies automatically.
+export function walletReservation(balance, total, {forGuest, useWallet}) {
+  if (forGuest) return useWallet ? Math.min(balance, total) : 0
+  return balance < total ? balance : useWallet ? total : 0
+}
+
+// Only new bookings reserve funds. Completion replaces the hold with a
+// permanent debit, even if collection of the cash remainder happens later.
+export function confirmedCash(ride) {
+  return ride.status==='completed' && !ride.guest && ride.fare?.paidAt && ride.cashTopUp?.status==='confirmed'
+    ? ride.cashTopUp.amountCents : 0
+}
+
+export function walletState(rides, now, transfers=[], profile) {
+  let balance = 0
+  for (const t of transfers) {
+    if (profile && t.profile===profile && t.status==='confirmed') balance += t.amountCents
+  }
+  let reserved = 0
+  for (const ride of rides) {
+    if (ride.status === 'completed') {
+      for (const report of ride.cases ?? []) balance -= report.penalty?.walletPaidCents ?? 0
+      balance += confirmedCash(ride)
+      if (hasWalletCredit(ride)) balance += ride.fare.walletCreditCents
+      balance -= ride.fare?.walletPaidCents ?? 0
+    } else if (ride.status === 'cancelled') {
+      balance -= ride.cancellation?.walletPaidCents ?? 0
+    } else if (ride.walletReservedCents && isLiveRide(ride,now)) {
+      reserved += ride.walletReservedCents
+    }
+  }
+  if (!Number.isSafeInteger(balance) || !Number.isSafeInteger(reserved) || balance < reserved) {
+    throw new Error('Invalid wallet totals')
+  }
+  return {walletBalanceCents:balance-reserved, walletReservedCents:reserved}
+}
+
+// Older rides keep the numbers stored at booking. A missing deduction is zero.
+export function paidTotals(history) {
+  const result = {
+    count:0, fareCents:0, grossCents:0, riderGstCents:0, riderInsuranceCents:0,
+    riderAirportCents:0, feeCents:0, driverGstCents:0, driverInsuranceCents:0, driverAirportCents:0, netCents:0,
+  }
+  for (const {status,fare,earnings} of history) {
+    if (status !== 'completed' || !fare?.paidAt) continue
+    result.count++
+    // Earnings start at the fare. Keep rider collections separate for reconciliation.
+    const fareCents = fare.subtotalCents ?? fare.totalCents
+    result.fareCents += fareCents
+    result.grossCents += fare.totalCents
+    if (fare.waitingCents) result.waitingCents = (result.waitingCents ?? 0) + fare.waitingCents
+    result.riderGstCents += fare.gstCents ?? 0
+    result.riderInsuranceCents += fare.insuranceCents ?? 0
+    result.riderAirportCents += fare.airportCents ?? 0
+    result.feeCents += earnings?.feeCents ?? 0
+    result.driverGstCents += earnings?.gstCents ?? 0
+    result.driverInsuranceCents += earnings?.insuranceCents ?? 0
+    result.driverAirportCents += earnings?.airportCents ?? 0
+    result.netCents += earnings?.netCents ?? fareCents
+  }
+  return result
+}

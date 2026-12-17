@@ -1,0 +1,76 @@
+.address-shortcuts,.address-shortcuts button,.address-manage,.address-manage button,
+.address-from-trip button,.address-saved{
+  display:flex;
+  align-items:center;
+  gap:8px;
+}
+.address-shortcuts{margin-top:10px;gap:10px}
+.address-shortcuts button{
+  flex:1;
+  border-radius:12px;
+  min-height:44px;
+  padding:0 13px;
+  background:#fff6db;
+  font-weight:650;
+  font-size:14px;
+  white-space:nowrap;
+}
+.address-shortcuts button:first-child{flex:1.24}
+.address-shortcuts button:hover,.address-shortcuts button:active{background:#ffedb3}
+.address-shortcuts button svg:last-child,.address-use svg{margin-left:auto}
+.address-shortcuts+.ride-settings{gap:10px;margin-top:10px}
+.suggestions .pin.saved-pin{background:#fff1c4;color:var(--ink)}
+dialog:has(.address-dialog) .modal-header{margin-bottom:16px}
+dialog:has(.address-dialog) .modal-header .circle{width:44px;height:44px}
+.address-dialog .suggestions{position:static;margin-top:6px;box-shadow:none}
+.address-dialog .suggestions [role=listbox]{max-height:min(35dvh,250px)}
+.address-dialog p:not(.error){font-size:14px;line-height:1.45;margin-top:14px}
+.address-dialog .address-saved{font-weight:650;color:#116247}
+.address-dialog .primary{margin-top:16px}
+.address-dialog .primary:disabled{cursor:default}
+.address-preview{
+  display:grid;
+  gap:4px;
+  margin:12px 0 16px;
+  font-size:17px;
+  background:#fff5d5;
+  padding:16px;
+  border-radius:14px;
+  overflow-wrap:anywhere;
+}
+.address-preview span{color:#6d5828;font-size:14px;line-height:1.4}
+.address-preview span:empty{display:none}
+.address-dialog .address-use{padding:0 16px;gap:12px}
+.address-use .point{display:block}
+.address-manage{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}
+.address-manage button{justify-content:center;flex:1;min-height:44px;font-size:15px;font-weight:650;border-radius:12px}
+.remove-address{color:#ac262b}
+.address-manage button:hover,.address-from-trip button:hover{background:var(--surface)}
+.address-dialog .remove-address:hover{background:#ffefef}
+.address-from-trip{margin-top:12px}
+.address-from-trip button{
+  width:100%;
+  justify-content:space-between;
+  padding:11px;
+  border-radius:12px;
+  text-align:left;
+  font-size:13px;
+  color:var(--muted);
+}
+.address-from-trip button span{min-width:0}
+.address-from-trip strong{display:block;font-size:15px;color:var(--ink);margin-top:2px;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+@media(max-width:365px),(min-width:881px) and (max-width:1050px){
+  .address-shortcuts,.address-shortcuts+.ride-settings{gap:8px}
+  .address-shortcuts button{gap:4px;font-size:13px;padding-inline:7px}
+}
+@media(max-width:600px),(max-height:520px){
+  dialog:has(.address-dialog){
+    width:100%;
+    max-height:calc(100dvh - max(12px,env(safe-area-inset-top)));
+    margin:auto auto 0;
+    border-radius:22px 22px 0 0;
+    scroll-padding-top:76px;
+  }
+  dialog:has(.address-dialog) .modal-wrap{padding:0 max(16px,5vw) calc(22px + env(safe-area-inset-bottom))}
+  dialog:has(.address-dialog) .modal-header{position:sticky;top:0;z-index:1;background:white;padding-block:12px;margin-bottom:0}
+}

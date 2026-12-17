@@ -1,0 +1,20 @@
+.waiting-rate{display:flex;align-items:center;gap:7px;line-height:1.45;font-size:13px;font-weight:550;text-align:left}
+.waiting-rate svg,.pickup-wait svg{flex:none}
+.wait-amount{white-space:nowrap}
+.wait-earnings{display:block;font-weight:450}
+.ride-rates .waiting-rate{grid-column:1/-1;justify-content:center;margin-top:9px;padding-top:8px;border-top:1px solid #1b272d20;border-left:none;color:#253e37}
+.waiting-terms,.pickup-wait{padding:13px 15px;margin:14px 0;border-radius:14px;font-size:14px;line-height:1.4;background:var(--surface)}
+.pickup-wait{font-variant-numeric:tabular-nums;background:#e2f5eb;color:#14553e}
+.pickup-wait.billing{background:#fff4d3;color:#6f4a05}
+.pickup-wait>div,.pickup-wait>div>span:first-child{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-weight:650}
+.pickup-wait>div{justify-content:space-between}
+.pickup-wait>div+div{padding-top:6px;margin-top:6px;border-top:1px solid #6f4a0526}
+.pickup-wait [role=timer]{font-size:20px;letter-spacing:-.025em;font-weight:750}
+.pickup-wait strong{font-size:16px;overflow-wrap:anywhere}
+.pickup-wait p,.waiting-terms p{font-size:13px;line-height:1.45;margin-top:5px}
+.pickup-wait p{color:inherit}
+@media(max-width:380px){
+  .pickup-wait,.waiting-terms{padding:11px;font-size:13px}
+  .pickup-wait [role=timer]{font-size:18px}
+  .ride-rates .waiting-rate{font-size:12px}
+}

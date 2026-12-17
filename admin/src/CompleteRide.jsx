@@ -1,0 +1,111 @@
+import { useEffect, useRef, useState } from 'react'
+import { Flag, RefreshCw, ShieldCheck } from 'lucide-react'
+import { Dialog } from './Dialog.jsx'
+import { money, ref } from './model.js'
+import './complete.css'
+
+export function CompleteRide({ride,generate,save,close}) {
+  const [code,setCode]=useState()
+  const [entered,setEntered]=useState('')
+  const [seconds,setSeconds]=useState(0)
+  const [error,setError]=useState('')
+  const [pending,setPending]=useState()
+  const sending=useRef(false)
+  const field=useRef(null)
+  const wallet=ride.walletReservedCents??0
+  const cash=ride.totalCents-wallet
+
+  useEffect(()=>{
+    if(!code) return
+    const tick=()=>{
+      const left=Math.max(0,Math.ceil((code.deadline-Date.now())/1000))
+      setSeconds(left)
+      if(!left) {
+        setCode(undefined)
+        setEntered('')
+        setError('The admin OTP expired. Regenerate it to continue.')
+      }
+    }
+    tick()
+    field.current?.focus()
+    const timer=window.setInterval(tick,1000)
+    document.addEventListener('visibilitychange',tick)
+    return ()=>{
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange',tick)
+    }
+  },[code])
+
+  async function submit(operation) {
+    if(sending.current) return
+    if(operation==='finish' && (!code || code.deadline<=Date.now() || entered.length!==6)) return
+    sending.current=true
+    setPending(operation)
+    setError('')
+    try {
+      if(operation==='issue') {
+        setEntered('')
+        setCode(undefined)
+        const fresh=await generate(ride.id)
+        setSeconds(Math.ceil((fresh.deadline-Date.now())/1000))
+        setCode(fresh)
+      } else await save({action:'adminFinish',id:ride.id,otp:entered})
+    } catch(e) {
+      setError((e).message)
+      setEntered('')
+    } finally {
+      sending.current=false
+      setPending(undefined)
+    }
+  }
+  function verify(event) {
+    event.preventDefault()
+    void submit('finish')
+  }
+  const busy=!!pending
+  return <Dialog title={'Complete ride '+ref(ride.id)} close={close} busy={busy}>
+    <div className="review-panel">
+      <div className="review-summary">
+        <span className="review-symbol"><Flag size={19} aria-hidden/></span>
+        <div><strong dir="auto">{ride.dropoff}</strong><span>Destination · {ride.rider}</span></div>
+        <div className="review-sum"><strong>{money(ride.totalCents)}</strong><span>Total fare</span></div>
+      </div>
+      <dl className="review-facts">
+        {!!ride.waitingCents&&<div><dt>Includes waiting · {ride.waitingMinutes} min</dt><dd>{money(ride.waitingCents)}</dd></div>}
+        <div><dt>Wallet credit to apply</dt><dd>{money(wallet)}</dd></div>
+        <div><dt>Cash due to driver</dt><dd>{money(cash)}</dd></div>
+      </dl>
+      <form onSubmit={verify} autoComplete="off" aria-busy={busy}>
+        <p>Complete this ride only after the passenger reaches the destination. {cash>0
+          ?'The driver must confirm cash collection separately.'
+          :'The wallet covers the full fare. Completing the ride will mark it paid.'}</p>
+        {code ? <>
+          <div className="office-code">
+            <div>
+              <span>Admin OTP</span>
+              <strong aria-live="polite">{code.otp}</strong>
+            </div>
+            <div>
+              <span role="timer">Expires in {Math.floor(seconds/60)}:{String(seconds%60).padStart(2,'0')}</span>
+              <button type="button" disabled={busy} onClick={()=>void submit('issue')}><RefreshCw size={14}/> Regenerate OTP</button>
+            </div>
+          </div>
+          <label className="office-verify">Enter the admin OTP above
+            <input type="text" autoComplete="off" inputMode="numeric" pattern="[0-9]{6}" ref={field} required
+              maxLength={6} placeholder="6 digits" disabled={busy} value={entered}
+              onChange={e=>{setEntered(e.target.value.replace(/\D/g,''));setError('')}}/>
+          </label>
+        </>:<p>Generate a private six-digit code for Fleet Office. The rider’s OTP stays valid until the ride ends.</p>}
+        {error&&<div className="form-error" role="alert">{error}</div>}
+        <div className="review-actions">
+          <button type="button" className="secondary" disabled={busy} onClick={close}>Cancel</button>
+          {code?<button type="submit" className="primary" disabled={busy||entered.length!==6||!seconds}>
+            <ShieldCheck size={18}/>{pending==='finish'?'Completing…':'Verify & complete ride'}
+          </button>:<button type="button" className="primary" disabled={busy} onClick={()=>void submit('issue')}>
+            <RefreshCw className={pending==='issue'?'spin':''} size={17}/>{pending==='issue'?'Generating…':'Regenerate OTP'}
+          </button>}
+        </div>
+      </form>
+    </div>
+  </Dialog>
+}

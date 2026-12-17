@@ -1,0 +1,14 @@
+.via-route.review-locations{position:relative;isolation:isolate}
+.rs-side .via-route.review-locations .pickup:after{content:none}
+.review-locations.via-route>div{position:relative}
+.review-locations.via-route>div:not(:last-child):after{
+  content:"";position:absolute;left:6px;width:1px;background:#88918f;top:50%;height:calc(100% + 20px);z-index:-1
+}
+.review-locations.via-route .point{background-color:#fff;box-shadow:0 0 0 4px white}
+.review-locations.via-route .dropoff .point{background-color:var(--ink)}
+.stop-number{display:inline-grid;place-items:center;flex:none;border-radius:50%;width:21px;height:21px;
+  margin:0 -4px;font-size:12px;font-weight:750;color:var(--ink);background:#ffca36;box-shadow:0 0 0 3px white}
+.stop-number.reached{background:#146449;color:#fff}
+.via-route.review-locations .dropoff:before{content:"";background:white;position:absolute;left:3px;width:7px;height:50%;bottom:0;z-index:-1}
+.history-route .stop-number{width:17px;height:17px;font-size:11px;margin-inline:-3.5px}
+.next-destination{overflow-wrap:anywhere;display:block;background:var(--surface);border-radius:13px;padding:13px 16px;margin:12px 0;font-size:15px}

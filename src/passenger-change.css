@@ -1,0 +1,36 @@
+.receipt .wallet-input .change-instructions,.receipt .passenger-transfer p{
+  font-size:13.5px;line-height:1.45;color:#485257
+}
+.change-instructions{margin:0 0 12px}
+.passenger-transfer{min-width:0;padding:0;border:0;margin:18px 0 0}
+.passenger-transfer legend,.change-field{font-size:14px;font-weight:650;padding:0}
+.change-methods{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:8px 0 2px}
+.change-methods button{min-height:46px;padding:7px 4px;border-radius:11px;border:1px solid var(--line);font-size:14px;font-weight:650;line-height:1.2}
+.change-methods button:hover{background:var(--surface)}
+.change-methods button[aria-pressed=true]{background:#153e34;color:white;border-color:#153e34}
+.change-field{display:block;margin-top:12px}
+.change-field input{display:block;width:100%;min-width:0;border:1px solid #b8bec1;border-radius:10px;padding:10px 12px;font-size:16px;font-weight:500;margin-top:5px;min-height:46px}
+.change-field input[aria-invalid=true]{border-color:#a7281c}
+.change-warning,.change-copy small,.passenger-return small{display:block;font-size:13px;line-height:1.4}
+.change-warning{margin-top:5px;color:#a7281c}
+.change-copy,.change-copy button,.change-sent,.passenger-return>div{display:flex;align-items:center;gap:6px}
+.change-copy,.passenger-return>div{justify-content:space-between;flex-wrap:wrap}
+.change-copy{background:var(--surface);padding:6px 8px 6px 12px;border-radius:10px;font-size:14px;margin-top:8px}
+.change-copy strong{user-select:all;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.change-copy button{font-size:13px;font-weight:650;min-height:42px;border-radius:8px;padding:7px 9px;background:white}
+.change-copy button:hover{background:#fff4cc}
+.change-copy small{width:100%;color:#265744}
+.passenger-transfer p{margin-top:10px}
+.change-sent{align-items:flex-start;gap:10px;font-size:14px;font-weight:550;line-height:1.45;border-radius:12px;padding:13px;margin-top:12px;background:#edf7f2;color:#153e34;cursor:pointer}
+.change-sent input{flex-shrink:0;accent-color:#153e34;width:20px;height:20px;margin:0}
+.change-sent strong{white-space:nowrap;font-variant-numeric:tabular-nums}
+.change-sent:has(input:disabled){background:var(--surface);color:var(--muted);cursor:default}
+.passenger-return{margin-top:12px;padding:12px 14px;border-radius:13px;background:#f1f7f5;color:#464f4b;font-size:14px}
+.passenger-return>div:last-of-type{color:#116247;font-weight:650}
+.passenger-return>div+div{border-top:1px solid #d8e7df;padding-top:9px;margin-top:9px}
+.passenger-return small{margin-top:4px}
+@media(max-width:380px){
+  .change-methods{gap:4px}
+  .change-methods button{font-size:13px;padding-inline:2px}
+  .change-sent,.passenger-return{padding:11px;font-size:13.5px}
+}

@@ -1,0 +1,56 @@
+import { confirmedCash, cashPortion, hasWalletCredit, paidTotals } from './totals.mjs'
+import { pakistanOffset } from './pakistan-time.mjs'
+
+const day = 86_400_000
+function weekStart(time) {
+  const date = new Date(time + pakistanOffset)
+  return date.setUTCHours(0,0,0,0) - ((date.getUTCDay()+6)%7) * day - pakistanOffset
+}
+function monthStart(time) {
+  const date = new Date(time + pakistanOffset)
+  return Date.UTC(date.getUTCFullYear(),date.getUTCMonth(),1) - pakistanOffset
+}
+
+// Keep the current period even for an empty account. Historical choices are
+// periods with paid rides, ordered newest first, independent of history paging.
+function periods(paid, now, startOf) {
+  const groups = new Map([[startOf(now),[]]])
+  for (const ride of paid) {
+    const start = startOf(ride.fare.paidAt)
+    if (!groups.has(start)) groups.set(start,[])
+    groups.get(start).push(ride)
+  }
+  return Array.from(groups, ([start,rides])=>({start,...paidTotals(rides)}))
+    .sort((a,b)=>b.start-a.start)
+}
+
+// The caller loads all rides and payments for one authenticated driver. A
+// wallet debit never enters the driver's hands. Cash added to the rider's
+// wallet does, so that separate amount must also be remitted to Roam.
+export function driverFunds(rides, payments = [], now = Date.now()) {
+  const paid = rides.filter(r=>r.status === 'completed' && r.fare?.paidAt && r.fare.paidAt <= now)
+  const {netCents} = paidTotals(paid)
+  let heldCents = 0
+  for (const ride of paid) {
+    if (ride.fare.method !== 'wallet') heldCents += cashPortion(ride.fare)
+    heldCents += confirmedCash(ride)
+    if (hasWalletCredit(ride)) heldCents += ride.fare.walletCreditCents
+  }
+  let confirmedCents = 0
+  let pendingCents = 0
+  const statements = payments.map(({id,amountCents,method,reference,status,createdAt,reviewedAt})=>{
+    if (!Number.isSafeInteger(amountCents) || amountCents<=0) throw new Error('Invalid company payment')
+    if (status==='confirmed') confirmedCents += amountCents
+    if (status==='pending') pendingCents += amountCents
+    return {id,amountCents,method,reference,status,createdAt,...(reviewedAt!==undefined && {reviewedAt})}
+  }).sort((a,b)=>b.createdAt-a.createdAt)
+  const balanceCents = heldCents - netCents - confirmedCents
+  if (![netCents,heldCents,confirmedCents,pendingCents,balanceCents].every(Number.isSafeInteger)) {
+    throw new Error('Invalid driver balance')
+  }
+  return {
+    weeks:periods(paid,now,weekStart), months:periods(paid,now,monthStart),
+    heldCents,netCents,confirmedCents,pendingCents,balanceCents,
+    availableCents:Math.max(0,balanceCents-pendingCents), payments:statements,
+  }
+}

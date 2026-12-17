@@ -1,0 +1,81 @@
+// Promotions are funded by the fleet. Never rewrite the fare components used
+// for tax, insurance, airport charges or driver earnings.
+export const offers = Object.freeze([
+  { code:'WELCOME20', percent:20, cap:30000, first:true },
+  { code:'ROAM10', percent:10, cap:15000, first:false },
+])
+export const graceMs = 120_000
+export const cancellationPercent = 10
+
+// New searches end by acceptance or cancellation. Older requests keep their
+// original expiry, including rows that have not yet been marked expired.
+export const searchesContinuously = r => r.status==='searching' && Number.isSafeInteger(r.searchStartedAt)
+export const isLiveRide = (r,now) => searchesContinuously(r) ||
+  (['searching','accepted','arrived','riding'].includes(r.status) && r.expiresAt>now)
+
+export function offerFor(input) {
+  if (typeof input !== 'string' || input.length > 32) return
+  const code = input.trim().toUpperCase()
+  return offers.find(offer => offer.code === code)
+}
+
+export function customerFare(fare, offer, priorFeeCents = 0, priorPenaltyCents = 0) {
+  if (!offer && !priorFeeCents) return fare
+  const discountCents = offer ? Math.min(offer.cap, Math.round(fare.totalCents * offer.percent / 100)) : 0
+  const totalCents = fare.totalCents - discountCents + priorFeeCents
+  return {...fare, ...(offer && {promoCode:offer.code,discountCents}), ...(priorFeeCents && {priorFeeCents}), ...(priorPenaltyCents && {priorPenaltyCents}),
+    totalCents, price:'Rs '+(totalCents/100).toFixed(2)}
+}
+
+// Each late cancellation posts its outstanding amount exactly once. An active
+// booking holds the debt. Expiry or cancellation returns it to the next quote.
+// A completed booking owns the debt permanently, even if cash is still due.
+export function checkoutState(records, now) {
+  let pendingFeeCents = 0
+  let pendingPenaltyCents = 0
+  let welcomeEligible = true
+  let welcomeHeld = false
+  let feeHeld = false
+  for (const r of records) {
+    const active = isLiveRide(r,now)
+    if (r.status === 'cancelled') pendingFeeCents += r.cancellation?.deferredCents ?? 0
+    if (r.status === 'completed' || active) {
+      welcomeEligible = false
+      for (const report of r.cases ?? []) {
+        const deferred = report.penalty?.deferredCents ?? 0
+        pendingPenaltyCents += deferred
+        pendingFeeCents += deferred
+      }
+      pendingPenaltyCents -= r.fare?.priorPenaltyCents ?? 0
+      pendingFeeCents -= r.fare?.priorFeeCents ?? 0
+      if (active && r.fare?.promoCode === 'WELCOME20') welcomeHeld = true
+      if (active && r.fare?.priorFeeCents) feeHeld = true
+    }
+  }
+  if (!Number.isSafeInteger(pendingFeeCents) || pendingFeeCents < 0) throw new Error('Invalid prior fee balance')
+  if (pendingPenaltyCents < 0 || pendingPenaltyCents > pendingFeeCents) throw new Error('Invalid penalty balance')
+  return {pendingFeeCents,...(pendingPenaltyCents && {pendingPenaltyCents}),welcomeEligible,welcomeHeld,feeHeld}
+}
+
+export function canCancelRide(status) {
+  return status === 'searching' || status === 'accepted' || status === 'arrived'
+}
+
+export function chargeFor(ride, now) {
+  // Arrival ends the free window immediately. Requests booked before
+  // cancellation terms were introduced have no fee deadline and stay free.
+  if (!ride.feeStartsAt) return 0
+  if (ride.status !== 'arrived' && !(ride.status === 'accepted' && now >= ride.feeStartsAt)) return 0
+  if (ride.category?.cancelFlatCents != null) return ride.category.cancelFlatCents
+  const trip = ride.fare.totalCents - (ride.fare.priorFeeCents ?? 0)
+  // Charge the terms accepted at booking, excluding any earlier debt.
+  const basisPoints = Math.round((ride.category?.cancelPercent ?? cancellationPercent) * 100)
+  return Math.round(trip * basisPoints / 10_000)
+}
+
+export function cancellation(ride, by, chargeCents = 0, available = 0) {
+  const held = ride.walletReservedCents ?? 0
+  const walletPaidCents = Math.min(chargeCents, held + available)
+  return {by, chargeCents, walletPaidCents, releasedCents:Math.max(0, held-walletPaidCents),
+    deferredCents:chargeCents-walletPaidCents}
+}

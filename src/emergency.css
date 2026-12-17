@@ -1,0 +1,45 @@
+dialog:has(.roam-sos){scroll-padding-block:76px 16px}
+dialog:has(.roam-sos) .modal-wrap{padding-top:0}
+dialog:has(.roam-sos) .modal-header{
+  position:sticky;top:0;z-index:1;background:white;margin-bottom:0;padding-block:16px 10px;
+}
+dialog:has(.roam-sos) .modal-header .circle{width:44px;height:44px}
+.roam-sos{font-size:15px;overflow-wrap:anywhere}
+.roam-sos :is(.sos-heading,.sos-dial,.sos-heading button){
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+}
+.roam-sos textarea{
+  font:inherit;font-size:16px;border:1px solid var(--line);border-radius:11px;
+  padding:8px;color:inherit;background:white;min-height:44px;
+}
+.roam-sos .sos-dial:focus-visible,.roam-sos textarea:focus-visible{outline:3px solid #1883ac;outline-offset:3px}
+.roam-sos textarea{margin-top:9px;width:100%;resize:vertical}
+.roam-sos a.sos-dial{
+  justify-content:center;gap:10px;background:#bf2c2c;color:white;min-height:56px;
+  border-radius:14px;margin-top:12px;font-size:20px;font-weight:750;
+}
+.roam-sos .sos-dial:hover{background:#a51b1b}
+.modal-wrap .roam-sos p{font-size:14px;margin-top:9px;line-height:1.45}
+.roam-sos section{margin-top:18px;padding-top:16px;border-top:1px solid var(--line)}
+.modal-wrap .roam-sos h3{font-size:18px;margin:0}
+.roam-sos .sos-fix{background:var(--surface);margin-top:12px;border-radius:12px;padding:12px}
+.sos-fix strong{font-size:18px;font-variant-numeric:tabular-nums}
+.roam-sos .secondary:disabled{cursor:progress;opacity:.75}
+.roam-sos .sos-heading button{
+  background:#fff2cd;gap:6px;flex:none;min-height:44px;padding-inline:13px;
+  font-size:14px;font-weight:700;border-radius:12px;
+}
+.roam-sos .sos-heading button:hover{background:#ffe598}
+.roam-sos .sos-heading button:only-child{width:100%;justify-content:center}
+.roam-sos dl{display:grid;gap:10px;margin:13px 0 0}
+.roam-sos dl div{display:grid;grid-template-columns:5.3em 1fr;gap:10px}
+.roam-sos dt{color:var(--muted)}
+.roam-sos dd{margin:0;font-weight:600}
+@media(max-width:600px),(max-height:520px){
+  dialog:has(.roam-sos){
+    width:100%;margin:auto auto 0;border-radius:22px 22px 0 0;
+    max-height:calc(100dvh - max(12px,env(safe-area-inset-top)));
+  }
+  dialog:has(.roam-sos) .modal-wrap{padding:0 max(16px,5vw) calc(22px + env(safe-area-inset-bottom))}
+  dialog:has(.roam-sos) .modal-header{padding-block:12px}
+}

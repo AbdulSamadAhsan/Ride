@@ -1,0 +1,167 @@
+import { useEffect, useId, useState } from 'react'
+import { ArrowLeft, ArrowRightLeft, Banknote, Check, ChevronDown, ChevronRight, Wallet } from 'lucide-react'
+import { dispatch, historyToken } from './dispatch.js'
+import { money } from './Earnings.jsx'
+import { cashPortion, maxCashCents, parseCashCents, walletReservation } from '../shared/totals.mjs'
+import { customerFare } from '../shared/customer.mjs'
+import './wallet.css'
+
+// An undefined input means the driver is recording the exact amount due.
+// An open but empty or invalid field must never silently record an exact fare.
+export function cashEntry(input, fare) {
+  if (input === undefined) return {valid:true}
+  const amount = parseCashCents(input)
+  if (amount === undefined) return {valid:false, error:input.trim()
+    ? 'Enter up to '+money(maxCashCents)+' with at most two decimal places.' : ''}
+  if (amount <= fare) return {valid:false, error:amount < fare
+    ? 'The cash received must cover the '+money(fare)+' fare.'
+    : 'No change is due. Close this option to collect the exact fare.'}
+  return {valid:true, amount, credit:amount-fare}
+}
+
+export function CashChange({input,entry,setInput,disabled,forGuest}) {
+  const open = input !== undefined
+  const id = useId()
+  return <div className="cash-change">
+    <button className="wallet-toggle" type="button" aria-expanded={open} disabled={disabled}
+      onClick={()=>setInput(open ? undefined : '')}>
+      {forGuest ? <><ArrowRightLeft size={19}/>Return change to passenger</> :
+        <><Wallet size={19}/>Add change to wallet</>}<ChevronDown size={17}/>
+    </button>
+    {open && <div className="wallet-input">
+      {forGuest && <p className="change-instructions">Send any extra cash back to the passenger using your own Easypaisa, JazzCash or banking app. Roam only records the transfer.</p>}
+      <label htmlFor={id}>Cash received</label>
+      <div><span>Rs</span><input id={id} inputMode="decimal" autoComplete="off" placeholder="0.00"
+        value={input} onChange={event=>setInput(event.target.value)} disabled={disabled}
+        aria-invalid={!!entry.error} aria-describedby={id+'-help'}/><span>PKR</span></div>
+      <div id={id+'-help'} aria-live="polite">
+        {entry.credit ? <div className="wallet-change">{forGuest ? 'Change to return' : 'Rider wallet'}
+          <strong>{!forGuest && '+'}{money(entry.credit)}</strong></div>
+          : <span className={entry.error ? 'cash-warning' : ''}>{entry.error || 'Enter the full amount the passenger handed you.'}</span>}
+      </div>
+    </div>}
+  </div>
+}
+
+export function WalletCredit({fare,driver}) {
+  if (!fare.paidAt || fare.method !== 'cash' || !fare.walletCreditCents || !fare.cashReceivedCents) return null
+  return <div className="wallet-credit">
+    <div>Cash received <strong>{money(fare.cashReceivedCents)}</strong></div>
+    <div><span><Wallet size={16}/>{driver ? 'Rider wallet' : 'Your wallet'}</span><strong>+{money(fare.walletCreditCents)}</strong></div>
+  </div>
+}
+
+export function RiderWallet({balance,held,active,toggle}) {
+  return <section className="rider-wallet" aria-label="Rider wallet">
+    <div className="wallet-balance">
+      <span><Wallet size={20}/>{held ? 'Available balance' : 'Wallet balance'}</span><strong>{money(balance)}</strong>
+    </div>
+    {held > 0 && <small>{money(held)} reserved for active rides</small>}
+    <button type="button" onClick={toggle}>
+      {active ? <><ArrowLeft size={15}/>All rides</> : <>View wallet activity<ChevronRight size={16}/></>}
+    </button>
+  </section>
+}
+
+export function useWalletPlan(estimate,version,forGuest) {
+  const [attempt,retry] = useState(0)
+  const [state,setState] = useState()
+  // The checkout lookup is independent of distance. Reprice a stop swap
+  // with the same promo and wallet choice. Refresh on a new checkout or conflict.
+  const key = [!!estimate,version,attempt].join('/')
+  useEffect(()=>{
+    if (!estimate) {
+      setState(undefined)
+      return
+    }
+    let stopped = false
+    async function load() {
+      try {
+        const {walletBalanceCents,pendingFeeCents,pendingPenaltyCents,welcomeEligible} =
+          await dispatch({action:'wallet',token:historyToken(),checkout:true})
+        if (!stopped) setState({key,balance:walletBalanceCents,pendingFeeCents,pendingPenaltyCents,welcomeEligible})
+      } catch {
+        if (!stopped) setState({key,failed:true})
+      }
+    }
+    load()
+    return ()=>{stopped=true}
+  },[key])
+  const current = state?.key === key ? state : undefined
+  const balance = current?.balance ?? 0
+  const priorFees = current?.pendingFeeCents ?? 0
+  const fare = estimate && customerFare(estimate,current?.offer,priorFees,current?.pendingPenaltyCents)
+  const total = fare?.totalCents
+  const canChoose = total !== undefined && balance > 0 && (forGuest || balance >= total)
+  const useWallet = canChoose && !!current?.chosen
+  const expectedWalletCents = total === undefined ? 0 : walletReservation(balance,total,{forGuest,useWallet})
+  return {
+    fare, forGuest, canChoose, offer:current?.offer, welcomeEligible:!!current?.welcomeEligible,
+    apply:(offer)=>setState(old=>old?.key === key ? {...old,offer} : old),
+    ready:total === undefined || current?.balance !== undefined,
+    failed:current?.failed, balance,
+    choice:{useWallet,expectedWalletCents,promoCode:current?.offer?.code,expectedPriorFeeCents:priorFees,expectedTotalCents:total},
+    select:(chosen)=>setState(old=>old?.key === key ? {...old,chosen} : old),
+    retry:()=>retry(n=>n+1),
+  }
+}
+
+export function PaymentPlan({plan,total,disabled,waitingEnabled}) {
+  const {balance,forGuest,choice:{useWallet,expectedWalletCents}} = plan
+  const due = total-expectedWalletCents
+  if (plan.failed) return <div className="error" role="alert">Couldn’t check your wallet. <button className="text-link" onClick={plan.retry}>Retry</button></div>
+  if (!plan.ready) return <div className="rs-pay" role="status"><Wallet size={20}/>Checking your wallet…</div>
+  if (!balance) return <div className="rs-pay">
+    <Banknote size={22}/><div><strong>{forGuest ? 'Passenger pays the driver' : 'Pay the driver directly'}</strong>
+      <p>{forGuest ? <>Your wallet is empty. Your passenger pays {money(total)} in cash or by transfer at drop-off.</>
+        : 'Pay by cash or transfer after the ride. You can ask your driver to credit cash change to your wallet.'}</p>
+    </div>
+  </div>
+  return <section className="wallet-plan" aria-label="Ride payment">
+    <div className="wallet-balance"><span><Wallet size={19}/>{forGuest ? 'Your wallet' : 'Wallet balance'}</span><strong>{money(balance)}</strong></div>
+    {plan.canChoose && <div className="wallet-options" role="group" aria-label="Payment method">
+      {[false,true].map(wallet=><button type="button" key={String(wallet)} disabled={disabled}
+        onClick={()=>plan.select(wallet)} aria-pressed={wallet===useWallet}>
+        {wallet===useWallet && <Check size={16} aria-hidden/>}
+        {forGuest ? (wallet ? 'Use my wallet' : 'Passenger pays') : (wallet ? 'Pay by wallet' : 'Pay driver')}
+      </button>)}
+    </div>}
+    <div aria-live="polite">
+      {forGuest ? <>
+        <div className="wallet-line">From your wallet <strong>{money(expectedWalletCents)}</strong></div>
+        <div className="wallet-line cash-due">Passenger pays <strong>{money(due)}</strong></div>
+        <p>{!useWallet ? 'Your passenger pays the driver in cash or by transfer. We won’t use your wallet for this fare.'
+          : due ? 'We’ll reserve your wallet balance now. Your passenger pays the rest in cash at drop-off.'
+          : waitingEnabled ? 'We’ll reserve the booked fare now and charge your wallet when the ride ends.'
+          : 'We’ll reserve the fare now and charge your wallet when the ride ends. Your passenger pays nothing.'}</p>
+      </> : expectedWalletCents > 0 ? <>
+        <div className="wallet-line">From wallet <strong>{money(expectedWalletCents)}</strong></div>
+        <div className="wallet-line cash-due">Cash due to driver <strong>{money(due)}</strong></div>
+        <p>{useWallet ? 'We’ll reserve the fare and pay it from your wallet when the ride ends.'
+          : 'We’ll use your wallet balance first. Pay the rest in cash at the end of the ride.'}</p>
+      </> : <p>Pay {money(total)} in cash or by transfer after the ride. Your wallet balance stays available.</p>}
+      {waitingEnabled && expectedWalletCents>0 && <p>Any pickup waiting charge is payable in cash at drop-off, separately from this wallet hold.</p>}
+    </div>
+  </section>
+}
+
+export function WalletHold({ride,driver=false}) {
+  if (!ride.walletReservedCents || !ride.quoteCents) return null
+  const due = ride.quoteCents - ride.walletReservedCents
+  return <div className="wallet-hold">
+    <div className="wallet-line"><span><Wallet size={16}/>Wallet reserved</span><strong>{money(ride.walletReservedCents)}</strong></div>
+    <div className="wallet-line cash-due">{driver ? 'Cash to collect' : 'Cash due at drop-off'}<strong>{money(due)}</strong></div>
+  </div>
+}
+
+export function WalletPayment({fare}) {
+  if (!fare.walletPaidCents) return null
+  const cash = cashPortion(fare)
+  return <div className="wallet-payment">
+    {!fare.paidAt && <div className="wallet-line">Total fare <strong>{money(fare.totalCents)}</strong></div>}
+    <div className="wallet-line"><span><Wallet size={16}/>Paid by wallet</span><strong>{money(fare.walletPaidCents)}</strong></div>
+    {fare.paidAt && (cash > 0
+      ? <div className="wallet-line cash-due">Cash toward fare <strong>{money(cash)}</strong></div>
+      : <div className="wallet-line cash-due">No cash due <Check size={17}/></div>)}
+  </div>
+}

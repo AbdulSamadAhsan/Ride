@@ -1,0 +1,150 @@
+.header-row{gap:clamp(28px,3.2vw,48px)}
+.role-switch{display:inline-flex;align-items:center;gap:3px;background:#f1f2f3;border-radius:28px;padding:4px;white-space:nowrap;flex-shrink:0}
+.role-switch a{display:flex;align-items:center;justify-content:center;gap:7px;font-weight:650;font-size:15px;padding:0 16px;height:37px;border-radius:24px;color:#565b60;position:relative}
+.role-switch a:hover{background:#e5e7e9;color:var(--ink)}
+.role-switch a[aria-current]{background:var(--yellow);color:var(--ink);box-shadow:0 1px 4px #1112}
+.role-switch i,.role-switch b{position:absolute;top:-4px;right:0;width:12px;height:12px;border:2px solid white;background:#178450;border-radius:50%}
+.role-switch b{background:var(--ink);color:white;min-width:20px;width:auto;height:20px;font-size:11px;line-height:16px;padding:0 4px;border-radius:20px}
+.role-status{position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden}
+.dr-account{margin-left:auto;display:flex;align-items:center;gap:8px;font-weight:600;color:#484d52;font-size:15px}
+.rider-profile{display:flex;align-items:center;gap:10px;font-weight:500;padding:14px 0;width:100%;text-align:left;font-size:15px;border-bottom:1px solid var(--line)}
+.rider-profile>span:nth-child(2){flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rider-profile:hover strong{text-decoration:underline}
+.rider-profile+.rs-pay{margin-top:14px}
+.modal-header+.rider-profile{padding:15px 16px;border-radius:13px;border:0;background:var(--surface);margin-bottom:15px}
+@media(max-width:1080px){
+  .header-row{gap:24px}
+  .role-switch a{font-size:14px;height:35px;padding-inline:13px;gap:6px}
+  .header-row nav,.account{gap:18px}
+  .header-row .my-rides{padding-inline:15px}
+}
+@media(max-width:960px){
+  .header-row{gap:18px}
+  .role-switch a{padding-inline:12px;font-size:14px}
+  .account{gap:14px}
+}
+@media(max-width:880px){
+  .header-row{gap:15px}
+  .account{gap:10px}
+  .role-switch a{height:34px}
+}
+.dr-page .dr-top{justify-content:flex-start;gap:clamp(28px,3.2vw,48px)}
+.dr-account{min-width:0;overflow:hidden;white-space:nowrap}
+.dr-inbox,.dr-inbox h2,.dr-title,.dr-countdown,.dr-rider{display:flex;align-items:center;gap:10px}
+.dr-inbox h2{font-size:22px;letter-spacing:-.04em;margin-right:auto}
+.dr-inbox h2 span{min-width:26px;padding:5px 7px;background:#ffe49a;text-align:center;letter-spacing:0;font-size:14px;border-radius:30px}
+.dr-inbox select{height:40px;min-width:0;text-overflow:ellipsis;border:1px solid var(--line);background:white;font:600 14px "DM Sans",sans-serif;color:var(--ink);padding:0 11px;border-radius:10px;cursor:pointer}
+.dr-inbox .circle{background:white;height:40px;width:40px}
+.dr-inbox .circle:hover{background:#fff5d7}
+.dr-category{border-radius:12px;background:#fff2c8;font-size:14px;padding:14px;overflow-wrap:anywhere}
+.dr-title{justify-content:space-between;flex-wrap:wrap}
+.dr-countdown{background:#fff2ca;color:#644800;font-size:13px;font-weight:650;padding:6px 10px;border-radius:20px;font-variant-numeric:tabular-nums;gap:5px}
+.dr-reference{color:var(--muted);font-size:13px;margin-top:5px}
+.dr-rider{margin-top:16px;font-weight:700;letter-spacing:-.015em}
+.dr-card .dr-meta{font-size:14px;margin-top:16px;gap:10px 14px}
+@media(max-width:760px){
+  .dr-view{padding-top:24px}
+  .dr-inbox h2{font-size:20px}
+  .dr-inbox{gap:7px}
+  .dr-card .dr-meta{gap:10px}
+  .dr-inbox select{font-size:14px;padding-inline:8px}
+  .dr-page .dr-top{gap:15px}
+}
+@media(max-width:570px){
+  .dr-title h3{font-size:21px}
+  .dr-inbox h2{font-size:18px;gap:6px}
+}
+@media(max-width:369px){
+  .dr-inbox select{padding-inline:6px;max-width:100px}
+  .dr-inbox h2{font-size:17px}
+  .dr-countdown{font-size:12px}
+  .dr-title h3{font-size:19px}
+}
+
+.header-row nav .menu-profile{display:none}
+.account .account-profile{border-radius:50%;margin-left:-10px}
+.account-profile:hover{box-shadow:0 0 0 3px var(--yellow)}
+@media(max-width:1080px){
+  .account .account-profile{margin-left:0}
+}
+@media(min-width:881px) and (max-width:1020px){
+  .header-row .account{gap:12px}
+  .header-row nav{gap:14px}
+}
+@media(max-width:880px){
+  .account .account-profile{display:none}
+  .header-row nav.open .menu-profile{display:flex;gap:10px;height:58px}
+}
+
+.header-row .help{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  flex:none;
+  gap:7px;
+  min-height:44px;
+  padding:0 16px;
+  font-size:15px;
+  font-weight:700;
+  border-radius:24px;
+  color:var(--ink);
+  background:#fff2ca;
+}
+.header-row .help:hover,.header-row .help:active{background:#ffe398}
+.dr-top .help{margin-left:auto}
+.dr-top .dr-account{margin-left:0}
+@media(max-width:1080px){
+  .header-row .help{font-size:14px;gap:6px;padding-inline:12px}
+}
+@media(min-width:881px) and (max-width:1020px){
+  .header-row{width:94%}
+}
+@media(max-width:880px){
+  .header-row .my-rides{min-height:44px;white-space:nowrap}
+  .header-row .account{gap:8px}
+}
+/* Keep the actions in the first row and give both roles full tap targets. */
+@media(max-width:650px){
+  .header-row,.dr-page .dr-top{
+    width:92%;
+    height:auto;
+    flex-wrap:wrap;
+    justify-content:space-between;
+    padding-block:10px 12px;
+    gap:9px 4px;
+  }
+  .header-row .role-switch{
+    order:1;
+    flex:1 0 100%;
+    padding:3px;
+    gap:4px;
+  }
+  .header-row .role-switch a{flex:1;height:44px;font-size:14px}
+  .header-row .logo{font-size:29px;gap:4px}
+  .header-row .logo img{width:31px}
+  .header-row .my-rides{padding-inline:13px;gap:6px}
+  .header-row .account{gap:6px}
+  .dr-top .dr-account{display:none}
+}
+@media(max-width:410px){
+  .header-row,.dr-page .dr-top{width:94%}
+  .header-row .my-rides svg{display:none}
+  .header-row .logo{font-size:26px;gap:3px}
+  .header-row .logo img{width:27px}
+  .header-row .account{gap:4px}
+  .header-row .help{gap:5px;padding-inline:11px}
+}
+@media(max-width:350px){
+  .header-row .logo{font-size:24px}
+  .header-row .logo img{width:24px}
+  .header-row .my-rides,.header-row .help{padding-inline:9px;font-size:13px}
+  .header-row .help svg{width:17px}
+  .header-row .account{gap:3px}
+}
+@media(min-height:690px) and (max-width:880px){
+  header{position:sticky;top:0;box-shadow:0 1px 0 #1517190d}
+  html{scroll-padding-top:76px}
+}
+@media(min-height:690px) and (max-width:650px){
+  html{scroll-padding-top:133px}
+}

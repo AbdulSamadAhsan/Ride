@@ -1,0 +1,95 @@
+.driver-funds{width:100%;min-width:0;font-variant-numeric:tabular-nums;font-size:14px;overflow-wrap:anywhere}
+.dr-profile .driver-funds{margin-top:10px}
+.driver-funds .funds-overview,.driver-funds .funds-company{
+  width:100%;padding:14px;border-radius:15px;text-align:left;line-height:1.35
+}
+.funds-overview{display:block;background:#e6f6ee;color:#174d39}
+.funds-overview:hover{background:#d8f1e6}
+.funds-overview>span:first-child,.funds-company,.funds-list>div,.funds-method button,
+.funds-history>div>div:first-child,.funds-success,.funds-refresh,.funds-left{
+  display:flex;align-items:center;gap:7px
+}
+.funds-overview>span:first-child{font-size:15px;font-weight:700}
+.funds-overview>span:first-child svg:last-child{margin-left:auto}
+.funds-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:11px}
+.funds-stats>span,.funds-company>span{font-size:13px;font-weight:500}
+.funds-stats strong,.funds-company strong{
+  display:block;letter-spacing:-.04em;font-size:19px;font-weight:800;margin-top:1px
+}
+.funds-company{margin-top:6px;justify-content:space-between;flex-wrap:wrap;background:#fff5d6;color:#4e390a}
+.funds-company:hover{background:#ffecb5}
+.funds-company b{
+  color:var(--ink);background:white;border-radius:20px;padding:10px 12px;
+  font-size:13px;line-height:1.3;white-space:nowrap
+}
+.funds-company:hover b{background:var(--yellow)}
+.dr-feed>.driver-funds{padding:14px;background:white;border:1px solid var(--line);border-radius:21px}
+.driver-funds>div[role=status]{padding:12px;text-align:center;color:var(--muted)}
+.driver-funds .error button{font-weight:650}
+dialog:has(.funds-sheet){scroll-padding-top:84px}
+dialog:has(.funds-sheet) .modal-wrap{padding-top:0}
+dialog:has(.funds-sheet) .modal-header{
+  position:sticky;z-index:1;top:0;padding:19px 0 14px;background:white;margin:0
+}
+dialog:has(.funds-sheet) .modal-header .circle{width:44px;height:44px;flex:none}
+dialog:has(.funds-sheet) .modal-header h2{font-size:clamp(21px,5vw,26px)}
+.funds-switch{padding:4px;display:flex;gap:2px;background:var(--surface);border-radius:14px;margin-bottom:18px}
+.funds-switch button{flex:1;min-height:44px;font-size:15px;font-weight:650;border-radius:10px;color:#4d555d}
+.funds-switch button[aria-pressed=true]{color:var(--ink);background:white;box-shadow:0 1px 5px #0d181d18}
+.funds-sheet label{display:block;font-weight:650;font-size:14px}
+.funds-period select,.funds-payment input{
+  display:block;margin-top:6px;color:inherit;font:inherit;font-size:16px;font-weight:500;
+  width:100%;height:47px;background:white;border:1px solid #c7cdd1;padding-inline:11px;border-radius:11px
+}
+.funds-period select:focus-visible{outline:3px solid #1883ac;outline-offset:3px}
+.funds-amount{margin-top:16px;padding:17px 19px;border-radius:16px;color:#154f39;background:#e5f5ed}
+.funds-amount.due{background:#fff2c9;color:#4f410d}
+.funds-amount>span{font-size:15px;font-weight:650}
+.funds-amount strong{font:800 33px/1.22 var(--heading);letter-spacing:-.04em;display:block;margin:3px 0 4px}
+.funds-amount small,.funds-history small,.funds-payment small{display:block;font-size:13px;line-height:1.45}
+.funds-list{margin:17px 0 13px;display:grid;gap:10px;font-size:15px;color:#4b5056}
+.funds-list>div{justify-content:space-between;align-items:baseline}
+.funds-list dd{margin:0;text-align:right;color:var(--ink);font-weight:650}
+.funds-list>div:last-child{border-top:1px solid var(--line);padding-top:12px;color:var(--ink);font-weight:700}
+.modal-wrap .funds-sheet p:not(.error){font-size:14px;line-height:1.5}
+.funds-success,.funds-zero,.funds-left{padding:14px;border-radius:13px;color:var(--ink);margin-top:14px;background:var(--surface)}
+.funds-left{justify-content:space-between}
+.funds-success{background:#e6f6ee;color:#136444}
+.funds-sheet h3{margin:22px 0 8px}
+.funds-payment label{margin:13px 0 6px}
+.funds-method{margin:14px 0;display:grid;grid-template-columns:1.4fr 1fr;gap:8px}
+.funds-method button{justify-content:center;min-height:46px;border-radius:12px;border:1px solid var(--line);font-weight:650;font-size:15px}
+.funds-method button[aria-pressed=true]{background:#fff5d5;border-color:#c99612}
+.funds-payment small,.funds-history small{color:var(--muted)}
+.funds-payment .error{margin-top:8px}
+.funds-payment .primary{margin-top:15px}
+.funds-payment .primary:disabled{cursor:default}
+.funds-history>div{padding:13px 0;border-top:1px solid var(--line);font-size:14px}
+.funds-history>div>div:first-child{justify-content:space-between;flex-wrap:wrap;font-size:17px}
+.funds-history small{margin:5px 0}
+.funds-status{padding:5px 10px;border-radius:30px;font-size:12px;font-weight:700}
+.funds-status.pending{background:#fff2ca;color:#804b00}
+.funds-status.rejected{background:#ffecec;color:#a82c2e}
+.funds-status.confirmed{background:#e2f5eb;color:#166344}
+.funds-refresh{font-size:14px;font-weight:650;min-height:44px;margin:9px auto 0}
+.funds-refresh:hover{text-decoration:underline;text-underline-offset:3px}
+@media(max-width:760px){
+  .dr-profile .driver-funds{margin-top:0}
+}
+@media(max-width:600px),(max-height:520px){
+  dialog:has(.funds-sheet){
+    width:100%;max-height:calc(100dvh - max(12px,env(safe-area-inset-top)));
+    margin:auto auto 0;border-radius:22px 22px 0 0;
+  }
+  dialog:has(.funds-sheet) .modal-wrap{padding:0 max(16px,5vw) calc(18px + env(safe-area-inset-bottom))}
+  dialog:has(.funds-sheet) .modal-header{padding-block:12px}
+}
+@media(max-width:380px),(min-width:761px) and (max-width:900px){
+  .driver-funds .funds-overview,.driver-funds .funds-company{padding:11px 10px}
+  .funds-stats strong,.funds-company strong{font-size:17px}
+  .funds-company b{font-size:12px;padding:9px}
+}
+@media(max-width:380px) {
+  .funds-switch button,.funds-list,.funds-method button{font-size:14px}
+  .funds-amount strong{font-size:30px}
+}

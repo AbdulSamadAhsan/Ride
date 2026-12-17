@@ -1,0 +1,37 @@
+.pickup-settings,.pin-choice,.pickup-hint,.pickup-code,.pickup-pin-notice,.pickup-instruction,.start-pin>div,.start-pin label,.pickup-code b,.pickup-settings b{display:flex;align-items:center;gap:10px}
+.pickup-settings{width:100%;text-align:left;padding:13px 0;border-bottom:1px solid var(--line);font-size:15px}
+.pickup-settings>span,.pin-choice>span{flex:1;min-width:0}
+.pickup-settings strong,.pin-choice strong{font-weight:650}
+.pickup-settings small,.pin-choice small,.pickup-code span,.pickup-instruction span{display:block;line-height:1.42;margin-top:3px;font-size:13px;color:var(--muted)}
+.pickup-settings small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pickup-settings:hover strong{text-decoration:underline}
+.pickup-settings b{flex:none;border-radius:18px;background:#e2f5eb;color:#116247;gap:4px;font-size:12px;padding:5px 8px}
+.pickup-form label{font-weight:650;font-size:15px}
+.pickup-form textarea{display:block;resize:vertical;width:100%;font:inherit;font-size:16px;line-height:1.45;min-height:80px;color:var(--ink);margin-top:7px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px}
+.pickup-hint{justify-content:space-between;align-items:flex-start;font-size:13px;color:var(--muted);margin:7px 0 20px}
+.pin-choice{border-top:1px solid var(--line);padding:19px 0 3px;align-items:flex-start;cursor:pointer}
+.pin-choice small{font-size:14px;font-weight:400}
+.pin-choice input{appearance:none;border-radius:24px;background:#d9dce0;cursor:pointer;margin:0;width:42px;height:25px;padding:3px;flex:none}
+.pin-choice input:checked{background:var(--ink)}
+.pin-choice input:before{content:'';display:block;width:19px;height:19px;border-radius:50%;background:white;box-shadow:0 1px 4px #0002}
+.pin-choice input:checked:before{transform:translateX(17px);background:#ffc832}
+.pickup-instruction,.pickup-code{border-radius:14px;background:#f4f5f6;margin:12px 0;padding:13px 15px;font-size:14px;overflow-wrap:anywhere}
+.pickup-instruction{align-items:flex-start}
+.pickup-instruction span{color:var(--ink);font-size:14px;white-space:pre-wrap}
+.pickup-code{justify-content:space-between;background:#fff4cf;color:#5e4300;flex-wrap:wrap}
+.pickup-code div{flex:1 1 120px}
+.pickup-code span{color:#635433}
+.pickup-code b,.pickup-pin-notice,.start-pin label{gap:6px;font-weight:650}
+.pickup-code strong,.start-pin input{font-variant-numeric:tabular-nums;font-size:24px;font-weight:800;letter-spacing:.15em;background:white;padding:7px 8px 7px 12px;border-radius:10px;color:var(--ink)}
+.pickup-pin-notice{color:#655018;font-size:14px;margin:13px 0}
+.start-pin{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+.start-pin>div{justify-content:space-between;font-size:15px}
+.start-pin input{width:110px;text-align:center;border:1px solid #c1c7ca}
+.start-pin input::placeholder{font-weight:500;color:#989ea5}
+.start-pin p{font-size:14px;margin:7px 0 0}
+@media(max-width:365px){
+  .pickup-settings,.pin-choice{gap:6px;font-size:14px}
+  .pickup-settings b{padding:4px 6px}
+  .pickup-code,.pickup-instruction{padding:12px}
+  .pickup-code strong{font-size:21px}
+}

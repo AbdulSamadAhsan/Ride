@@ -1,0 +1,30 @@
+.incoming-call {
+  min-height:100vh;
+  min-height:100dvh;
+  padding:clamp(20px,5vw,40px);
+  display:grid;
+  grid-template-rows:auto 1fr;
+  justify-items:center;
+  background:var(--surface);
+}
+.incoming-call section {
+  align-self:center;
+  width:min(100%,400px);
+  margin:28px auto;
+  padding:clamp(24px,6vw,36px);
+  background:white;
+  border:1px solid var(--line);
+  border-radius:24px;
+  text-align:center;
+}
+.incoming-call-icon {
+  width:60px;
+  height:60px;
+  border-radius:50%;
+  background:var(--surface);
+  display:inline-grid;
+  place-items:center;
+  margin-bottom:18px;
+}
+.incoming-call h1 {font-size:clamp(25px,6vw,30px);letter-spacing:-.04em}
+.incoming-call p {font-size:15px;margin-top:10px}

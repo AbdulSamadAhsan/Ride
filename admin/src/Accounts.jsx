@@ -1,0 +1,187 @@
+import { useEffect, useRef, useState } from 'react'
+import { CarFront, ChevronLeft, ChevronRight, CircleAlert, Inbox, LoaderCircle, Search, SquareCheck, UserRound, Wallet, X } from 'lucide-react'
+import { AccessError, adminAccounts, setSuspension } from './client.js'
+import { Dialog } from './Dialog.jsx'
+import { matches, money, ref, stamp } from './model.js'
+import { WalletCredit } from './WalletCredit.jsx'
+import './accounts.css'
+
+const pageSize=12
+const expired='Your session ended. Sign in again.'
+const roleName=(account)=>account.role==='driver'?'Driver':'Rider'
+
+function Identity({account}) {
+  const Icon=account.role==='driver'?CarFront:UserRound
+  return <div className="access-identity">
+    <span className={'access-icon '+account.role}><Icon size={19} aria-hidden/></span>
+    <div><b dir="auto">{account.name}</b><small dir="ltr">{account.email}</small></div>
+  </div>
+}
+
+function AccessDialog({account,access,logout,close,updated}) {
+  const suspend=!account.suspended
+  const [reason,setReason]=useState('')
+  const [error,setError]=useState('')
+  const [busy,setBusy]=useState(false)
+  const sending=useRef(false)
+  const note=reason.replace(/[\x00-\x1f\x7f-\x9f]+/g,' ').trim()
+  const valid=!suspend||note.length>=3
+  async function submit(event) {
+    event.preventDefault()
+    if(!valid||sending.current) return
+    sending.current=true
+    setBusy(true)
+    setError('')
+    try {
+      const next=await setSuspension(access,{role:account.role,accountId:account.id,suspended:suspend,
+        ...(suspend&&{reason:note})})
+      const target=next.find(item=>item.id===account.id&&item.role===account.role)
+      if(target?.suspended!==suspend) throw new Error('Couldn’t verify the change. Refresh accounts before trying again.')
+      updated(next)
+    } catch(e) {
+      if(e instanceof AccessError) logout(expired)
+      else setError((e).message)
+    } finally {
+      sending.current=false
+      setBusy(false)
+    }
+  }
+  return <Dialog title={suspend?'Suspend account':'Restore account'} busy={busy} close={()=>close(!!error)}>
+    <form className="access-form" onSubmit={submit} aria-busy={busy}>
+      <div className="access-summary">
+        <Identity account={account}/>
+        <small>{roleName(account)} · {ref(account.id)}{account.plate&&' · '+account.plate}</small>
+      </div>
+      {suspend?<>
+        <p>This {roleName(account).toLowerCase()} can still finish an existing trip. Suspension blocks other sign-ins,
+          profile changes and {account.role==='driver'?'new ride requests':'new bookings and wallet top-ups'}.</p>
+        <label>Suspension reason
+          <textarea value={reason} required minLength={3} maxLength={200} disabled={busy} autoComplete="off"
+            rows={3} dir="auto" aria-describedby="access-hint" onChange={e=>setReason(e.target.value)}/>
+        </label>
+        <small id="access-hint">Visible only to admins · 3–200 characters</small>
+      </>:<>
+        {account.reason&&<p><b>Suspension reason</b><br/><bdi>{account.reason}</bdi></p>}
+        <p>This {roleName(account).toLowerCase()} can sign in again and {account.role==='driver'?'accept':'book'} new rides.</p>
+      </>}
+      {error&&<p className="form-error" role="alert">{error}</p>}
+      <div className="access-actions">
+        <button className="secondary" type="button" disabled={busy} onClick={()=>close(!!error)}>{error?'Close & refresh':'Cancel'}</button>
+        <button className={'primary'+(suspend?' access-danger':'')} type="submit" disabled={busy||!valid}>
+          {busy?'Saving…':suspend?'Suspend account':'Restore account'}
+        </button>
+      </div>
+    </form>
+  </Dialog>
+}
+
+export function Accounts({access,logout,refreshKey,initialRole='',onWalletChange}) {
+  const [accounts,setAccounts]=useState([])
+  const [selected,setSelected]=useState()
+  const [recipient,setRecipient]=useState()
+  const [loading,setLoading]=useState(true)
+  const [error,setError]=useState('')
+  const [success,setSuccess]=useState('')
+  const [retry,setRetry]=useState(0)
+  const [role,setRole]=useState(initialRole)
+  const [status,setStatus]=useState('')
+  const [query,setQuery]=useState('')
+  const [offset,setOffset]=useState(0)
+  useEffect(()=>{
+    let cancelled=false
+    setLoading(true)
+    setError('')
+    setSuccess('')
+    adminAccounts(access).then(rows=>{
+      if(!cancelled) setAccounts(rows)
+    }).catch(e=>{
+      if(cancelled) return
+      if(e instanceof AccessError) logout(expired)
+      else setError((e).message)
+    }).finally(()=>{if(!cancelled) setLoading(false)})
+    return ()=>{cancelled=true}
+  },[access,refreshKey,retry])
+  useEffect(()=>{
+    if(!success) return
+    const timeout=setTimeout(()=>setSuccess(''),5500)
+    return ()=>clearTimeout(timeout)
+  },[success])
+  const rows=accounts.filter(a=>(!role||a.role===role)&&(!status||a.suspended===(status==='suspended'))&&
+    matches(query,a.name,a.email,a.plate,a.id,ref(a.id)))
+  const first=Math.max(0,Math.min(offset,Math.floor((rows.length-1)/pageSize)*pageSize))
+  const filtered=!!(query||role||status)
+  const visible=rows.slice(first,first+pageSize)
+  return <>
+    {success&&<div className="flash access-feedback" role="status"><SquareCheck size={17}/>{success}</div>}
+    {error&&<div className="flash warn" role="alert"><CircleAlert size={17}/>
+      {accounts.length>0&&'Showing the last available accounts. '}{error}
+      <button onClick={()=>setRetry(n=>n+1)}>Retry</button>
+    </div>}
+    <section className="panel access-list" aria-label="Registered accounts" aria-busy={loading}>
+      <div className="filters">
+        <label className="search"><Search size={18}/><input aria-label="Search accounts" type="search" value={query}
+          placeholder="Name, email, plate or ID" onChange={e=>{setQuery(e.target.value);setOffset(0)}}/></label>
+        <select aria-label="Account role" value={role} onChange={e=>{setRole(e.target.value);setOffset(0)}}>
+          <option value="">All roles</option><option value="rider">Riders</option><option value="driver">Drivers</option>
+        </select>
+        <select aria-label="Account status" value={status} onChange={e=>{setStatus(e.target.value);setOffset(0)}}>
+          <option value="">All statuses</option><option value="active">Active</option><option value="suspended">Suspended</option>
+        </select>
+      </div>
+      {loading?<div className="empty" role="status"><LoaderCircle size={23} className="spin"/>Loading accounts…</div>:<>
+        {filtered&&<div className="results">{rows.length} {rows.length===1?'result':'results'}
+          <button onClick={()=>{setQuery('');setRole('');setStatus('');setOffset(0)}}>Clear filters <X size={13}/></button>
+        </div>}
+        {!rows.length?<div className="empty"><Inbox size={27}/>{error?'Accounts unavailable.':filtered?'No matching accounts.':'No registered accounts yet.'}</div>:<>
+          <div className="access-grid thead" aria-hidden><span>Account</span><span>Role</span><span>Access</span><span/></div>
+          {visible.map(a=><article key={a.role+a.id} className="access-grid" aria-label={roleName(a)+' '+a.email}>
+            <Identity account={a}/>
+            <div className="access-role">{roleName(a)} · {ref(a.id)}{a.plate&&<small>{a.plate}</small>}</div>
+            <div className="access-state">
+              <span className={'status '+(a.suspended?'s-rejected':'s-confirmed')}>{a.suspended?'Suspended':'Active'}</span>
+              <small>{a.changedAt?(a.suspended?'Suspended ':'Restored ')+stamp(a.changedAt):'Joined '+stamp(a.createdAt)}</small>
+            </div>
+            <div className="account-buttons">
+              {a.role==='rider' && !a.suspended && <button type="button" className="primary" disabled={!!error}
+                aria-haspopup="dialog" aria-label={'Top up wallet for '+a.email} onClick={()=>setRecipient(a)}>
+                <Wallet size={16} aria-hidden/>Top up wallet
+              </button>}
+              <button type="button" className="secondary" disabled={!!error} aria-haspopup="dialog"
+                aria-label={(a.suspended?'Restore ':'Suspend ')+a.email} onClick={()=>setSelected(a)}>
+                {a.suspended?'Restore':'Suspend'}
+              </button>
+            </div>
+            {a.suspended&&a.reason&&<p className="access-reason"><b>Reason</b> · <bdi>{a.reason}</bdi></p>}
+          </article>)}
+          <div className="pagination">
+            <span>{first+1}–{first+visible.length} of {rows.length}</span>
+            <button className="icon" disabled={!first} aria-label="Previous page" onClick={()=>setOffset(first-pageSize)}><ChevronLeft size={17}/></button>
+            <button className="icon" disabled={first+pageSize>=rows.length} aria-label="Next page" onClick={()=>setOffset(first+pageSize)}><ChevronRight size={17}/></button>
+          </div>
+        </>}
+      </>}
+    </section>
+    {recipient && <WalletCredit account={recipient} access={access} logout={logout}
+      close={refresh=>{
+        setRecipient(undefined)
+        if (refresh) {setRetry(n=>n+1);onWalletChange()}
+      }}
+      credited={({credit,walletBalanceCents})=>{
+        setSuccess('Added '+money(credit.amountCents)+' to '+recipient.email+'. Available balance '+money(walletBalanceCents)+' · '+credit.reference)
+        setRecipient(undefined)
+        onWalletChange(credit)
+        window.scrollTo(0,0)
+      }}>
+      <Identity account={recipient}/>
+      <small>Rider · {ref(recipient.id)}</small>
+    </WalletCredit>}
+    {selected&&<AccessDialog account={selected} access={access} logout={logout}
+      close={refresh=>{setSelected(undefined);if(refresh) setRetry(n=>n+1)}}
+      updated={next=>{
+        setAccounts(next)
+        setSuccess(selected.email+(selected.suspended?' restored.':' suspended.'))
+        setSelected(undefined)
+        window.scrollTo(0,0)
+      }}/>}
+  </>
+}

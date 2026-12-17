@@ -1,0 +1,128 @@
+.review-panel {
+  font-size:14px;
+  line-height:1.45;
+  color:var(--ink);
+  overflow-wrap:anywhere;
+  container:review / inline-size;
+}
+.review-panel strong,.review-panel legend,.review-reason label {font-weight:700}
+.review-panel p {margin:0;color:var(--muted);font-size:14px;line-height:1.5}
+.review-summary {
+  display:grid;
+  grid-template-columns:auto minmax(0,1fr) minmax(0,auto);
+  align-items:center;
+  gap:12px;
+  background:#f6f7f5;
+  border-radius:14px;
+  padding:16px;
+}
+.review-symbol {
+  display:grid;
+  place-items:center;
+  width:40px;
+  height:40px;
+  border-radius:50%;
+  background:#fff0bc;
+}
+.review-summary strong {display:block;font-size:16px;line-height:1.25}
+.review-summary div span {display:block;font-size:13px;color:var(--muted);margin-top:4px}
+.review-sum {text-align:right;font-variant-numeric:tabular-nums}
+.review-sum strong {font-size:19px;letter-spacing:-.03em}
+.review-facts {
+  display:grid;
+  gap:10px;
+  margin:0;
+  padding:18px 0;
+  border-bottom:1px solid var(--line);
+}
+.review-facts div {display:flex;gap:4px 12px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+.review-facts dt {color:var(--muted)}
+.review-facts dd {
+  margin:0 0 0 auto;
+  text-align:right;
+  font-weight:600;
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  justify-content:flex-end;
+  gap:5px 10px;
+}
+.review-facts time {font-weight:500;color:var(--muted);font-size:13px}
+.review-status {
+  display:inline-block;
+  padding:4px 10px;
+  background:#f0f2f1;
+  border-radius:20px;
+  font-weight:650;
+  font-size:12px;
+  line-height:1.4;
+}
+.review-pending,.review-open {background:#fff3ce;color:#805401}
+.review-confirmed,.review-supported,.review-returned {background:#e5f5ed;color:#126446}
+.review-rejected,.review-false {background:#feebea;color:#a02b28}
+.review-records,.review-panel form {display:grid;gap:16px;padding-top:18px}
+.review-records p {white-space:pre-wrap;margin-top:3px;color:#4f5550}
+.review-assessment {background:#f2f6f3;padding:12px 14px;border-radius:12px}
+.review-assessment strong {display:flex;align-items:center;gap:7px;color:#275c47}
+.review-panel fieldset {border:0;padding:0;min-width:0;margin:0}
+.review-panel legend {margin:0 0 8px;padding:0}
+.review-options {display:flex;flex-wrap:wrap;gap:7px}
+.review-options label {
+  display:flex;
+  gap:7px;
+  align-items:center;
+  justify-content:center;
+  padding:8px 11px;
+  min-height:44px;
+  flex:1 1 auto;
+  border:1px solid #d6d9d6;
+  border-radius:10px;
+  cursor:pointer;
+  font-size:13px;
+  font-weight:600;
+}
+.review-options label:has(:checked) {border-color:#be8a07;background:#fff8e0}
+.review-options label:has(:focus-visible) {outline:2px solid var(--green);outline-offset:2px}
+.review-panel input[type=radio],.review-panel input[type=checkbox] {
+  margin:0;
+  flex:0 0 16px;
+  height:16px;
+  width:16px;
+  accent-color:var(--ink);
+}
+.review-check {display:flex;align-items:flex-start;gap:10px;cursor:pointer}
+.review-panel .review-check input {margin-top:2px}
+.review-reason {display:grid;grid-template-columns:1fr auto;gap:7px}
+.review-reason span {color:var(--muted);font-size:12px;align-self:center}
+.review-reason textarea {
+  grid-column:1 / -1;
+  resize:vertical;
+  width:100%;
+  padding:10px 12px;
+  min-height:76px;
+  border:1px solid #d6d9d6;
+  border-radius:10px;
+  background:white;
+  font:inherit;
+  color:inherit;
+}
+.review-reason textarea:focus {outline:2px solid var(--green);outline-offset:1px}
+.review-reason p {grid-column:1 / -1;font-size:13px}
+.review-actions {display:flex;align-items:center;justify-content:flex-end;gap:9px;flex-wrap:wrap}
+.review-panel>.review-actions {margin-top:18px}
+.review-actions button {min-height:44px}
+.review-actions .primary.review-reject {background:#ae332b;color:white}
+.review-actions .primary.review-reject:hover:enabled {background:#8a2721}
+.review-actions button:disabled {cursor:default;opacity:.5}
+@container review (max-width:415px) {
+  .review-summary {padding:13px;gap:10px}
+  .review-summary strong {font-size:15px}
+  .review-options {display:grid;grid-template-columns:1fr}
+  .review-options label {justify-content:flex-start;font-size:14px;gap:9px}
+  .review-reason textarea {font-size:16px}
+}
+@container review (max-width:330px) {
+  .review-symbol {display:none}
+  .review-summary {grid-template-columns:minmax(0,1fr) minmax(0,auto)}
+  .review-actions button {width:100%}
+}

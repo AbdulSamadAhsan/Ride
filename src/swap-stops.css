@@ -1,0 +1,28 @@
+.swap-stops{margin-top:10px;font-size:14px}
+.swap-pairs,.swap-pairs button{display:flex;align-items:center;gap:7px}
+.swap-pairs{flex-wrap:wrap;font-weight:650}
+.swap-pairs>span{margin-right:auto;padding-right:5px}
+.swap-pairs button{
+  justify-content:center;min-width:56px;min-height:44px;flex:1;max-width:85px;
+  color:#153e34;border:1px solid #c9ded5;border-radius:12px;background:#eff8f4;
+  font-weight:700;font-variant-numeric:tabular-nums
+}
+.swap-pairs button:only-child{max-width:none}
+.swap-pairs+.swap-pairs{margin-top:6px}
+.swap-pairs button.swap-single,.swap-pairs button.swap-reverse{flex:1 1 auto;min-width:max-content;max-width:none;padding:0 8px}
+.swap-pairs button.swap-reverse{background:white;color:#333;border-color:#dedede}
+.swap-pairs button.swap-reverse.full{flex-basis:100%}
+.swap-pairs button span{margin-right:6px}
+.swap-pairs button:hover{background:#e0f1e9;border-color:#9ac4af}
+.swap-pairs button:active{background:#153e34;color:white}
+.swap-pairs button:disabled{opacity:.6;cursor:wait}
+.swap-announcement{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+.swap-error,.swap-summary{display:block;margin-top:8px;line-height:1.45;font-size:13px}
+.swap-error{color:#ad3129}
+.swap-summary{color:#116247;font-weight:650;font-variant-numeric:tabular-nums}
+.rs-side .swap-stops{margin:-4px 0 15px}
+@media(max-width:380px){
+  .swap-pairs,.swap-pairs button{gap:4px;font-size:13px}
+  .swap-pairs>span{padding-right:0}
+  .swap-pairs button{min-width:50px}
+}

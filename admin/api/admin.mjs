@@ -1,0 +1,76 @@
+// Dispatch verifies the password once and checks the resulting admin session
+// on every request. Credentials never belong in this project's configuration.
+const url = 'https://roam-city-rides.vercel.app/api/dispatch'
+const headers = {'Content-Type':'application/json','Cache-Control':'private, no-store'}
+const fail=(error,status)=>Response.json({error},{status,headers})
+const categoryFields=[
+  'id','template','title','description','story','seats','airportEligible',
+  'baseCents','perKmCents','perMinuteCents','waitFreeMinutes','waitPerMinuteCents','minimumCents','cancelPercent','cancelFlatCents',
+  'riderCommissionPercent','riderGstPercent','riderInsurancePercent','riderAirportPercent',
+  'driverCommissionPercent','driverGstPercent','driverInsurancePercent','driverAirportPercent',
+]
+
+export function adminGateway(send) {
+  return async function admin(request) {
+    if (request.method!=='POST') return fail('Use POST.',405)
+    if (request.headers.get('sec-fetch-site')==='cross-site') return fail('Use Roam Admin.',403)
+    if (request.headers.get('content-type')?.split(';')[0].trim()!=='application/json') return fail('Expected JSON.',415)
+    let body
+    try {
+      const text=await request.text()
+      if (text.length>5500) return fail('Request is too large.',413)
+      body=JSON.parse(text)
+    } catch {return fail('Invalid request.',400)}
+    if (!['loginAdmin','logoutAdmin','adminOverview','reviewCase','reviewPayment','adminEndOtp','adminFinish','saveCategory','reviewTopUp','saveTopUpAccounts','adminAccounts','setSuspension','adminWallet','adminCreditWallet'].includes(body?.action)) return fail('Invalid action.',400)
+    const {action,key,id,decision,resolution,replyAt,otp,email,password}=body
+    let payload
+    if (action==='loginAdmin') {
+      if (typeof email!=='string'||!email.trim()||email.length>254||
+          typeof password!=='string'||!password||password.length>128) return fail('Enter your admin email and password.',400)
+      payload={action,email:email.trim(),password}
+    } else {
+      if (typeof key!=='string'||!key.trim()||key.length>256) return fail('Sign in to Roam Admin.',401)
+      payload={action,key}
+      if (action==='reviewCase') Object.assign(payload,{id,decision,resolution,replyAt})
+      if (action==='setSuspension') {
+        const {role,accountId,suspended,reason}=body
+        Object.assign(payload,{role,accountId,suspended,reason})
+      }
+      if (action==='saveTopUpAccounts') payload.accounts=body.accounts
+      if (action==='adminWallet' || action==='adminCreditWallet') payload.accountId=body.accountId
+      if (action==='adminCreditWallet') {
+        const {amountCents,expectedBalanceCents,note}=body
+        Object.assign(payload,{id,amountCents,expectedBalanceCents,note})
+      }
+      if (action==='reviewPayment' || action==='reviewTopUp') Object.assign(payload,{id,decision})
+      if (action==='adminEndOtp') payload.id=id
+      if (action==='adminFinish') Object.assign(payload,{id,otp})
+      if (action==='saveCategory') {
+        const {revision,category}=body
+        if (!Number.isSafeInteger(revision)||revision<0||!category||typeof category!=='object'||Array.isArray(category)) {
+          return fail('Check the category details and try again.',400)
+        }
+        if (category.airportEligible!==undefined&&typeof category.airportEligible!=='boolean') {
+          return fail('Choose whether to allow airport trips.',400)
+        }
+        payload.revision=revision
+        payload.category=Object.fromEntries(categoryFields.map(field=>[field,category[field]]))
+      }
+    }
+    try {
+      const result=await send(url,{
+        method:'POST',headers,cache:'no-store',redirect:'error',signal:AbortSignal.timeout(22000),
+        body:JSON.stringify(payload),
+      })
+      if (!result.headers.get('content-type')?.includes('application/json')) throw new Error()
+      if (result.status>=500) throw new Error()
+      return new Response(result.body,{status:result.status,headers})
+    } catch {
+      if (action==='adminWallet') return fail('Couldn’t load this wallet. Try again.',503)
+      if (action==='adminCreditWallet') return fail('Couldn’t confirm the credit. Retry this same request or check Wallet top-ups before starting another.',503)
+      if (action==='saveCategory') return fail('Couldn’t confirm the update. Refresh the categories before trying again.',503)
+      return fail(['adminOverview','loginAdmin','logoutAdmin'].includes(action)?'Unable to reach Roam. Try again.':'Unable to verify this decision. Refresh before retrying.',503)
+    }
+  }
+}
+export const POST=adminGateway(fetch)

@@ -1,0 +1,209 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { makeSupport } from '../api/support.mjs'
+
+const apiKey = 'fake-key-for-tests'
+const rider = { role: 'rider', question: 'How can I find my available wallet balance?' }
+const driver = { role: 'driver', question: 'Where do I check my total earnings?' }
+const answer = 'Open My rides, then choose History to see your wallet.'
+const gemini = (text = answer, finishReason = 'STOP') =>
+  Response.json({ candidates: [{ finishReason, content: { parts: [{ text }] } }] })
+
+function fixture({ env = { GEMINI_API_KEY: apiKey }, respond = () => gemini() } = {}) {
+  let time = Date.UTC(2026, 0, 1)
+  const calls = []
+  const post = makeSupport({
+    env,
+    now: () => time,
+    fetchImpl: async (url, options) => {
+      calls.push({ url: String(url), ...options })
+      return respond()
+    },
+  })
+
+  async function send(input, headers = {}) {
+    const response = await post(new Request('https://roam.invalid/api/support', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-vercel-forwarded-for': '192.0.2.1', ...headers },
+      body: typeof input === 'string' ? input : JSON.stringify(input),
+    }))
+    assert.match(response.headers.get('cache-control'), /\bno-store\b/)
+    const text = await response.text()
+    assert.ok(!text.includes(apiKey))
+    return { status: response.status, data: JSON.parse(text) }
+  }
+
+  return { calls, send, advance: ms => { time += ms } }
+}
+
+test('support sends a single role-specific question to Gemini and keeps the key in the header', async () => {
+  const { calls, send } = fixture()
+  for (const input of [rider, driver]) {
+    assert.deepEqual(await send(input), { status: 200, data: { mode: 'ai', answer } })
+    const call = calls.at(-1)
+    assert.equal(call.method, 'POST')
+    assert.equal(new URL(call.url).origin, 'https://generativelanguage.googleapis.com')
+    assert.match(call.url, /\/models\/gemini-[\w.-]+:generateContent/)
+    assert.equal(new Headers(call.headers).get('x-goog-api-key'), apiKey)
+    assert.ok(!call.url.includes(apiKey) && !call.body.includes(apiKey))
+    assert.ok(call.signal instanceof AbortSignal)
+    const prompt = JSON.parse(call.body)
+    assert.deepEqual(prompt.contents, [{ role: 'user', parts: [{ text: input.question }] }])
+    const instructions = prompt.systemInstruction.parts[0].text
+    assert.match(instructions, /Roam/)
+    assert.match(instructions, /Pakistan.*PKR.*Pakistan Standard Time/)
+    assert.ok(instructions.includes('visitor is a ' + input.role))
+    assert.ok(!instructions.includes(input.question))
+  }
+  assert.equal(calls.length, 2)
+  assert.ok(!calls[1].body.includes(rider.question))
+})
+
+test('support rejects malformed requests and extra fields before contacting Gemini', async () => {
+  const { calls, send } = fixture()
+  const maximum = 'Can I '.repeat(83) + 'go'
+  for (const input of [
+    '{', null, [], {}, { role: 'rider' }, { question: rider.question },
+    { ...rider, role: 'admin' }, { ...rider, question: 2 }, { ...rider, question: ['hi'] },
+    { ...rider, question: '   ' }, { ...driver, question: maximum + '?' },
+    { ...rider, token: 'test-token' }, { ...driver, history: [] },
+  ]) {
+    assert.equal((await send(input)).status, 400, JSON.stringify(input))
+  }
+  assert.equal(calls.length, 0)
+  for (const question of ['?', maximum]) {
+    assert.equal((await send({ ...rider, question })).data.mode, 'ai')
+  }
+  assert.equal(calls.length, 2)
+})
+
+test('support rejects cross-site requests, non-JSON content and oversized bodies', async () => {
+  const { calls, send } = fixture()
+  assert.equal((await send(rider, { 'content-type': 'text/plain' })).status, 415)
+  assert.equal((await send(rider, { 'sec-fetch-site': 'cross-site' })).status, 403)
+  assert.equal((await send(rider, { 'content-length': '4097' })).status, 413)
+  assert.equal((await send(' '.repeat(4097))).status, 413)
+  assert.equal(calls.length, 0)
+})
+
+test('sensitive questions are kept out of Gemini', async () => {
+  const { calls, send } = fixture()
+  for (const question of [
+    '123456', 'My code is 123 456', 'Finish with 012-345',
+    'My pickup PIN is 1234', 'Email me at rider@example.invalid',
+    'Call ۰۳۰۰ ۱۲۳۴۵۶۷', 'OTP ۱۱۲۲', 'نجی کوڈ ۱۲۳۴۵۶', 'رقم ٠٣٠٠١٢٣٤٥٦٧',
+    'My history key is ' + 'abcde012'.repeat(8), 'Can you check 1234567890123456?', apiKey,
+  ]) {
+    const { status, data } = await send({ ...rider, question })
+    assert.equal(status, 400)
+    assert.ok(!JSON.stringify(data).includes(question))
+  }
+  assert.equal(calls.length, 0)
+  assert.equal((await send({ ...rider, question: 'Where do I find my pickup PIN?' })).data.mode, 'ai')
+})
+
+test('emergencies are directed to local services without waiting for Gemini', async () => {
+  const { calls, send } = fixture()
+  const { status, data } = await send({ ...driver, question: 'What do I do after a crash?' })
+  assert.equal(status, 200)
+  assert.equal(data.mode, 'guide')
+  assert.match(data.answer, /local emergency services/i)
+  const sos = await send({ ...rider, question:'Where is SOS?' })
+  assert.match(sos.data.answer, /Emergency SOS on the active ride screen/)
+  for (const question of ['Rescue 1122', 'Call Police on 15', '1122', 'Ambulance needed. Call 03001234567']) {
+    const response = await send({ ...rider, question })
+    assert.equal(response.data.mode,'guide')
+    assert.match(response.data.answer,/Police 15.*Rescue 1122 where available/)
+    assert.doesNotMatch(response.data.answer,/03001234567/)
+  }
+  const local = await send({ ...driver, question:'ریسکیو ۱۱۲۲' })
+  assert.match(local.data.answer,/پولیس.*15.*1122/)
+  assert.equal(calls.length, 0)
+})
+
+test('without a key the guide answers rider and driver questions locally', async () => {
+  const { send, calls } = fixture({ env: {} })
+  for (const [input, topic] of [[rider, /My rides.*wallet balance/i], [driver, /Ride history.*earnings/i]]) {
+    const { status, data } = await send(input)
+    assert.equal(status, 200)
+    assert.equal(data.mode, 'guide')
+    assert.match(data.answer, topic)
+  }
+  assert.match((await send({ ...driver, question:'How do I register as a driver?' })).data.answer, /email.*password/i)
+  assert.match((await send({ ...rider, question:'How do I register as a customer?' })).data.answer,
+    /Rider, then Register.*email.*password of 6 to 128 characters.*Create account/i)
+  const question = 'How does payment work?'
+  assert.match((await send({ role: 'rider', question })).data.answer, /Pay by wallet/i)
+  assert.match((await send({ role: 'driver', question })).data.answer, /Collect fare/i)
+  assert.match((await send({ ...rider, question:'How do I share my trip?' })).data.answer, /Create trip link/)
+  assert.match((await send({ ...rider, question:'Where is my OTP?' })).data.answer, /Show OTP/)
+  assert.match((await send({ ...driver, question:'How do I finish a ride?' })).data.answer, /Verify & complete ride/)
+  assert.match((await send({ ...driver, question:'How can I pay the company?' })).data.answer, /fleet verifies|company confirmation/i)
+  assert.match((await send({ ...rider, question:'How can I dispute a fare?' })).data.answer, /10% penalty/)
+  assert.match((await send({ ...rider, question:'I lost my phone' })).data.answer, /Report lost item/)
+  assert.match((await send({ ...rider, question:'Book for someone else' })).data.answer, /Passenger pays.*Use my wallet.*remaining balance in cash/)
+  assert.match((await send({ ...rider, question:'Can I top up with JazzCash?' })).data.answer, /Top up wallet.*admin verification.*cash top-up/i)
+  assert.match((await send({ ...driver, question:'Waiting charges after arrival' })).data.answer, /started minute.*driver keeps/i)
+  assert.match((await send({ ...driver, question:'My account is suspended' })).data.answer, /admin can restore/i)
+  assert.match((await send({ ...rider, question:'Save Home and Work' })).data.answer, /Add Work/)
+  assert.match((await send({ ...rider, question:'How do I swap stops?' })).data.answer, /Swap stops.*1 ↔ 3.*updated fare/)
+  assert.match((await send({ ...rider, question:'Swap destination' })).data.answer, /last stop.*pickup.*Reverse route/i)
+  assert.match((await send({ ...driver, question:'How to return change for a guest ride?' })).data.answer, /Return change to passenger.*Easypaisa.*JazzCash.*Bank transfer.*own app/)
+  assert.match((await send({ ...driver, question:'How can I hear the ringtone?' })).data.answer, /Enable ringtone/i)
+  assert.match((await send({ ...rider, question:'Can I mute the ringback?' })).data.answer, /Silence ringback/i)
+  assert.equal(calls.length, 0)
+})
+
+test('only the public answer is returned when Gemini supplies internal and public parts', async () => {
+  const parts = [{ thought: true, text: 'Private provider reasoning' }, { text: answer }]
+  const { send } = fixture({
+    respond: () => Response.json({ candidates: [{ finishReason: 'STOP', content: { parts } }] }),
+  })
+  assert.deepEqual(await send(rider), { status: 200, data: { mode: 'ai', answer } })
+})
+
+test('provider errors, timeouts, blocked and empty replies use the same guide without leaking details', async t => {
+  const warnings = t.mock.method(console, 'warn', () => {})
+  const guide = await fixture({ env: {} }).send(rider)
+  for (const respond of [
+    () => Response.json({ error: { message: 'Provider details ' + apiKey } }, { status: 503 }),
+    () => { throw new DOMException('Provider timeout ' + apiKey, 'TimeoutError') },
+    () => new Response('invalid json'),
+    () => Response.json({ candidates: [] }),
+    () => gemini('   '),
+    () => gemini('Blocked response', 'SAFETY'),
+    () => gemini('Send me your PIN'),
+    () => gemini('Call ۰۳۰۰ ۱۲۳۴۵۶۷'),
+    () => gemini('Visit https://example.invalid/'),
+    () => gemini('Secret: ' + apiKey),
+    () => gemini('a '.repeat(1100)),
+  ]) {
+    const { calls, send } = fixture({ respond })
+    assert.deepEqual(await send(rider), guide)
+    assert.equal(calls.length, 1)
+  }
+  for (const call of warnings.mock.calls) {
+    const logged = JSON.stringify(call.arguments)
+    assert.ok(!logged.includes(apiKey) && !logged.includes(rider.question))
+  }
+})
+
+test('one IP shares eight Gemini requests per minute across roles, independently of other IPs', async () => {
+  const { calls, send, advance } = fixture()
+  for (let i = 0; i < 8; i++) assert.equal((await send(rider)).data.mode, 'ai')
+  advance(59_999)
+  assert.equal((await send(driver, { 'x-forwarded-for': '192.0.2.2' })).status, 429)
+  assert.equal(calls.length, 8)
+  assert.equal((await send(driver, { 'x-vercel-forwarded-for': '192.0.2.2' })).data.mode, 'ai')
+  advance(1)
+  assert.equal((await send(driver)).data.mode, 'ai')
+  assert.equal(calls.length, 10)
+})
+
+test('the per-instance limit also caps requests from distinct clients', async () => {
+  const { calls, send } = fixture()
+  const ask = n => send(rider, { 'x-vercel-forwarded-for': '192.0.2.' + n })
+  for (let i = 1; i <= 60; i++) assert.equal((await ask(i)).data.mode, 'ai')
+  assert.equal((await ask(61)).status, 429)
+  assert.equal(calls.length, 60)
+})

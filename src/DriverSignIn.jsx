@@ -1,0 +1,138 @@
+import { useEffect, useState } from 'react'
+import { ArrowRight, Eye, EyeOff, History, LockKeyhole, Mail, RefreshCw } from 'lucide-react'
+import { dispatch } from './dispatch.js'
+import { driverToken, loadDriver, publicDriver, validPlate } from './profiles.js'
+import { LegacyDriverKey } from './HistoryAccess.jsx'
+import { vehicles } from './rides.js'
+
+export function DriverSignIn({onConnect,suggested,initialError}) {
+  const [register,setRegister]=useState(false)
+  const [showPassword,setShowPassword]=useState(false)
+  const [pending,setPending]=useState()
+  const [error,setError]=useState(initialError)
+  const [plate,setPlate]=useState('')
+  const [name,setName]=useState('')
+  const [car,setCar]=useState('')
+  const [selected,setSelected]=useState()
+  const [saved,setSaved]=useState()
+  const [fileToken,setFileToken]=useState()
+  const vehicle=selected ?? suggested ?? 0
+
+  useEffect(()=>{
+    if (!register || !validPlate(plate)) return
+    let cancelled=false
+    driverToken(plate).then(token=>{
+      const profile=token && loadDriver(token)
+      if (!cancelled && profile) setSaved(publicDriver(profile))
+    }).catch(()=>{/* Registration checks storage again before linking a history. */})
+    return ()=>{cancelled=true}
+  },[plate,register])
+
+  function switchMode(next) {
+    if (pending || next===register) return
+    setRegister(next)
+    setFileToken(undefined)
+    setError('')
+    setShowPassword(false)
+  }
+
+  async function submit(event) {
+    event.preventDefault()
+    if (pending) return
+    const form=event.currentTarget
+    const data=new FormData(form)
+    const email=String(data.get('email') ?? '').trim()
+    const password=String(data.get('password') ?? '')
+    const historyOnly=!register && (event.nativeEvent).submitter?.getAttribute('value')==='history'
+    const driver={name:name.trim(),plate:plate.trim().toUpperCase(),car:car.trim(),vehicle}
+    if (register) {
+      if (password.trim().length<6 || password.length>128) return setError('Use at least 6 characters, excluding spaces at the start and end.')
+      if (!driver.name || !driver.car) return setError('Enter your first name and vehicle details.')
+      if (!validPlate(driver.plate)) return setError('Use only letters, numbers, spaces and hyphens for the number plate.')
+      if (!fileToken && form.querySelector('input[type=file]')?.files?.length) {
+        return setError('Open your history file before registering so we can link your previous rides.')
+      }
+    }
+    setError('')
+    setPending(historyOnly?'history':'online')
+    setShowPassword(false)
+    try {
+      const legacyToken=register ? fileToken ?? await driverToken(driver.plate) : undefined
+      const result=register
+        ? await dispatch({action:'registerDriver',email,password,driver,legacyToken})
+        : await dispatch({action:'loginDriver',email,password})
+      form.reset()
+      // Only device-local fields come from the old profile. All details
+      // visible to riders come from the newly authenticated account.
+      const local=loadDriver(result.token) ?? (legacyToken ? loadDriver(legacyToken) : undefined)
+      onConnect({...result,driver:{...local,...publicDriver(result.driver)}},historyOnly)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Couldn’t sign in. Please try again.')
+    } finally {
+      setPending(undefined)
+    }
+  }
+
+  return <main className="dr-welcome">
+    <div className="wrap">
+      <form className="dr-sign-in" onSubmit={submit} onChange={()=>setError('')} aria-busy={!!pending}>
+        <h1>Drive with Roam</h1>
+        <p>{register?'Create a driver account for your vehicle.':'Sign in to receive ride requests or view past trips.'}</p>
+        <div className="dr-auth-switch" role="group" aria-label="Driver account">
+          <button type="button" disabled={!!pending} aria-pressed={!register} onClick={()=>switchMode(false)}>Sign in</button>
+          <button type="button" disabled={!!pending} aria-pressed={register} onClick={()=>switchMode(true)}>Register</button>
+        </div>
+        <label>Email address
+          <span className="dr-credential"><Mail size={18} aria-hidden/>
+            <input name="email" required type="email" autoComplete="username" autoCapitalize="none"
+              readOnly={!!pending} maxLength={254} spellCheck={false} placeholder="you@example.com"/>
+          </span>
+        </label>
+        <div className="dr-password">
+          <label htmlFor="driver-password">Password</label>
+          <div className="dr-credential"><LockKeyhole size={18} aria-hidden/>
+            <input id="driver-password" key={register?'new':'current'} name="password" required
+              type={showPassword?'text':'password'} autoComplete={register?'new-password':'current-password'}
+              readOnly={!!pending} minLength={6} maxLength={128}
+              placeholder={register?'At least 6 characters':'Enter your password'}/>
+            <button type="button" aria-label={showPassword?'Hide password':'Show password'} disabled={!!pending}
+              onClick={()=>setShowPassword(!showPassword)}>{showPassword?<EyeOff size={19}/>:<Eye size={19}/>}</button>
+          </div>
+        </div>
+        {register && <>
+          <div className="dr-pair">
+            <label>First name<input name="name" value={name} readOnly={!!pending} onChange={e=>setName(e.target.value)} required maxLength={40} autoComplete="given-name" placeholder="First name"/></label>
+            <label>Number plate<input name="plate" value={plate} readOnly={!!pending} onChange={e=>{setSaved(undefined);setPlate(e.target.value)}}
+              required maxLength={16} autoCapitalize="characters" autoComplete="off" placeholder="ABC-123"/></label>
+          </div>
+          {saved && (saved.name!==name || saved.car!==car || saved.vehicle!==vehicle) &&
+            <button className="dr-restore" type="button" disabled={!!pending} onClick={()=>{
+              setName(saved.name)
+              setCar(saved.car)
+              setPlate(saved.plate)
+              setSelected(saved.vehicle)
+            }}><RefreshCw size={14}/>Use saved details</button>}
+          <label>Vehicle colour, make and model
+            <input name="car" value={car} readOnly={!!pending} onChange={e=>setCar(e.target.value)}
+              required maxLength={60} autoComplete="off" placeholder="White Suzuki Alto"/>
+          </label>
+          <label>Ride type
+            <select name="vehicle" value={vehicle} disabled={!!pending} onChange={e=>setSelected(Number(e.target.value))}>
+              {vehicles.map((option,i)=><option key={option.title} value={i}>{option.title} · {option.seats} {option.seats===1?'seat':'seats'}</option>)}
+            </select>
+          </label>
+          <p className="dr-note">Driven with Roam before? Register in your original browser with the same number plate to keep your ride history.</p>
+          <LegacyDriverKey onChange={setFileToken}/>
+        </>}
+        <p className="dr-note">You’ll stay signed in on this browser. Sign out if you’re using a shared device.</p>
+        {error && <p className="error" role="alert">{error}</p>}
+        <button className="primary" type="submit" disabled={!!pending}>
+          {pending==='online'?'Connecting…':<>{register?'Create account':'Sign in'} &amp; go online <ArrowRight size={19}/></>}
+        </button>
+        {!register && <button className="secondary" type="submit" value="history" disabled={!!pending}>
+          <History size={18}/>{pending==='history'?'Opening…':'View ride history offline'}
+        </button>}
+      </form>
+    </div>
+  </main>
+}

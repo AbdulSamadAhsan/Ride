@@ -1,0 +1,252 @@
+import assert from 'node:assert/strict'
+import {createHash,randomBytes} from 'node:crypto'
+import test from 'node:test'
+import {makeDispatch} from './dispatch-fixture.mjs'
+import {defaultCatalog} from '../shared/catalog.mjs'
+
+const minute=60_000
+const secret=()=>randomBytes(32).toString('hex')
+const hash=value=>createHash('sha256').update(value).digest('hex')
+const route={
+  pickup:{name:'F-7 Markaz',lat:33.7214,lon:73.0558},
+  dropoff:{name:'Centaurus Mall',lat:33.70778,lon:73.04964},
+  when:null,riders:1,vehicle:0,
+}
+const rules={waitFreeMinutes:3,waitPerMinuteCents:1_225}
+
+// All amounts are in paisa. Exercise the real category, booking, clock,
+// collection and reporting actions against one isolated versioned queue.
+function fixture() {
+  const driver={key:secret(),token:secret()},admin=secret(),historyToken=secret()
+  let now=Date.UTC(2026,11,14,12),version=0,rides=[],catalog=defaultCatalog
+  const post=makeDispatch({
+    keyHash:hash(driver.key),officeHash:hash(admin),now:()=>now,
+    read:async()=>structuredClone({version,rides,catalog,archives:[]}),
+    write:async(next,expected,snapshot)=>{
+      if (expected!==version) return false
+      rides=structuredClone(next)
+      catalog=structuredClone(snapshot.catalog)
+      version++
+      return true
+    },
+  })
+  async function send(body,expected=200) {
+    const response=await post(new Request('https://rides.invalid/api/dispatch',{
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),
+    }))
+    const data=await response.json()
+    assert.equal(response.status,expected,body.action+' '+(data.error??''))
+    return data
+  }
+  const company=(action,fields={})=>send({action,key:admin,...fields})
+  const configure=(updates=rules,id=0)=>company('saveCategory',{
+    revision:catalog.revision,category:{...catalog.categories[id],...updates},
+  })
+  const customer=action=>send({action,token:historyToken})
+  async function book(options={}) {
+    const token=secret()
+    const {ride}=await send({action:'create',token,historyToken,plan:route,catalogRevision:catalog.revision,...options})
+    const {id,plan:{vehicle}}=ride
+    const car={name:'Ali',car:'Silver Alto',plate:'TEST-123',vehicle}
+    const drive=(action,fields={},expected)=>send({action,id,...driver,driver:car,vehicle,...fields},expected)
+    const rider=(action,fields={})=>send({action,id,token,...fields})
+    const status=async()=>(await rider('status')).ride
+    const finish=async()=>drive('finish',{otp:(await rider('endOtp')).otp})
+    return {id,ride,drive,rider,status,finish}
+  }
+  return {configure,book,customer,company,now:()=>now,advance:ms=>{now+=ms}}
+}
+
+test('waiting starts after arrival plus free time and counts each started minute exactly once',async()=>{
+  for (const [elapsed,minutes] of [[0,0],[3*minute,0],[3*minute+1,1],[4*minute,1],[4*minute+1,2]]) {
+    const f=fixture()
+    await f.configure()
+    const r=await f.book()
+    const {ride:accepted}=await r.drive('accept')
+    assert.equal(accepted.arrivedAt,undefined)
+    f.advance(10*minute)
+    await r.drive('arrive',{token:secret()},403)
+    const {ride:arrived}=await r.drive('arrive',{arrivedAt:f.now()-5*minute})
+    assert.equal(arrived.arrivedAt,f.now())
+    f.advance(elapsed)
+    const {ride:retry}=await r.drive('arrive')
+    assert.equal(retry.arrivedAt,arrived.arrivedAt)
+    for (const update of [await r.status(),(await r.drive('list')).ride]) {
+      assert.equal(update.arrivedAt,arrived.arrivedAt)
+      assert.equal(update.serverNow,f.now())
+    }
+    const {ride:started}=await r.drive('start',{waitingMinutes:500,waitingCents:1,arrivedAt:f.now()})
+    const charge=minutes*rules.waitPerMinuteCents
+    assert.equal(started.waitingMinutes ?? 0,minutes)
+    assert.equal(started.waitingCents ?? 0,charge)
+    assert.equal(started.quoteCents,r.ride.quoteCents+charge)
+    assert.equal(started.earnings.netCents,accepted.earnings.netCents+charge)
+    f.advance(15*minute)
+    assert.equal((await r.drive('start')).ride.quoteCents,started.quoteCents)
+    const {ride:{fare}}=await r.finish()
+    assert.equal(fare.totalCents,started.quoteCents)
+    assert.equal(fare.waitingCents ?? 0,charge)
+    assert.equal(fare.waitingMinutes ?? 0,minutes)
+  }
+})
+
+test('scheduled pickups only count time after the later of actual arrival or scheduled pickup',async()=>{
+  for (const [arrival,start,minutes] of [[1,8,0],[1,13,0],[1,14,1],[12,15,0],[12,16,1]]) {
+    const f=fixture()
+    await f.configure()
+    const r=await f.book({plan:{...route,when:f.now()+10*minute}})
+    await r.drive('accept')
+    f.advance(arrival*minute)
+    const {ride}=await r.drive('arrive')
+    assert.equal(ride.arrivedAt,f.now())
+    f.advance((start-arrival)*minute)
+    const {ride:started}=await r.drive('start')
+    assert.equal(started.quoteCents,r.ride.quoteCents+minutes*rules.waitPerMinuteCents)
+  }
+})
+
+test('booked rates survive edits, failed PIN attempts and simultaneous starts without taxing or discounting wait pay',async()=>{
+  const f=fixture()
+  await f.configure({...rules,riderCommissionPercent:3})
+  const plan={...route,dropoff:{name:'Islamabad International Airport',lat:33.549,lon:72.8257}}
+  const r=await f.book({plan,requirePin:true,promoCode:'ROAM10',waitPerMinuteCents:0})
+  const quote=r.ride
+  await f.configure({waitFreeMinutes:0,waitPerMinuteCents:50_000})
+  const [offer]=(await r.drive('list')).rides
+  assert.equal(offer.category.waitPerMinuteCents,rules.waitPerMinuteCents)
+  await r.drive('accept')
+  await r.drive('arrive')
+  const {startPin:pin}=await r.status()
+  f.advance(4*minute)
+  await r.drive('start',{pin:pin==='0000'?'1111':'0000'},403)
+  assert.equal((await r.status()).status,'arrived')
+  f.advance(1)
+  const charge=2*rules.waitPerMinuteCents
+  const starts=await Promise.all([r.drive('start',{pin}),r.drive('start',{pin})])
+  for (const {ride} of starts) assert.equal(ride.quoteCents,quote.quoteCents+charge)
+  const active=await r.status()
+  assert.equal(active.waitingCents,charge)
+  assert.equal(active.waitingMinutes,2)
+  assert.equal(active.quoteCents,quote.quoteCents+charge)
+  f.advance(30*minute)
+  const {ride:{fare,earnings}}=await r.finish()
+  assert.equal(fare.totalCents,quote.quoteCents+charge)
+  for (const field of ['Subtotal','Gst','Insurance','Airport','Commission','Discount']) {
+    assert.equal(fare[field.toLowerCase()+'Cents'],quote['quote'+field+'Cents'],field)
+  }
+  for (const field of ['gstCents','insuranceCents','feeCents','airportCents']) {
+    assert.equal(earnings[field],offer.earnings[field],field)
+  }
+  assert.equal(earnings.netCents,offer.earnings.netCents+charge)
+  const {ride:paid}=await r.drive('collect',{method:'cash',cashReceivedCents:fare.totalCents})
+  const funds=await r.drive('driverFunds')
+  assert.equal(funds.balanceCents,quote.quoteCents-offer.earnings.netCents)
+  assert.equal(funds.weeks[0].netCents,earnings.netCents)
+  assert.equal(funds.months[0].netCents,earnings.netCents)
+  assert.deepEqual((await f.customer('riderHistory')).rides[0].fare,paid.fare)
+  assert.deepEqual((await r.drive('driverHistory')).rides[0].fare,paid.fare)
+})
+
+test('a different or disabled category cannot inherit another category’s waiting charge',async()=>{
+  const f=fixture()
+  await f.configure()
+  for (const rate of [0,351]) {
+    await f.configure({waitFreeMinutes:0,waitPerMinuteCents:rate},1)
+    const r=await f.book({plan:{...route,vehicle:1}})
+    await r.drive('accept')
+    await r.drive('arrive')
+    f.advance(1)
+    const {ride}=await r.drive('start')
+    assert.equal(ride.quoteCents,r.ride.quoteCents+rate)
+    await r.finish()
+  }
+})
+
+test('an expired pickup never charges waiting and enabling waiting cannot change an earlier booking',async()=>{
+  const f=fixture()
+  const earlier=await f.book()
+  await f.configure()
+  await earlier.drive('accept')
+  await earlier.drive('arrive')
+  f.advance(10*minute)
+  await earlier.drive('start')
+  const {ride}=await earlier.finish()
+  assert.equal(ride.fare.totalCents,earlier.ride.quoteCents)
+  const expiring=await f.book()
+  await expiring.drive('accept')
+  await expiring.drive('arrive')
+  f.advance(6*60*minute)
+  const expired=await expiring.status()
+  assert.equal(expired.status,'expired')
+  assert.equal(expired.cancellation.chargeCents,0)
+  assert.equal((await f.customer('wallet')).pendingFeeCents ?? 0,0)
+})
+
+test('late cancellation never includes pickup waiting, and a driver cancellation remains free',async()=>{
+  for (const driverCancels of [true,false]) {
+    const f=fixture()
+    await f.configure()
+    const r=await f.book()
+    await r.drive('accept')
+    await r.drive('arrive')
+    f.advance(12*minute)
+    const fee=Math.round(r.ride.quoteCents/10)
+    assert.equal((await r.rider('cancelQuote')).cancellation.chargeCents,fee)
+    if (driverCancels) {
+      await r.drive('cancelDriver')
+      const search=await r.status()
+      assert.equal(search.status,'searching')
+      assert.equal(search.arrivedAt,undefined)
+      assert.equal(search.waitingCents,undefined)
+      assert.equal(search.quoteCents,r.ride.quoteCents)
+      assert.equal((await r.rider('cancelQuote')).cancellation.chargeCents,0)
+      await r.rider('cancel')
+    }
+    else await r.rider('cancel',{expectedChargeCents:fee,expectedWalletPaidCents:0})
+    assert.equal((await r.status()).cancellation.chargeCents,driverCancels?0:fee)
+    assert.equal((await f.customer('wallet')).pendingFeeCents ?? 0,driverCancels?0:fee)
+    assert.equal((await r.drive('driverFunds')).netCents,0)
+  }
+})
+
+test('full and partial wallet holds stay fixed and admin completion leaves only the unpaid fare and waiting in cash',async()=>{
+  for (const full of [true,false]) {
+    const f=fixture()
+    const seed=await f.book()
+    await seed.drive('accept')
+    await seed.drive('arrive')
+    await seed.drive('start')
+    await seed.finish()
+    const total=seed.ride.quoteCents
+    const credit=full ? total+5_000 : 2_000
+    const hold=Math.min(total,credit)
+    await seed.drive('collect',{method:'cash',cashReceivedCents:total+credit})
+    await f.configure()
+    const r=await f.book({useWallet:full,expectedWalletCents:hold})
+    await r.drive('accept')
+    await r.drive('arrive')
+    f.advance(4*minute)
+    const {ride}=await r.drive('start')
+    assert.equal(ride.walletReservedCents,hold)
+    f.advance(40*minute)
+    const {otp}=await f.company('adminEndOtp',{id:r.id})
+    await f.company('adminFinish',{id:r.id,otp})
+    const {fare}=await r.status()
+    assert.equal(fare.waitingCents,rules.waitPerMinuteCents)
+    assert.equal(fare.totalCents,total+rules.waitPerMinuteCents)
+    assert.equal(fare.walletPaidCents,hold)
+    assert.equal(fare.paidAt,undefined)
+    const due=total-hold+rules.waitPerMinuteCents
+    await r.drive('collect',{method:'cash',cashReceivedCents:due-1},400)
+    await r.drive('collect',{method:'cash',cashReceivedCents:due})
+    const paid=(await r.status()).fare
+    assert.equal(paid.method,'cash')
+    assert.equal(paid.walletCreditCents,undefined)
+    const wallet=await f.customer('wallet')
+    assert.equal(wallet.walletBalanceCents,credit-hold)
+    assert.equal(wallet.walletReservedCents,0)
+    const record=(await f.company('adminOverview')).rides.find(item=>item.id===r.id)
+    assert.equal(record.totalCents,fare.totalCents)
+    assert.equal(record.netCents,ride.earnings.netCents)
+  }
+})

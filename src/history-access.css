@@ -1,0 +1,17 @@
+.ha-access{margin-top:14px;border-top:1px solid var(--line)}
+.ha-access summary{display:flex;align-items:center;gap:8px;padding:15px 0 5px;font-size:14px;font-weight:650;list-style:none;cursor:pointer}
+.ha-access summary::-webkit-details-marker{display:none}
+.ha-access summary svg:last-child{margin-left:auto}
+.ha-access[open] summary svg:last-child{transform:rotate(180deg)}
+.ha-panel,.ha-panel form{display:grid;grid-template-columns:minmax(0,1fr);gap:13px}
+.ha-panel{padding:12px 0 4px}
+.ha-panel p,.modal-wrap .ha-panel p:not(.error){font-size:13.5px;line-height:1.5;margin:0}
+.ha-panel [role=status]{color:#165f43}
+.ha-switch{display:flex;background:var(--surface);border-radius:12px;padding:4px;gap:4px}
+.ha-switch button{flex:1;font-size:14px;font-weight:650;height:38px;border-radius:9px;color:var(--muted)}
+.ha-switch button[aria-pressed=true]{color:var(--ink);background:white;box-shadow:0 1px 5px #0d181d18}
+.ha-panel label{font-size:14px;font-weight:600;display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
+.ha-panel input{width:100%;min-width:0;border-radius:10px;border:1px solid var(--line);height:45px;padding:0 12px;font-size:16px;font-weight:450}
+.ha-panel input[type=file]{font-size:13px;padding:5px;overflow:hidden;text-overflow:ellipsis}
+.ha-panel input::file-selector-button{font:inherit;font-weight:600;cursor:pointer;height:100%;border:0;background:var(--surface);color:var(--ink);margin-right:8px;border-radius:7px;padding:0 10px}
+.ha-panel .primary{height:46px;font-size:15px;margin:0}

@@ -1,0 +1,16 @@
+.profile-form{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+.profile-form .profile-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.profile-form label{display:block;font-size:14px;font-weight:650;min-width:0}
+.profile-form input:not([type=file]),.profile-form select{display:block;width:100%;min-width:0;color:inherit;font:500 16px "DM Sans",sans-serif;background:var(--surface);border:1px solid transparent;border-radius:11px;height:45px;padding-inline:12px;margin-top:6px}
+.profile-form select{cursor:pointer}
+.profile-form [name=plate]{text-transform:uppercase}
+.profile-form input::placeholder{font-weight:400;color:var(--muted)}
+.profile-form :is(input,select):focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
+.modal-wrap .profile-form h3{display:flex;align-items:center;gap:9px;font-size:18px;margin:4px 0 0;border-top:1px solid var(--line);padding-top:17px}
+.profile-form .profile-info{display:flex;gap:9px;color:var(--muted);font-size:13px;line-height:1.5}
+.profile-info svg{margin-top:2px}
+.profile-form :is(.primary,.error){margin:0}
+@media(max-width:390px){
+  .profile-form .profile-pair{gap:8px}
+  .profile-form :is(input:not([type=file]),select){padding-inline:9px}
+}

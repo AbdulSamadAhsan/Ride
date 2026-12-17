@@ -1,0 +1,180 @@
+import assert from 'node:assert/strict'
+import {randomBytes} from 'node:crypto'
+import test from 'node:test'
+import {makeDispatch} from '../api/dispatch.mjs'
+import {adminGateway} from '../admin/api/admin.mjs'
+import {makeAccounts,memoryAccounts,passwordRecord} from '../shared/accounts.mjs'
+
+const secret=()=>randomBytes(32).toString('hex')
+const admin={email:'admin@example.test',password:secret()}
+const adminPassword=passwordRecord(admin.password)
+// One person may have both accounts. A suspension applies only to the selected role.
+const rider={email:'sam@example.test',password:secret()}
+const driver={email:rider.email,password:secret()}
+const car={name:'Sam',car:'Silver Alto',plate:'ISB-815',vehicle:0}
+const plan={
+  pickup:{name:'Park',lat:31.77,lon:74.41},dropoff:{name:'Library',lat:31.80,lon:74.40},
+  when:null,riders:1,vehicle:0,
+}
+const reason='Pending review of account documents'
+const auth=({key,token})=>({key,token})
+const riderAuth=({key,token})=>({riderId:token,riderKey:key})
+
+// Exercise the real office gateway and account store without external services.
+async function fixture(remember=false) {
+  const storage=memoryAccounts(),password=await adminPassword
+  const cookies=new Map()
+  let now=Date.UTC(2026,11,14,12),rides=[],version=0,dispatch
+  function restart() {
+    dispatch=makeDispatch({
+      accounts:makeAccounts({storage,adminEmail:admin.email,adminPassword:password,now:()=>now}),
+      now:()=>now,
+      read:async()=>structuredClone({rides,version,archives:[]}),
+      write:async(next,expected)=>{
+        if (expected!==version) return false
+        rides=structuredClone(next)
+        version++
+        return true
+      },
+    })
+  }
+  restart()
+  const gateway=adminGateway((url,init)=>dispatch(new Request(url,init)))
+  async function send(body,expected=200,post=dispatch) {
+    const cookie=post===gateway ? '' : [...cookies.values()].join('; ')
+    const response=await post(new Request('https://roam.invalid/api',{
+      method:'POST',headers:{'Content-Type':'application/json',cookie},body:JSON.stringify(body),
+    }))
+    for (const value of response.headers.getSetCookie()) {
+      cookies.set(value.split('=')[0],value.split(';')[0])
+    }
+    const raw=await response.text()
+    assert.match(response.headers.get('cache-control'),/no-store/)
+    assert.doesNotMatch(raw,/"(?:password|passwordHash|owner|profile|cookieHash|sessions|hash|failures|riderKey)":/)
+    if (!['setSuspension','adminAccounts'].includes(body.action) || !response.ok) {
+      assert.ok(!raw.includes(reason),body.action+' leaked a private reason')
+    }
+    const data=JSON.parse(raw)
+    if (expected==='denied') assert.ok(response.status>=400 && response.status<500,body.action)
+    else assert.equal(response.status,expected,body.action+' '+(data.error??''))
+    if (!response.ok) assert.deepEqual(Object.keys(data),['error'])
+    return data
+  }
+  const {key}=await send({action:'loginAdmin',...admin},200,gateway)
+  const r=await send({action:'registerRider',...rider,name:'Sam',remember})
+  const d=await send({action:'registerDriver',...driver,driver:car,remember})
+  const office=(fields,expected)=>send({key,...fields},expected,gateway)
+  const list=async()=>(await office({action:'adminAccounts'})).accounts
+  const initial=await list()
+  const target=role=>initial.find(a=>a.role===role)
+  const change=(role,suspended=true)=>({
+    action:'setSuspension',role,accountId:target(role).id,suspended,...(suspended && {reason}),
+  })
+  const book=(session=r,token=secret(),expected)=>send({
+    action:'create',plan,token,historyToken:session.token,...riderAuth(session),
+  },expected)
+  const drive=(action,fields={},expected)=>send({action,...auth(d),...fields},expected)
+  return {send,office,list,initial,change,book,drive,restart,key,r,d,advance:ms=>{now+=ms},now:()=>now}
+}
+
+test('only an authenticated admin can inspect or suspend an actual rider or driver account',async()=>{
+  const f=await fixture()
+  assert.equal(f.initial.length,2)
+  for (const a of f.initial) {
+    assert.match(a.id,/^[a-f0-9]{16}$/)
+    assert.ok(['driver','rider'].includes(a.role))
+    assert.equal(a.name,'Sam')
+    assert.equal(a.email,rider.email)
+    assert.equal(a.plate,a.role==='driver'?car.plate:undefined)
+    assert.equal(a.createdAt,f.now())
+    assert.equal(a.suspended,false)
+    assert.ok(Object.keys(a).every(k=>['id','role','name','email','plate','createdAt','suspended'].includes(k)))
+  }
+  assert.notEqual(f.initial[0].id,f.initial[1].id)
+  const action=f.change('rider')
+  for (const key of [undefined,f.r.key,f.d.key]) {
+    for (const request of [{action:'adminAccounts'},action]) {
+      await f.send({...request,key},'denied')
+      await f.office({...request,key},'denied')
+    }
+  }
+  for (const invalid of [
+    {role:'admin'},{role:'driver'},{accountId:secret()},{suspended:'true'},{suspended:undefined},
+    {reason:undefined},{reason:'  '},{reason:' ok '},{reason:'x'.repeat(201)},{reason:['test']},
+  ]) {
+    await f.office({...action,...invalid},'denied')
+    await f.send({...action,key:f.key,...invalid},'denied')
+  }
+  assert.deepEqual(await f.list(),f.initial)
+  await f.office({action:'logoutAdmin'})
+  await f.office(action,'denied')
+  await f.office({action:'adminAccounts'},'denied')
+})
+
+test('suspension survives restart, blocks sign-in and remembered sessions, and can be lifted independently',async()=>{
+  const f=await fixture(true)
+  assert.ok(f.r.persistent && f.d.persistent)
+  f.advance(1000)
+  const {accounts}=await f.office(f.change('rider'))
+  const blocked=accounts.find(a=>a.role==='rider')
+  assert.equal(blocked.suspended,true)
+  assert.equal(blocked.reason,reason)
+  assert.equal(blocked.changedAt,f.now())
+  assert.equal(accounts.find(a=>a.role==='driver').suspended,false)
+  f.restart()
+  await f.office({...f.change('rider'),reason:'Another reason'},409)
+  assert.deepEqual(await f.list(),accounts)
+  await f.book(f.r,secret(),403)
+  await f.send({action:'resumeRider',...auth(f.r)},403)
+  await f.send({action:'updateRider',...auth(f.r),name:'New name'},403)
+  await f.send({action:'requestTopUp',...riderAuth(f.r),token:f.r.token,amountCents:12_500},403)
+  await f.send({action:'loginRider',...rider},403)
+  await f.send({action:'loginRider',...rider,password:secret()},401)
+  assert.deepEqual((await f.drive('list')).rides,[])
+  await f.office(f.change('rider',false))
+  const restored=await f.send({action:'loginRider',...rider})
+  assert.equal(restored.token,f.r.token)
+  const {ride:{id}}=await f.book(restored)
+  assert.equal((await f.drive('list')).rides[0].id,id)
+  await f.office(f.change('driver'))
+  await f.drive('list',{suspended:false},403)
+  await f.drive('accept',{id,suspended:false},403)
+  await f.drive('resumeDriver',{},403)
+  await f.drive('updateDriver',{driver:car},403)
+  await f.send({action:'loginDriver',...driver},403)
+  await f.send({action:'loginDriver',...driver,password:secret()},401)
+  await f.office(f.change('driver',false))
+  const fresh=await f.send({action:'loginDriver',...driver})
+  assert.equal(fresh.token,f.d.token)
+  assert.equal((await f.send({action:'accept',...auth(fresh),id})).ride.status,'accepted')
+  assert.ok((await f.list()).every(a=>!a.suspended && a.reason===undefined))
+})
+
+test('suspending both parties does not strand an assigned trip or prevent secure completion',async()=>{
+  const f=await fixture()
+  const token=secret()
+  const {ride:{id,quoteCents}}=await f.book(f.r,token)
+  await f.drive('accept',{id})
+  await Promise.all(['rider','driver'].map(role=>f.office(f.change(role))))
+  f.restart()
+  assert.ok((await f.list()).every(a=>a.suspended))
+  const {rides:[trip]}=await f.office({action:'adminOverview'})
+  assert.equal(trip.riderId,f.initial.find(a=>a.role==='rider').id)
+  assert.equal(trip.driverId,f.initial.find(a=>a.role==='driver').id)
+  const riderRequest=action=>f.send({action,id,token,...riderAuth(f.r)})
+  assert.equal((await riderRequest('status')).ride.status,'accepted')
+  const assigned=await f.drive('list')
+  assert.equal(assigned.ride.id,id)
+  assert.deepEqual(assigned.rides,[])
+  await f.drive('arrive',{id})
+  await f.drive('start',{id})
+  await f.drive('finish',{id},400)
+  const {otp}=await riderRequest('endOtp')
+  await f.drive('finish',{id,otp})
+  const {ride}=await f.drive('collect',{id,method:'cash',cashReceivedCents:quoteCents})
+  assert.equal(ride.status,'completed')
+  assert.equal(ride.fare.totalCents,quoteCents)
+  assert.ok(ride.fare.paidAt)
+  await f.book(f.r,secret(),403)
+  await f.drive('list',{},403)
+})

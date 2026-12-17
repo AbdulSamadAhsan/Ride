@@ -1,0 +1,134 @@
+.support{
+  margin-bottom:22px;
+  padding:16px;
+  background:var(--surface);
+  border-radius:18px;
+  overflow-wrap:anywhere;
+}
+.support-header,.support-prompts,.support-answer strong,.support-privacy,.support-compose,.support-compose button{
+  display:flex;
+  align-items:center;
+  gap:7px;
+}
+.support-header{gap:10px}
+.support-icon{
+  display:grid;
+  place-items:center;
+  flex:none;
+  width:38px;
+  height:38px;
+  border-radius:13px;
+  background:var(--yellow);
+}
+.modal-wrap .support h3{margin:0;font-size:18px}
+.support small{display:block;font-size:13px;color:var(--muted);margin-top:2px}
+.support-header button{
+  margin-left:auto;
+  min-height:36px;
+  padding-inline:6px;
+  font-size:14px;
+  font-weight:600;
+  text-decoration:underline;
+  text-underline-offset:3px;
+}
+.support-header button:hover{color:#72611e}
+.support-prompts{flex-wrap:wrap;margin-top:14px}
+.support-prompts button{
+  min-height:36px;
+  border-radius:24px;
+  border:1px solid var(--line);
+  padding:7px 12px;
+  background:white;
+  font-size:14px;
+  font-weight:550;
+  text-align:left;
+  letter-spacing:-.012em;
+}
+.support-prompts button:hover{background:#fff5d5;border-color:#f0ca60}
+.support-log{margin-top:14px;font-size:15px;line-height:1.45}
+.support-log [dir=auto]{white-space:pre-wrap}
+.support-preview{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:8;overflow:hidden}
+.support-question .support-preview{-webkit-line-clamp:3}
+.support-log button{font-size:13px;font-weight:650;min-height:32px}
+.support-question,.support-answer{width:fit-content;padding:10px 13px}
+.support-question{margin-left:auto;max-width:88%;border-radius:16px 16px 4px;background:#fff0c3}
+.support-answer{margin-top:9px;background:white;border-radius:16px 16px 16px 4px}
+.support-answer strong{font-size:13px;gap:5px}
+.support-answer strong+div{margin-top:5px}
+.support-answer small{margin-top:8px}
+.support-privacy{align-items:flex-start;margin:13px 0 11px;color:var(--muted);font-size:13px;line-height:1.4}
+.support-privacy svg{margin-top:1px}
+.support-error{margin-bottom:10px;color:#a62b24;font-size:14px;line-height:1.4}
+.support-compose{
+  padding:7px 7px 7px 13px;
+  border-radius:14px;
+  background:white;
+  border:1px solid var(--line);
+}
+.support-compose:focus-within{box-shadow:inset 0 0 0 2px var(--ink)}
+.support textarea{
+  flex:1;
+  min-width:0;
+  padding:0;
+  field-sizing:content;
+  resize:none;
+  min-height:22px;
+  max-height:130px;
+  border:0;
+  color:inherit;
+  font:inherit;
+  font-size:16px;
+  line-height:1.35;
+}
+.support textarea:focus{outline:none}
+.support textarea::placeholder{color:var(--muted);opacity:1}
+.support-compose button{
+  flex:none;
+  justify-content:center;
+  gap:4px;
+  height:42px;
+  padding:0 14px;
+  border-radius:10px;
+  background:var(--yellow);
+  font-size:15px;
+  font-weight:700;
+}
+.support-compose button:enabled:hover{background:#ffb912}
+.support-compose button:disabled{opacity:.55;cursor:default}
+.support .support-count{margin-top:5px;text-align:right;font-variant-numeric:tabular-nums}
+@media(max-width:450px){
+  .support{padding:13px}
+  .support-prompts{gap:6px}
+  .support-prompts button{font-size:13px;padding-inline:10px}
+  .support-log{font-size:14px}
+  .support-compose button{padding-inline:10px}
+}
+@media(max-width:369px){
+  .support{padding:11px}
+  .support-compose{padding-left:10px}
+  .support-compose button svg,.support-privacy svg{display:none}
+}
+
+/* Anchor support above the home indicator and keep Close within reach. */
+@media(max-width:600px), (max-height:520px){
+  dialog:has(.support){
+    width:100%;
+    max-height:calc(100dvh - max(12px,env(safe-area-inset-top)));
+    margin:auto auto 0;
+    border-radius:22px 22px 0 0;
+    scroll-padding-top:76px;
+  }
+  dialog:has(.support) .modal-wrap{padding:0 max(16px,5vw) calc(24px + env(safe-area-inset-bottom))}
+  dialog:has(.support) .modal-header{
+    position:sticky;
+    z-index:1;
+    top:0;
+    margin-bottom:0;
+    padding-block:12px;
+    background:white;
+  }
+  dialog:has(.support) .modal-header .circle{width:44px;height:44px}
+  .support-prompts button,.support-header button,.support-log button,.support-compose button{min-height:44px}
+  .support textarea{scroll-margin-block:16px}
+  dialog:has(.support) .questions summary{gap:16px;line-height:1.35;min-height:48px}
+}

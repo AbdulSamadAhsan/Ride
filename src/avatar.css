@@ -1,0 +1,10 @@
+.roam-avatar{display:inline-grid;place-items:center;border-radius:50%;overflow:hidden;background:#fff3ce;color:var(--ink);font-weight:700;line-height:1;letter-spacing:-.035em}
+.roam-avatar img{width:100%;height:100%;object-fit:cover}
+.roam-photo-row{display:flex;align-items:center;gap:15px}
+.roam-photo-row input[type=file]{display:none}
+.roam-photo-actions{display:flex;align-items:center;flex-wrap:wrap;gap:0 15px}
+.roam-photo-actions button{display:inline-flex;align-items:center;gap:6px;min-height:34px;font-size:14px;font-weight:650}
+.roam-photo-actions button:hover{text-decoration:underline;text-underline-offset:3px}
+.roam-photo-actions button+button{color:#ae392c}
+.roam-photo-actions button:disabled{opacity:.6;cursor:progress}
+.roam-photo-row small{display:block;color:var(--muted);font-size:13px;line-height:1.4}

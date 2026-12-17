@@ -1,0 +1,389 @@
+@font-face{font-family:DM Sans;font-style:normal;font-weight:100 1000;font-display:swap;src:url("@fontsource-variable/dm-sans/files/dm-sans-latin-wght-normal.woff2") format("woff2")}
+@font-face{font-family:Manrope;font-style:normal;font-weight:200 800;font-display:swap;src:url("@fontsource-variable/manrope/files/manrope-latin-wght-normal.woff2") format("woff2")}
+
+:root {
+  --ink:#151719;
+  --muted:#606469;
+  --yellow:#ffc52d;
+  --line:#e1e3e5;
+  --surface:#f4f5f6;
+  --heading:Manrope,"DM Sans",sans-serif;
+  font-family:"DM Sans",Arial,sans-serif;
+  font-synthesis:none;
+  color:var(--ink);
+  text-rendering:optimizeLegibility;
+  -webkit-font-smoothing:antialiased;
+}
+* {box-sizing:border-box}
+body,h1,h2,h3,p {margin:0}
+body {min-width:300px}
+html, .ride-strip {scroll-behavior:smooth}
+/* A touch and its click must land on the same button while editing stops. */
+html:has(.swap-stops){scroll-behavior:auto}
+button,a,input{font:inherit;color:inherit;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+button,a {transition:background-color .17s,color .17s,box-shadow .17s}
+button{border:0;background:none;padding:0;cursor:pointer}
+a{text-decoration:none}
+a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible{outline:3px solid #1883ac;outline-offset:3px}
+svg{flex-shrink:0;vertical-align:middle}
+.wrap{width:min(87%,1248px);margin-inline:auto}
+h1,h2,h3,.logo,.card-name{font-family:var(--heading);font-weight:800;letter-spacing:-.045em;line-height:1.16}
+h1{font-size:clamp(43px,3.65vw,54px);letter-spacing:-.06em}
+h2{font-size:clamp(32px,2.6vw,40px)}
+h3{font-size:21px;letter-spacing:-.035em}
+p{line-height:1.55;color:var(--muted)}
+header{position:relative;z-index:5;background:white}
+.header-row,.logo,nav,.account,.account button,.ride-settings button,.primary,.secondary,.section-title,.arrows,.circle,.seats,.safety-link,footer .wrap,.preference{display:flex;align-items:center}
+.header-row{height:80px;gap:clamp(46px,5vw,82px)}
+.logo{display:inline-flex;gap:6px;font-size:35px;letter-spacing:-.072em;line-height:1}
+.logo img{width:38px;height:auto}
+nav,.account{font-weight:600;font-size:16px}
+nav{height:100%;gap:38px}
+nav a,nav button{position:relative;display:flex;align-items:center;height:100%;white-space:nowrap}
+nav a:after,nav button:after{content:"";position:absolute;bottom:15px;left:0;width:100%;height:3px;border-radius:5px;background:var(--yellow);transform:scaleX(0);transition:transform .2s}
+nav .current:after,nav a:hover:after,nav button:hover:after{transform:scaleX(1)}
+.account{margin-left:auto;gap:30px}
+.account button{gap:8px;font-weight:600;justify-content:center}
+footer button:hover{color:#72611e}
+.my-rides{background:var(--ink);color:white;border-radius:40px;padding:12px 20px;font-size:15px}
+.my-rides:hover{background:#36383a}
+.account .menu-button{display:none}
+
+.hero{isolation:isolate;position:relative;z-index:1;background:#69ccce}
+.landscape{position:absolute;inset:0;background:url('/pakistan.webp') 75% center / cover no-repeat;z-index:-1}
+.hero-content{display:flex;align-items:center;min-height:clamp(540px,40vw,820px);padding-block:42px}
+.booking{position:relative;width:clamp(440px,34vw,500px);padding:clamp(32px,2.65vw,40px);background:#fff;box-shadow:0 8px 32px #0a403425;border-radius:24px}
+.booking-title,.add-stop,.stop-actions{display:flex;align-items:center}
+.booking-title{justify-content:space-between;gap:6px}
+.add-stop{gap:4px;flex:none;padding:9px 12px;background:#fff3ce;font-weight:650;font-size:14px;border-radius:24px;white-space:nowrap}
+.add-stop:hover{background:#ffe495}
+.add-stop:disabled{color:var(--muted);background:var(--surface);cursor:default}
+.booking>p:not(.error){font-size:17px;margin:7px 0 25px;letter-spacing:-.016em}
+.route-fields{display:grid;gap:12px;position:relative;overflow-anchor:none}
+.place-field{position:relative;min-width:0}
+.place-control{display:flex;align-items:center;height:58px;gap:15px;padding:0 6px 0 19px;background:var(--surface);border-radius:12px;transition:box-shadow .18s}
+.place-control:focus-within{box-shadow:inset 0 0 0 2px var(--ink)}
+.place-control input{padding:0;flex:1;min-width:0;border:0;background:none;font-size:16px;letter-spacing:-.01em;height:100%;font-weight:500;text-overflow:ellipsis}
+.place-control input:focus{outline:none}
+.place-control input::placeholder{color:#6a6e74;opacity:1;font-weight:450}
+.point{box-sizing:border-box;flex:none;width:13px;height:13px;display:inline-block;position:relative}
+.pickup .point{border-radius:50%;border:4px solid var(--ink)}
+.dropoff .point{background:var(--ink);border-radius:2px}
+.route-fields :is(.pickup,.stop) .point:after{content:"";position:absolute;left:2px;top:13px;width:1.5px;height:49px;background:var(--ink);z-index:1}
+.route-fields .stop .point{isolation:isolate;display:grid;place-content:center;font-weight:800;font-size:11px;line-height:1}
+.route-fields .stop .point:before{content:"";position:absolute;z-index:-1;inset:-3px;background:var(--yellow);border-radius:50%}
+.route-fields .stop .point:after{left:6px;top:17px}
+.stop-actions{margin-left:-8px}
+.stop-actions .field-icon{width:36px}
+.stop-actions+.field-icon,.dropoff .field-icon+.field-icon{margin-left:-15px}
+.field-icon{display:grid;place-items:center;border-radius:50%;width:42px;height:42px}
+.field-icon:hover,.field-icon:active{background:#e6e8ea}
+.ride-settings{display:flex;gap:12px;margin-top:17px}
+.ride-settings button{height:49px;gap:10px;border:1px solid #dedfe1;border-radius:12px;padding-inline:15px;font-weight:550;font-size:15px;min-width:0;flex:1}
+.ride-settings button:first-child{flex:1.24}
+.ride-settings button.scheduled{font-size:14px;flex:1.55}
+.ride-settings button.scheduled span{white-space:normal;line-height:1.15}
+.ride-settings .scheduled+button{flex:none}
+.ride-settings button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ride-settings svg:last-child{margin-left:auto}
+.ride-settings button:hover,.secondary:hover,.circle:hover{background:var(--surface)}
+.primary,.secondary{justify-content:center;border-radius:12px;height:56px;gap:10px;width:100%;font-size:17px;letter-spacing:-.012em;font-weight:700}
+.primary{background:var(--yellow);margin-top:24px;color:#121212}
+.primary:hover{background:#ffb912}
+.primary svg{transition:transform .22s}
+.primary:hover svg{transform:translateX(3px)}
+.primary:disabled{cursor:progress;opacity:.65}
+.secondary{border:1px solid var(--line);margin-top:10px;font-size:15px;height:48px}
+.error{font-size:14px;line-height:1.4;margin:14px 0 0;color:#ad3129}
+.booking .error{margin:-9px 0 12px}
+.preference{margin-top:14px;gap:6px;border-radius:15px;padding:5px 10px;background:#fff2cf;font-size:13px;font-weight:600;max-width:100%;overflow-wrap:anywhere}
+.preference+.primary,.error+.primary{margin-top:16px}
+.suggestions{position:absolute;z-index:4;top:calc(100% + 6px);background:white;box-shadow:0 6px 28px #1a2d3b25;border:1px solid #e6e6e6;left:0;right:0;padding:6px;border-radius:14px}
+.suggestions-heading{display:block;font-size:13px;color:var(--muted);font-weight:550;padding:9px 10px}
+.suggestions [role=listbox]{max-height:min(288px,38dvh);overflow:auto;overscroll-behavior:contain}
+.suggestions [role=option]{display:flex;align-items:center;text-align:left;font-size:15px;width:100%;padding:10px;gap:10px;border-radius:8px}
+.suggestions [role=option]:hover,.suggestions [aria-selected=true]{background:var(--surface)}
+.suggestions [role=option]>span:last-child{min-width:0}
+.suggestions strong,.suggestions small{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.suggestions strong{font-weight:600}
+.suggestions small{color:var(--muted);margin-top:2px}
+.pin{display:grid;flex:none;place-items:center;width:32px;height:32px;border-radius:50%;background:#f0f1f2}
+.suggestions p{font-size:14px;padding:10px;display:flex;align-items:center;gap:6px}
+.spin{animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.pop-in,dialog[open]{animation:pop .16s ease-out}
+@keyframes pop{from{opacity:.4;transform:translateY(5px)}}
+
+.ways{padding-block:clamp(38px,3.3vw,58px) 54px}
+.section-title{justify-content:space-between;margin-bottom:25px}
+.arrows{gap:12px}
+.circle{border-radius:50%;justify-content:center;border:1px solid var(--line);height:42px;width:42px;flex:none}
+.circle.edge{color:#787c81}
+.ride-strip{display:grid;grid-auto-flow:column;grid-auto-columns:calc((100% - 44px)/3);gap:22px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}
+.ride-strip::-webkit-scrollbar{display:none}
+.ride-card{text-align:left;position:relative;isolation:isolate;overflow:hidden;border-radius:20px;padding:26px;height:174px;scroll-snap-align:start;display:flex;flex-direction:column;align-items:flex-start}
+.ride-card:focus-visible{outline-offset:-4px}
+.card-name{font-size:24px;letter-spacing:-.04em;z-index:1;max-width:calc(100% - 25px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:none}
+.card-details{font-size:15px;line-height:1.36;letter-spacing:-.016em;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;overflow-wrap:anywhere;max-width:45%;margin-top:7px;color:#454b4d;z-index:1}
+.seats{gap:5px;font-size:14px;font-weight:600;margin-top:auto}
+.car{display:block;background:url('/cars.webp') 0 0/200% 200% no-repeat;aspect-ratio:3/2;flex:none}
+.vehicle-1{background-position:100% 0}
+.vehicle-2{background-position:0 100%}
+.vehicle-3{background-position:100% 100%}
+.vehicle-4{background:url('/bike.webp') center/82% auto no-repeat}
+.vehicle-5{background:url('/rickshaw.webp') center/82% auto no-repeat}
+.ride-card .car{position:absolute;right:2%;bottom:7%;width:54%;transition:transform .32s ease-out}
+.card-arrow{position:absolute;top:21px;right:22px;opacity:.75}
+.ride-card:hover .car{transform:translateX(-4px) scale(1.055)}
+.how{padding:50px 0 64px;border-top:1px solid var(--line)}
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:5%;margin-block:33px 44px}
+.steps span{display:grid;place-items:center;width:50px;height:50px;border-radius:16px;background:#fff1c9;margin-bottom:18px}
+.steps h3{margin-bottom:10px}
+.safety-link{text-align:left;gap:16px;border-radius:18px;width:100%;padding:28px 30px;background:#f2f5f5;font-size:22px;font-weight:700;letter-spacing:-.035em}
+.safety-link:hover{background:#e8eeee}
+.safety-link svg:last-child{margin-left:auto}
+footer{background:var(--ink);color:white}
+footer .wrap{gap:30px;padding-block:34px}
+footer .logo{font-size:26px}
+footer .logo img{width:28px}
+footer button{font-weight:600;font-size:14px}
+.credits{margin-left:auto;color:#ccd0d1;font-size:13px}
+.credits a:hover,footer button:hover{color:white;text-decoration:underline}
+
+dialog{width:min(92vw,490px);max-width:none;max-height:90dvh;padding:0;border:0;box-shadow:0 18px 65px #12181529;outline:none;color:var(--ink);border-radius:24px;overscroll-behavior:contain}
+dialog::backdrop{background:#0d181d70;backdrop-filter:blur(3px)}
+.modal-wrap{padding:29px}
+.modal-header,.time-row,.date-row,.count-grid button,.questions summary,.route-summary,.distance,.fare,.review-locations>div,.review-time,.calendar,.saved-ride{display:flex;align-items:center;gap:12px}
+.modal-header{margin-bottom:22px}
+.modal-header h2{font-size:28px;margin-right:auto;overflow-wrap:anywhere}
+.modal-header .circle{width:36px;height:36px;border-color:transparent;background:var(--surface)}
+.modal-header .circle:hover{background:#e3e6e8}
+.modal-header .circle:focus:not(:focus-visible){outline:0}
+.modal-wrap h3{margin:22px 0 9px;font-size:20px}
+.modal-wrap p:not(.error){font-size:15px}
+.modal-wrap .note{font-size:14px!important;margin:16px 0}
+.modal-wrap .note:last-child{margin-bottom:0}
+.time-row,.count-grid button,.date-row input,.fare{border:1px solid var(--line);border-radius:12px;font-weight:600}
+.time-row,.count-grid button{height:54px;padding:0 16px;width:100%}
+.time-row+.time-row{margin-top:10px}
+.time-row svg:last-child,.count-grid svg{margin-left:auto}
+.count-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.time-row:hover,.count-grid button:hover,.saved-ride button:first-child:hover,.fare:is(button):hover{background:var(--surface)}
+.time-row[aria-pressed=true],.count-grid [aria-pressed=true],.fare.preferred{box-shadow:inset 0 0 0 1px var(--ink);border-color:var(--ink);background:#fff9e8}
+.date-row{margin-top:20px}
+.date-row label{flex:1;font-size:14px;font-weight:600;min-width:0}
+.date-row input{display:block;margin-top:6px;width:100%;min-width:0;background:var(--surface);font-size:16px;font-weight:500;padding:9px;min-height:46px;appearance:none}
+.questions details{border-top:1px solid var(--line)}
+.questions summary{justify-content:space-between;cursor:pointer;list-style:none;padding-block:18px;font-size:16px;letter-spacing:-.02em;font-weight:650}
+.questions summary::-webkit-details-marker{display:none}
+.questions details[open] svg{transform:rotate(180deg)}
+.questions details[open] p{padding-bottom:18px}
+.questions details:last-child summary{padding-bottom:6px}
+.safety-tips h3{font-size:18px;margin-bottom:4px}
+.car-scene{text-align:center;border-radius:16px}
+.car-scene .car{width:70%;max-width:252px;margin:auto}
+.modal-wrap:has(.car-scene)>:is(h3,p),.saved-ride strong,.fare>span,.primary.choose-category{overflow-wrap:anywhere}
+.primary.choose-category{height:auto;min-height:52px;padding:12px}
+.route-summary{padding:15px 17px;background:var(--surface);border-radius:13px;letter-spacing:-.015em;gap:16px}
+.route-info{font-size:16px;overflow-wrap:anywhere}
+.route-info svg{margin-inline:3px}
+.route-info small,.review-locations small,.fare small{font-size:14px;display:block;margin-top:4px;color:var(--muted);font-weight:450;letter-spacing:normal}
+.route-info .route-order{display:grid;gap:5px;color:var(--muted);font-size:14px;font-weight:450;letter-spacing:normal}
+.route-order b{color:var(--ink);font-weight:650}
+.route-order small{margin:0}
+.distance{font-size:14px;gap:7px;margin-block:17px;font-weight:550}
+.airport-note{display:flex;align-items:center;gap:10px;font-size:14px;font-weight:550;line-height:1.4;padding:12px 14px;margin:0 0 14px;border-radius:13px;color:#664400;background:#fff5d5}
+.airport-note svg{flex:none}
+.fares{display:grid;grid-template-columns:minmax(0,1fr);gap:9px}
+.fare{padding:8px 14px 8px 10px;width:100%;text-align:left;font-size:17px;letter-spacing:-.02em}
+.fare small{display:flex;align-items:center;gap:4px}
+.fare b{margin-left:auto;white-space:nowrap}
+.fare .car{width:85px}
+.fare.review{border:0;padding:14px 16px}
+.fares .fare,.rs-side .fare.review:has(.ride-rates){flex-wrap:wrap;row-gap:8px}
+.fares .fare>span:nth-child(2),.rs-side .fare.review:has(.ride-rates)>span:nth-child(2){flex:1;min-width:0}
+.fares .fare b{max-width:48%;white-space:normal;overflow-wrap:anywhere;text-align:right}
+.fares .fare small.fare-airport{display:block;font-weight:550;color:#765301;line-height:1.4}
+.ride-rates{
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-column:1 / -1;width:100%;
+  font-size:13px;line-height:1.35;letter-spacing:normal;text-align:center;font-weight:500;color:#51565b;
+  font-variant-numeric:tabular-nums;overflow-wrap:anywhere
+}
+.ride-rates>span{padding-inline:3px}
+.ride-rates>span+span{border-left:1px solid #1b272d20}
+.ride-rates strong{display:block;font-size:14px;font-weight:700;color:var(--ink);margin-top:2px}
+.fare .ride-rates{border-top:1px solid #1b272d20;padding:8px 0 2px}
+.category-rates{margin-top:18px;background:var(--surface);padding:14px 10px;border-radius:14px}
+.modal-wrap .category-rates p:not(.error){text-align:center;margin-top:10px;font-size:13px;color:var(--muted)}
+.review-locations{margin:24px 0;display:grid;gap:20px}
+.review-locations>div{font-size:16px;font-weight:600;overflow-wrap:anywhere}
+.review-time{justify-content:space-between;padding-block:14px;font-size:15px;font-weight:600;border-block:1px solid var(--line)}
+.text-link,.calendar{text-decoration:underline;text-underline-offset:3px}
+.calendar{font-weight:600;justify-content:center;font-size:14px;margin-top:17px}
+.saved-list{border-top:1px solid var(--line)}
+.saved-ride{border-bottom:1px solid var(--line);padding-block:7px}
+.saved-ride button:first-child{flex:1;min-width:0;padding:9px 6px;border-radius:10px;text-align:left}
+.saved-ride button>strong{font-size:14px;color:var(--muted);font-weight:500;display:block;margin-bottom:4px}
+.empty{text-align:center}
+
+@media(min-width:2050px){
+  .hero-content{min-height:40vw}
+}
+@media(max-width:1199px){
+  .wrap{width:90%}
+  .hero-content{min-height:505px;padding-block:34px}
+  .booking{width:clamp(370px,38vw,440px);padding:30px}
+  .booking>p:not(.error){font-size:16px;margin-bottom:21px}
+  .header-row{height:74px}
+  .ride-settings button{padding-inline:12px;gap:8px}
+  .ride-strip{gap:16px;grid-auto-columns:calc((100% - 32px)/3)}
+  .ride-card{padding:22px;height:164px}
+  .card-name{font-size:22px}
+  .card-details{font-size:14px}
+}
+@media(max-width:1040px){
+  .hero-content{min-height:460px;padding-block:30px}
+  .booking{padding:26px;width:max(360px,38vw);border-radius:20px}
+  .booking>p:not(.error){font-size:15.5px;margin-bottom:19px}
+  .ride-settings{margin-top:14px}
+  .ride-settings button{padding-inline:11px;font-size:14px;height:45px}
+  .place-control{height:54px}
+  .route-fields :is(.pickup,.stop) .point:after{height:45px}
+  .primary{height:51px;margin-top:20px}
+  .header-row{gap:36px}
+  .account,nav{gap:24px;font-size:15px}
+  .ride-card{height:150px;padding:19px}
+  .card-details{font-size:14px;max-width:48%}
+  .card-arrow{right:17px;top:17px}
+}
+@media(max-width:940px){
+  .header-row{gap:31px;height:70px}
+  .account,nav{gap:20px}
+  .logo{font-size:31px;gap:5px}
+  .logo img{width:33px}
+  .booking{padding:24px;width:350px}
+  .hero-content{padding-block:28px;min-height:440px}
+  .hero h1{font-size:39px}
+  .add-stop{font-size:13px;padding-inline:9px}
+  .place-control{height:51px}
+  .route-fields :is(.pickup,.stop) .point:after{height:42px}
+  .ride-settings{gap:9px}
+  .ride-settings button{gap:7px}
+  .ride-strip{grid-auto-columns:calc((100% - 16px)/2)}
+  .ride-card{height:166px;padding:22px}
+  .card-details{max-width:45%;font-size:15px}
+  .card-name{font-size:23px}
+  .steps{gap:3%}
+  .steps p{font-size:15px}
+  .how h3{font-size:19px}
+  .landscape{background-position-x:80%}
+}
+@media(min-width:881px) and (max-width:975px){
+  .hero-content{width:93%}
+  .landscape{background-position-x:74%}
+  .booking{width:337px}
+  .hero h1{font-size:39px}
+  .add-stop{font-size:13px;padding-inline:9px}
+  .booking>p:not(.error){font-size:15px}
+}
+@media(max-width:880px){
+  .header-row{height:66px}
+  .header-row .menu-button{display:grid;margin-right:-6px;place-items:center;width:44px;height:44px}
+  .account{gap:12px}
+  nav{display:none}
+  .my-rides{font-size:14px;padding:10px 15px}
+  .my-rides svg{width:17px}
+  nav.open{position:absolute;top:100%;left:0;right:0;display:block;background:white;box-shadow:0 16px 20px #13212820;padding:6px 5% 18px;border-top:1px solid var(--line)}
+  nav.open a,nav.open button{display:flex;height:46px;width:100%;font-size:16px}
+  nav a:after,nav button:after{display:none}
+  .hero{background:white}
+  .landscape{position:relative;height:clamp(212px,52vw,340px);background-position:91% center}
+  .hero-content{display:block;min-height:auto;padding:0;width:100%}
+  .booking{width:100%;margin-top:-16px;padding:27px max(5%,(100vw - 545px)/2) 0;box-shadow:none;border-radius:20px 20px 0 0}
+  .hero h1{font-size:39px}
+  .place-control{height:55px}
+  .route-fields :is(.pickup,.stop) .point:after{height:46px}
+  .ride-settings button{height:48px;gap:10px;padding-inline:16px;font-size:15px}
+  .ride-settings{margin-top:14px;gap:12px}
+  .primary{height:54px}
+  .ways,.how{width:min(90%,545px);padding:32px 0}
+  .section-title{margin-bottom:18px}
+  h2{font-size:29px}
+  .circle{width:36px;height:36px}
+  .arrows{gap:8px}
+  .circle svg{width:19px}
+  .ride-strip{grid-auto-columns:min(355px,91%);gap:14px}
+  .ride-card .car{bottom:5%;right:2%}
+  .steps{grid-template-columns:1fr;gap:24px;margin-top:25px;margin-bottom:30px}
+  .steps article{position:relative;padding-left:60px}
+  .steps span{position:absolute;top:0;left:0;width:44px;height:44px}
+  .steps h3{margin:1px 0 5px}
+  .safety-link{font-size:18px;gap:12px;padding:23px 19px}
+  footer .wrap{flex-wrap:wrap;justify-content:space-between;gap:20px;padding-block:26px}
+  .credits{order:3;width:100%;margin:0}
+}
+@media(max-width:540px){
+  .landscape{height:56vw;background-position-x:97%}
+  .booking{margin-top:-10px;padding-top:22px}
+  .booking>p:not(.error){margin:6px 0 19px;font-size:15px}
+  .hero h1{font-size:36px}
+  .ride-settings button{padding-inline:12px;font-size:14px;gap:8px;height:46px}
+  .ride-settings{gap:10px}
+  .ride-settings svg:first-child{width:17px}
+  .place-control{height:53px;gap:14px;padding-left:17px}
+  .route-fields{gap:10px}
+  .route-fields :is(.pickup,.stop) .point:after{height:42px}
+  .primary{height:52px;margin-top:18px;font-size:16px}
+  .ways{width:100%;padding-top:34px}
+  .section-title{padding-inline:5%}
+  .ride-strip{padding-inline:5%;scroll-padding-inline:5%;gap:12px}
+  .ride-card{padding:20px;height:150px;border-radius:17px}
+  .card-name{font-size:22px}
+  .card-details{font-size:14px}
+  .ride-card .car{bottom:6%}
+  .modal-wrap{padding:21px}
+  .modal-header{gap:8px;margin-bottom:18px}
+  .modal-header h2{font-size:24px}
+  .fare{gap:9px;font-size:16px;padding:9px 9px 9px 6px}
+  .fare .car{width:23%}
+  .fare small{font-size:13px}
+  .fare>svg{width:14px}
+  .fare.review{padding:13px;font-size:16px}
+}
+@media(max-width:480px){
+  .fares .fare{display:grid;grid-template-columns:25% minmax(0,1fr) auto;grid-template-rows:auto auto;gap:3px 10px;padding:10px}
+  .fares .car{grid-row:span 2;width:100%}
+  .fares .fare>span:nth-child(2){display:flex;align-items:center;gap:10px}
+  .fares .fare small{margin-top:0}
+  .fares .fare b{grid-column:2;margin:0;max-width:none;text-align:left;font-size:.96em}
+  .fares .fare>svg{grid-row:1 / 3;grid-column:3}
+  .fares .ride-rates{margin-top:5px}
+  .ride-rates{font-size:12px}
+}
+@media(max-width:369px){
+  .header-row{gap:8px;height:60px}
+  .my-rides{padding:9px 11px;font-size:13px}
+  .account{gap:6px}
+  .logo{font-size:28px}
+  .logo img{width:29px}
+  .ride-settings button{padding-inline:10px;font-size:13px;gap:6px}
+  .ride-settings{gap:8px}
+  .booking>p:not(.error){font-size:14px}
+  .add-stop{padding-inline:8px;gap:2px}
+  .hero h1{font-size:34px}
+  .modal-wrap{padding:18px}
+  .modal-header h2{font-size:21px}
+  .modal-header{gap:6px}
+  .count-grid button{gap:5px;padding:0 10px;font-size:14px}
+  .fare{font-size:14px;gap:5px}
+  .fare.review{font-size:14px;padding:10px 7px}
+  .ride-rates strong{font-size:13px}
+  .ride-card{padding:17px}
+  .card-details{font-size:13px}
+}
+@media(max-width:319px){
+  .header-row .logo img{display:none}
+}
+@media(prefers-reduced-motion:reduce){
+  *{scroll-behavior:auto!important;animation:none!important;transition:none!important}
+}

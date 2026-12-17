@@ -1,0 +1,18 @@
+.promo-trigger,.promo-input,.promo-list button{display:flex;align-items:center;gap:10px;width:100%}
+.promo-trigger{border:1px dashed #c7ccca;border-radius:12px;padding:13px 12px;font-size:14px;font-weight:650;text-align:left}
+.promo-trigger b{margin-left:auto;font-size:13px;font-weight:600}
+.promo-trigger:hover,.promo-list button:hover{background:var(--surface)}
+.promo-trigger.applied,.promo-list button[aria-pressed=true]{color:#126044;background:#edf9f2;border:1px solid #b6e6cd}
+.promo-input input{min-width:0;flex:1;border:1px solid #cacccd;border-radius:12px;background:var(--surface);padding:13px;font-size:16px;text-transform:uppercase}
+.promo-input input::placeholder{text-transform:none}
+.promo-input button{background:var(--ink);border-radius:12px;color:#fff;font-weight:650;padding:14px 20px;font-size:15px}
+.promo-input button:disabled{opacity:.5}
+.promo-list{display:grid;gap:10px;margin:20px 0 0}
+.promo-list button{border:1px solid var(--line);border-radius:14px;text-align:left;padding:16px 13px;gap:12px}
+.promo-list span{flex:1}
+.promo-list small{display:block;color:#4c5754;font-size:14px;line-height:1.4;margin-top:4px}
+.promo-list strong{letter-spacing:.04em}
+.cancel-amounts.fare-lines{padding:16px;border-radius:14px;background:var(--surface);margin:18px 0}
+.cancel-amounts dd{white-space:nowrap}
+.rs-side .rs-cancel-limit{font-variant-numeric:tabular-nums}
+@media(max-width:380px){.promo-trigger{padding-inline:9px;gap:6px}.promo-list button{gap:8px;padding:12px 10px}}

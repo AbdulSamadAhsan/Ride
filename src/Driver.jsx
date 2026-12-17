@@ -1,0 +1,607 @@
+import { Itinerary, directions } from './Itinerary.jsx'
+import { callSounds } from './callSounds.js'
+import { useDriverBell } from './DriverBell.jsx'
+import { useEffect, useRef, useState } from 'react'
+import { ArrowRight, Check, Clock3, History, LogOut, MapPinned, Navigation, Pencil, Power, RefreshCw, UserRound } from 'lucide-react'
+import { Car, Logo, Modal, Help, HelpButton, RideRates } from './Shared.jsx'
+import { RoleSwitch } from './Accounts.jsx'
+import { Avatar } from './Avatar.jsx'
+import { ProfileEditor } from './ProfileEditor.jsx'
+import { driverKey, loadDriver, publicDriver, rememberAccount, restoreAccount, sameProfile, signOut } from './profiles.js'
+import { DriverSignIn } from './DriverSignIn.jsx'
+import { ReceiptDialog, RideHistory } from './Receipts.jsx'
+import { DriverEarnings, money } from './Earnings.jsx'
+import { WalletHold } from './Wallet.jsx'
+import { PersonScore } from './Rating.jsx'
+import { ShareArrival } from './Arrival.jsx'
+import { usePickupWaiting } from './Waiting.jsx'
+import { PickupInfo, StartPin } from './Pickup.jsx'
+import { FinishRide } from './EndRide.jsx'
+import { DriverFunds } from './DriverFunds.jsx'
+import { DriverCases } from './TripCases.jsx'
+import { RideChat } from './RideChat.jsx'
+import { countLabel, timeLabel, vehicleFor, vehicles } from './rides.js'
+import { calculateFare, estimateTrip, routePoints } from '../shared/fare.mjs'
+import { dispatch, DispatchError, updateCall } from './dispatch.js'
+import './driver.css'
+
+function message(error) {
+  return error instanceof Error ? error.message : 'Could not reach Roam. Check your connection and try again.'
+}
+
+const offlineKey=(token)=>'roam.driver.offline.1.'+token
+const offerKey=ride=>ride.id+'.'+(ride.matchRound ?? 0)+'.'+(ride.offerRound ?? 0)
+function isOffline(token) {
+  try {return localStorage.getItem(offlineKey(token))==='1'} catch {return false}
+}
+function rememberAvailability(token,offline) {
+  try {
+    if (offline) localStorage.setItem(offlineKey(token),'1')
+    else localStorage.removeItem(offlineKey(token))
+  } catch { /* Keep the choice in this tab when storage is disabled. */ }
+}
+
+const steps = {
+  searching: { title: 'Ride request', label: 'Accept ride', command: 'accept' },
+  accepted: { title: 'Head to pickup', label: 'Mark arrived', command: 'arrive' },
+  arrived: { title: 'At the pickup', label: 'Start ride', command: 'start' },
+  riding: { title: 'Ride in progress' },
+}
+
+function Deadline({until,compact=false}) {
+  const remaining = () => Math.max(0,Math.ceil((until-performance.now())/1000))
+  const [seconds,setSeconds] = useState(remaining)
+  useEffect(() => {
+    let timer
+    const tick=()=>{
+      clearTimeout(timer)
+      const left=remaining()
+      setSeconds(left)
+      if (left) timer=window.setTimeout(tick,Math.max(1,until-performance.now()-(left-1)*1000))
+    }
+    tick()
+    document.addEventListener('visibilitychange',tick)
+    return ()=>{clearTimeout(timer);document.removeEventListener('visibilitychange',tick)}
+  },[until])
+  if (compact) return <span className="dr-seconds" aria-hidden>{seconds}s</span>
+  return <span className={'dr-countdown'+(seconds<=10?' dr-urgent':'')} role="timer" aria-live="off">
+    <Clock3 size={14} aria-hidden/>{seconds}s to accept
+  </span>
+}
+
+function RequestCard({ ride:bookedRide, pending, act, chat, auth }) {
+  const [confirm, setConfirm] = useState()
+  const {ride,notice:waitingNotice} = usePickupWaiting(bookedRide,true)
+  const { status, plan } = ride
+  if (status === 'cancelled' || status === 'completed' || status === 'expired') return null
+  const step = steps[status]
+  const open = status === 'searching'
+  const vehicle = vehicleFor(plan.vehicle,ride.category)
+  const reached = ride.reachedStops ?? 0
+  const nextStop = status === 'riding' && plan.stops?.[reached]
+  const estimate = open ? null : estimateTrip(routePoints(plan))
+  const scheduled = plan.when !== null && plan.when > Date.now()
+  return <article className="dr-card">
+    <div className="dr-title">
+      <h3>{scheduled && status === 'accepted' ? 'Scheduled pickup' : step.title}</h3>
+      {open && (ride.renewing ? <span className="dr-countdown">Checking availability…</span> : <Deadline until={ride.until}/>)}
+    </div>
+    <div className="dr-reference">Ride reference · {ride.id.slice(0,8).toUpperCase()}</div>
+    {waitingNotice}
+    <div className="dr-person">
+      <div className="dr-rider"><UserRound size={18}/>{!open && (ride.guest?.name || ride.riderName) || 'Rider'}</div>
+      <PersonScore score={ride.riderScore} role="rider"/>
+    </div>
+    {!open && ride.guest && <div className="dr-guest">
+      <p>Passenger · <strong>{ride.guest.name}</strong><br/>Booked by {ride.riderName || 'another rider'}. The booker handles chat and calls and can share the end OTP with the passenger at drop-off.</p>
+      {ride.guest.phone && <a className="secondary" href={'tel:'+ride.guest.phone}>Call passenger · {ride.guest.phone}</a>}
+    </div>}
+    <div className="dr-meta">
+      <span><Clock3 size={16}/>{timeLabel(plan.when)}</span>
+      <span><UserRound size={16}/>{countLabel(plan.riders)}</span>
+      <span>{vehicle.title}</span>
+    </div>
+    <Itinerary plan={plan} approximate={open} reached={ride.reachedStops}/>
+    {status === 'accepted' && auth && <ShareArrival ride={ride} auth={auth}/>}
+    {!open && <PickupInfo ride={ride} driver/>}
+    {!open && chat && <RideChat role="driver" ride={ride} disabled={pending} {...chat}/>}
+    {(estimate || ride.quoteCents !== undefined) && <div className="dr-estimate">
+      <span>{estimate ? 'Estimated ' + estimate.minutes + ' min · ' + estimate.km + ' km' : 'Rider total'}
+        {ride.quoteCommissionCents !== undefined && <small>Rider commission {money(ride.quoteCommissionCents)}</small>}
+        {ride.quoteGstCents !== undefined && <small>Rider GST {money(ride.quoteGstCents)}</small>}
+        {ride.quoteInsuranceCents !== undefined && <small>Rider insurance {money(ride.quoteInsuranceCents)}</small>}
+        {!!ride.waitingCents && <small>Pickup waiting · {ride.waitingMinutes} min · {money(ride.waitingCents)}</small>}
+        {!!ride.quoteDiscountCents && <small>Roam discount −{money(ride.quoteDiscountCents)}</small>}
+        {!!ride.quotePriorFeeCents && <small>Earlier fees {money(ride.quotePriorFeeCents)}</small>}
+        {ride.quoteAirportCents !== undefined && <small>Rider airport fee{ride.quoteAirportPercent !== undefined && <> · {ride.quoteAirportPercent}%</>} <span className="dr-airport-amount">{money(ride.quoteAirportCents)}</span></small>}
+      </span>
+      <strong>{money(ride.quoteCents ?? calculateFare(plan,ride.category).totalCents)}</strong>
+    </div>}
+    {!open && <WalletHold ride={ride} driver/>}
+    {open ? <div className="dr-offer">
+      {/* Offer locations are approximate. Always use the terms locked at booking. */}
+      <RideRates category={vehicle} driver/>
+      <DriverEarnings offer amounts={ride.earnings} subtotalCents={ride.quoteSubtotalCents ?? ride.quoteCents}/>
+    </div> : ride.earnings && <DriverEarnings amounts={ride.earnings} subtotalCents={ride.quoteSubtotalCents ?? ride.quoteCents}/>}
+    {scheduled && (open || status === 'accepted') && <p className="dr-hint">
+      To return for this scheduled pickup, sign in with the same driver account.
+    </p>}
+    {!open && <a target="_blank" rel="noreferrer" className="secondary"
+      href={directions(plan,status === 'riding',reached)}>
+      <Navigation size={17}/>{nextStop ? 'Directions via stops' : 'Directions to ' + (status === 'riding' ? 'destination' : 'pickup')}
+    </a>}
+    {nextStop && <>
+      <strong className="next-destination">Next stop · {nextStop.name}</strong>
+      <button className="secondary" disabled={pending} onClick={()=>act('stopReached',ride.id)}>
+        <Check size={17}/>Mark stop {reached+1} reached
+      </button>
+    </>}
+    {status === 'arrived' && !ride.pinRequired && <p className="dr-hint">Check the rider’s destination before you start the ride.</p>}
+    {open ? <div className="dr-decision">
+      <button className="secondary" disabled={pending || ride.renewing} onClick={()=>setConfirm('reject')}>Reject ride</button>
+      <button className="primary" disabled={pending || ride.renewing} onClick={()=>act('accept',ride.id)}>Accept ride {!ride.renewing && <Deadline until={ride.until} compact/>}</button>
+    </div> : status === 'riding'
+      ? <FinishRide pending={pending} finish={otp=>act('finish',ride.id,otp)}/>
+      : status === 'arrived' && ride.pinRequired
+      ? <StartPin pending={pending} start={pin=>act('start',ride.id,pin)}/>
+      : <button className="primary" disabled={pending} onClick={() => act(steps[status].command, ride.id)}>
+      {pending ? 'Updating…' : <>{steps[status].label} <ArrowRight size={19}/></>}
+    </button>}
+    {!open && status !== 'riding' && <button className="dr-cancel" disabled={pending} onClick={() => setConfirm('cancelDriver')}>Cancel ride</button>}
+    {open && !ride.renewing && confirm === 'reject' && <Modal title="Reject this ride?" close={()=>setConfirm(undefined)}>
+      <p>You won’t see this request again. Other available drivers can still accept it.</p>
+      <button className="primary" onClick={()=>setConfirm(undefined)}>Keep request</button>
+      <button className="secondary" disabled={pending} onClick={()=>{setConfirm(undefined); act('reject',ride.id)}}>Confirm rejection</button>
+    </Modal>}
+    {!open && status !== 'riding' && confirm === 'cancelDriver' && <Modal title="Cancel this ride?" close={() => setConfirm(undefined)}>
+      <p>Roam will look for another online driver. The rider keeps their booking and pays no cancellation fee.</p>
+      <button className="primary" onClick={() => setConfirm(undefined)}>Keep ride</button>
+      <button className="secondary" disabled={pending} onClick={() => { setConfirm(undefined); act('cancelDriver', ride.id) }}>Confirm cancellation</button>
+    </Modal>}
+  </article>
+}
+
+export function useDriver(driverMode, riderRide, onChange) {
+  const [session, setSession] = useState(restoreAccount)
+  const [offline,setOffline]=useState(()=>!!session && isOffline(session.token))
+  const [checkAssignment,setCheckAssignment]=useState(offline)
+  const [signInError,setSignInError] = useState('')
+  const [offers, setOffers] = useState([])
+  const [badgeCount,setBadgeCount] = useState(0)
+  const [trip, setTrip] = useState()
+  const rideBell = useDriverBell(!!session && !offline,offers,!!trip || !driverMode)
+  const [checkout, setCheckout] = useState()
+  const [notice, setNotice] = useState('')
+  const [connectionError, setConnectionError] = useState('')
+  const [pending, setPending] = useState(false)
+  const [signingOut,setSigningOut]=useState(false)
+  const [loading, setLoading] = useState(!!session)
+  const [attempt, setAttempt] = useState(0)
+  const [chatOpen,setChatOpen] = useState(false)
+  const tripId = trip?.id
+  const depositRideId = checkout?.fare?.paidAt && !checkout.guest && !checkout.cashTopUp ? checkout.id : undefined
+  const callDelay = trip?.call ? trip.call.answered ? 3000 : 1300 : 0
+  const riderOffer = riderRide?.status === 'searching' ? offerKey(riderRide) : null
+  const profile = session && {...session.driver,...trip?.driver}
+  const sequence = useRef(0)
+
+  // Refresh immediately at the boundary. Disable the old controls until
+  // dispatch confirms availability, keeping other offers in place on mobile.
+  useEffect(()=>{
+    const until=Math.min(...offers.filter(r=>!r.renewing).map(r=>r.until))
+    if (!Number.isFinite(until)) return
+    let timer
+    const expire=()=>{
+      clearTimeout(timer)
+      const left=until-performance.now()
+      if (left>0) {
+        timer=window.setTimeout(expire,Math.ceil(left))
+        return
+      }
+      const now=performance.now()
+      setOffers(current=>current.map(r=>r.until<=now ? {...r,renewing:true} : r))
+      setAttempt(a=>a+1)
+    }
+    expire()
+    document.addEventListener('visibilitychange',expire)
+    return ()=>{clearTimeout(timer);document.removeEventListener('visibilitychange',expire)}
+  },[offers])
+
+  function clearSession(reason='') {
+    ++sequence.current
+    try {signOut(session?.key)} catch { /* A private browser may disable storage. */ }
+    setOffers([])
+    setSession(null)
+    setOffline(false)
+    setCheckAssignment(false)
+    setTrip(undefined)
+    setCheckout(undefined)
+    setConnectionError('')
+    setNotice('')
+    setLoading(false)
+    setChatOpen(false)
+    setSignInError(reason)
+  }
+
+  function changeAvailability(nextOffline) {
+    ++sequence.current
+    setOffline(nextOffline)
+    setCheckAssignment(false)
+    setLoading(!nextOffline)
+    setConnectionError('')
+    setNotice('')
+    setOffers([])
+  }
+
+  useEffect(()=>{
+    if (!session) return
+    const sync = (event) => {
+      if (event.key===offlineKey(session.token)) {
+        const next=isOffline(session.token)
+        if (next && tripId) {
+          // An assignment accepted in this tab takes priority over a stale
+          // offline change sent from another tab.
+          rememberAvailability(session.token,false)
+        } else if (offline!==next) changeAvailability(next)
+        return
+      }
+      if (event.key !== driverKey(session.token)) return
+      const updated = loadDriver(session.token)
+      if (!updated) return
+      ++sequence.current
+      setLoading(!offline || checkAssignment)
+      setOffers([])
+      setSession({...session,driver:updated})
+    }
+    window.addEventListener('storage',sync)
+    return ()=>window.removeEventListener('storage',sync)
+  },[session,offline,checkAssignment,tripId])
+
+  useEffect(() => {
+    if (!session || pending) return
+    if (offline && !checkAssignment && !tripId) {
+      // Another tab may have paused requests during a profile update.
+      setLoading(false)
+      return
+    }
+    const account=session
+    const { key, token, driver } = session
+    const version = ++sequence.current
+    let fetching = false
+    let failures = 0
+    let resumeAt = 0
+    async function sync(event) {
+      if (!event && Date.now()<resumeAt) return
+      if (fetching || (!offline && document.hidden && !driverMode && !tripId && event?.type !== 'roam-call-wake')) return
+      fetching = true
+      try {
+        const result = await dispatch({ action: 'list', key, token, vehicle: driver.vehicle, previousId: tripId ?? depositRideId,
+          tripOnly:offline || undefined, countOnly:!driverMode || undefined })
+        if (version !== sequence.current) return
+        failures=0
+        resumeAt=0
+        setConnectionError('')
+        if (result.driver) {
+          // Reconcile changes made from other devices without overwriting the
+          // private contact details and photo saved only in this browser.
+          const latest={...account,driver:{...driver,...publicDriver(result.driver)}}
+          if (!sameProfile(driver,latest.driver)) {
+            rememberAccount(latest)
+            setSession(latest)
+          }
+        }
+        if (offline && result.ride) {
+          rememberAvailability(token,false)
+          setOffline(false)
+          setNotice('You have an active ride. Finish it before going offline.')
+        }
+        setBadgeCount(result.offerCount ?? result.rides.length)
+        // Use the server's remaining time even on phones with a skewed clock.
+        const received=performance.now()
+        const localTime=Date.now()
+        setOffers(offline || !driverMode ? [] : result.rides.map(r=>{
+          const ms=(r.acceptBy ?? r.expiresAt)-(result.now ?? localTime)
+          return {...r,until:received+ms,alertUntil:localTime+ms}
+        }).filter(r=>r.until>received))
+        const paid=result.completedRide
+        if (depositRideId && paid?.id===depositRideId && paid.cashTopUp) {
+          setCheckout(current=>current?.id===paid.id && !current.cashTopUp ? paid : current)
+        }
+        if (tripId && !result.ride) {
+          // A fleet admin or another driver tab may have finished this trip.
+          const receipt = result.completedRide
+          if (receipt?.id === tripId && receipt.status === 'completed' && receipt.fare) {
+            setCheckout(receipt)
+            setNotice('Ride completed.')
+          } else setNotice('This trip is no longer active.')
+        }
+        setTrip(result.ride)
+      } catch (reason) {
+        if (version !== sequence.current) return
+        if (reason instanceof DispatchError && reason.status===401) {
+          clearSession('Your session ended. Sign in again to return to your dashboard.')
+        } else {
+          if (reason instanceof DispatchError && reason.status===403) setOffers([])
+          if (!tripId) resumeAt=Date.now()+Math.min(120000,7000*2**++failures)
+          setConnectionError(message(reason))
+        }
+      } finally {
+        fetching = false
+        if (version === sequence.current) {
+          setLoading(false)
+          if (offline) setCheckAssignment(false)
+        }
+      }
+    }
+    sync()
+    // An offline login or restore checks once for an existing assignment.
+    // No offer polling, alert wakeups or idle refreshes run while offline.
+    if (offline) return ()=>{sequence.current++}
+    const timer = setInterval(sync, callDelay || (chatOpen ? 2400 : tripId ? 4500 : 7000))
+    document.addEventListener('visibilitychange', sync)
+    window.addEventListener('roam-call-wake', sync)
+    window.addEventListener('online', sync)
+    return () => {
+      sequence.current++
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', sync)
+      window.removeEventListener('roam-call-wake', sync)
+      window.removeEventListener('online', sync)
+    }
+  }, [session, tripId, depositRideId, pending, attempt, driverMode, riderOffer, chatOpen, callDelay,offline,checkAssignment])
+
+  async function share(phone) {
+    if (!session || !trip) throw new Error('This ride has ended.')
+    const {key,token} = session
+    const {phones} = await dispatch({action:'contactDriver',id:trip.id,key,token,phone})
+    setTrip(current=>current?.id===trip.id ? {...current,phones} : current)
+    ++sequence.current
+    setAttempt(a=>a+1)
+  }
+
+  async function signal(info) {
+    if (!session || !trip) throw new Error('This ride has ended.')
+    const {key,token} = session
+    const {call} = await dispatch({action:'callDriver',id:trip.id,key,token,...info})
+    setTrip(current=>updateCall(current,trip.id,info,call))
+    ++sequence.current
+    setAttempt(a=>a+1)
+  }
+
+  async function send(text,messageId) {
+    if (!session || !trip) throw new Error('Chat is closed for this ride.')
+    const {key,token} = session
+    const {ride} = await dispatch({action:'messageDriver',id:trip.id,key,token,text,messageId})
+    setTrip(current=>current?.id===ride.id ? {...current,messages:ride.messages} : current)
+    // Invalidate an older in-flight list request, then resume normal polling.
+    ++sequence.current
+    setAttempt(a=>a+1)
+  }
+
+  async function act(command, id, code) {
+    if (!session || pending || (offline && !tripId)) return
+    const offer=offers.find(r=>r.id===id)
+    if ((command==='accept'||command==='reject') && (!offer || performance.now()>=offer.until)) {
+      setOffers(current=>current.filter(r=>r.id!==id))
+      setNotice('This offer has expired. Check your latest requests.')
+      return
+    }
+    if (command === 'accept') callSounds.prime()
+    ++sequence.current
+    const { key, token, driver } = session
+    setPending(true)
+    setNotice('')
+    try {
+      if (command === 'reject') {
+        await dispatch({action:command,id,key,token,vehicle:driver.vehicle,matchRound:offer.matchRound ?? 0,offerRound:offer.offerRound ?? 0})
+        setOffers(previous=>previous.filter(request=>request.id!==id))
+        setNotice('Request rejected. Other drivers can still accept it.')
+        return
+      }
+      const { ride, rematching } = await dispatch(command === 'accept'
+        ? { action: command, id, key, token, driver:publicDriver(driver), matchRound:offer.matchRound ?? 0, offerRound:offer.offerRound ?? 0 }
+        : command === 'stopReached'
+          ? {action:command,id,key,token,stopNumber:(trip?.reachedStops ?? 0)+1}
+          : command === 'finish'
+            ? {action:command,id,key,token,otp:code ?? ''}
+            : { action: command, id, key, token, pin:code })
+      onChange(ride)
+      setOffers([])
+      if (ride.status === 'completed' || ride.status === 'cancelled' || ride.status === 'expired') {
+        setTrip(undefined)
+        if (ride.status === 'completed' && ride.fare) setCheckout(ride)
+        setNotice(rematching ? 'You’re off this ride. Roam is looking for another driver.'
+          : ride.status === 'completed' ? 'Ride completed.' : 'Ride closed.')
+      } else {
+        // A different tab may have chosen offline while acceptance was pending.
+        rememberAvailability(session.token,false)
+        setOffline(false)
+        setTrip(ride)
+      }
+    } catch (reason) {
+      if (command === 'finish' || (command === 'start' && code)) return message(reason)
+      if ((command==='accept'||command==='reject') && reason.status===409)
+        setOffers(current=>current.filter(r=>r.id!==id))
+      setNotice(message(reason))
+    } finally {
+      setPending(false)
+    }
+  }
+
+  function toggleAvailability() {
+    if (pending || loading || trip || !session) return
+    rememberAvailability(session.token,!offline)
+    changeAvailability(!offline)
+  }
+
+  async function logout() {
+    if (pending || loading || trip || !session) return
+    ++sequence.current
+    setPending(true)
+    setSigningOut(true)
+    setOffers([])
+    try {
+      await dispatch({action:'logoutDriver',token:session.token,key:session.key})
+    } catch {
+      // Local sign-out must also work when the network is unavailable.
+    } finally {
+      clearSession()
+      setPending(false)
+      setSigningOut(false)
+    }
+  }
+
+  function connect(current,historyOnly) {
+    setSignInError('')
+    rememberAvailability(current.token,historyOnly)
+    setOffline(historyOnly)
+    setCheckAssignment(historyOnly)
+    setLoading(true)
+    if (!rememberAccount(current,true)) setNotice('Browser storage is unavailable. Sign in again after a refresh.')
+    setSession(current)
+  }
+
+  async function updateProfile(driver, previous) {
+    if (!session || trip || pending || loading) throw new Error('Wait until your current ride or update finishes.')
+    if (previous && !sameProfile(session.driver,previous)) throw new Error('Your profile changed. Reopen the editor and try again.')
+    ++sequence.current
+    setPending(true)
+    try {
+      const {key,token}=session
+      const current=publicDriver(session.driver)
+      const changed=driver.name!==current.name || driver.plate!==current.plate || driver.car!==current.car || driver.vehicle!==current.vehicle
+      const latest=changed ? (await dispatch({action:'updateDriver',key,token,driver:publicDriver(driver)})).driver : current
+      const next={...session,driver:{...driver,...publicDriver(latest)}}
+      const saved=rememberAccount(next)
+      setLoading(!offline)
+      setOffers([])
+      setSession(next)
+      setNotice(saved ? 'Profile saved.' : 'Couldn’t save private profile details in this browser. Allow browser storage and try again.')
+    } finally {
+      setPending(false)
+      setAttempt(a=>a+1)
+    }
+  }
+
+  async function changeCategory(vehicle) {
+    if (!session) return
+    try {await updateProfile({...session.driver,vehicle})}
+    catch (reason) {setNotice(message(reason))}
+  }
+  function refresh() {
+    if (offline) setCheckAssignment(true)
+    setLoading(true)
+    setAttempt(a => a+1)
+  }
+  function onPaid(ride) {
+    setCheckout(current=>current?.id===ride.id ? ride : current)
+    onChange(ride)
+  }
+  return {profile,trip,offers,badgeCount:session && !offline ? badgeCount : 0,rideBell,loading,pending,notice,connectionError,signInError,email:session?.email,act,offline,toggleAvailability,logout,signingOut,connect,changeCategory,updateProfile,refresh,signal,share,chat:{send,onOpenChange:setChatOpen},
+    auth:session && {token:session.token,key:session.key},checkout,dismiss:()=>setCheckout(undefined),onPaid}
+}
+
+export function Driver({account, riding, suggested}) {
+  const {profile,trip,offers,loading,pending,notice,connectionError,act,offline,toggleAvailability,logout,signingOut,connect,changeCategory,updateProfile,refresh,auth,checkout,dismiss,onPaid} = account
+  const [history,setHistory] = useState(false)
+  const [helpOpen,setHelpOpen] = useState(false)
+  const [editing,setEditing] = useState()
+  const suspended = /account is suspended/i.test(connectionError)
+  const vehicle = vehicleFor(trip?.plan.vehicle ?? profile?.vehicle ?? 0, trip?.category)
+  useEffect(()=>{if (trip) setEditing(undefined)},[trip])
+  useEffect(()=>{if (!auth) {setHistory(false);setEditing(undefined)}},[auth?.token])
+  return <div className="dr-page">
+    <header>
+      <div className="wrap header-row dr-top">
+        <Logo/>
+        <RoleSwitch driver count={offers.length} onTrip={!!trip} riding={riding}/>
+        <HelpButton onClick={()=>setHelpOpen(true)}/>
+        <div className="dr-account">{profile ? <Avatar name={profile.name} photo={profile.photo} size={36}/> : <UserRound size={18}/>}
+          <span>{profile?.name || 'Driver account'}</span>
+        </div>
+      </div>
+    </header>
+    {helpOpen && <Modal title="Driver help" close={()=>setHelpOpen(false)}><Help role="driver"/></Modal>}
+    {!profile ? <DriverSignIn onConnect={(current,historyOnly)=>{
+      connect(current,historyOnly)
+      setHistory(historyOnly)
+    }} suggested={suggested} initialError={account.signInError}/> : <main className="dr-view">
+      <div className="dr-heading">
+        <h1>Driver dashboard</h1>
+        {!trip && <div className="dr-availability">
+          {account.rideBell}
+          <button disabled={pending || loading} onClick={toggleAvailability} className={'dr-off'+(offline?' dr-online':'')}>
+            <Power size={17}/>{offline?'Go online':'Go offline'}
+          </button>
+        </div>}
+        <button className="dr-logout" disabled={pending || loading || !!trip} onClick={logout}>
+          <LogOut size={17}/>{signingOut?'Signing out…':'Sign out'}
+        </button>
+      </div>
+      <div className="dr-grid">
+        <aside className="dr-profile">
+          <div className="dr-preview" style={{background:vehicle.color}}><Car index={profile.vehicle} template={vehicle.template}/></div>
+          <div className="dr-identity">
+            <strong>{profile.photo && <Avatar name={profile.name} photo={profile.photo} size={34}/>}{profile.name}</strong>
+            <div>{profile.car}</div>
+            <div>{profile.plate} · {vehicle.title}</div>
+            <span className={'dr-connection' + (offline ? ' dr-paused' : loading || connectionError ? ' dr-waiting' : '')}>
+              {offline ? 'Offline' : loading ? 'Connecting' : connectionError ? 'Reconnecting' : trip ? 'On a ride' : 'Online'}
+            </span>
+          </div>
+          <div className="dr-profile-actions">
+            <button className="dr-edit" aria-label="Edit profile" aria-haspopup="dialog" disabled={!!trip || pending || loading}
+              onClick={()=>setEditing(profile)}><Pencil size={17}/>Edit profile</button>
+            <button className="dr-history" aria-label="Ride history" disabled={pending} onClick={()=>setHistory(true)}>
+              <History size={18}/>Ride history
+            </button>
+          </div>
+          {trip && <p className="dr-profile-locked">Finish this ride before editing your profile, going offline or signing out.</p>}
+          {auth && <DriverCases key={'cases-'+auth.token} auth={auth}/>}
+          {auth && <DriverFunds key={'funds-'+auth.token} auth={auth} refreshKey={[trip?.id,checkout?.id,checkout?.fare?.paidAt,history].join('/')}/>}
+          {editing && !trip && <ProfileEditor driver loginEmail={account.email} value={editing} save={next=>updateProfile(next,editing)} close={()=>setEditing(undefined)}/>}
+        </aside>
+        <section className="dr-feed" aria-label="Ride requests">
+          {!offline && !trip && <div className="dr-inbox">
+            <h2>Requests <span>{offers.length}</span></h2>
+            <select aria-label="Ride type" value={profile.vehicle} disabled={pending || loading}
+              onChange={e=>changeCategory(Number(e.target.value))}>
+              {vehicles.map((v,i)=><option key={v.id} value={i}>{v.title}</option>)}
+            </select>
+            <button className="circle" aria-label="Refresh requests" onClick={refresh} disabled={loading || pending}>
+              <RefreshCw className={loading ? 'spin' : ''} size={17}/>
+            </button>
+          </div>}
+          {!offline && !trip && suggested !== undefined && vehicles[suggested] && profile.vehicle !== suggested &&
+            <p className="dr-category">Your rider request is for {vehicles[suggested].title}. Choose that ride type if your vehicle qualifies.</p>}
+          {connectionError && <div role="alert" className="dr-warning">
+            <span>{connectionError}{!offline && !suspended && ' Retrying automatically.'}</span>
+            <button className="text-link" onClick={refresh}>Retry now</button>
+          </div>}
+          {notice && <p role="status" className="dr-message">{notice}
+            {notice==='Ride completed.' && <> <button className="text-link" onClick={()=>setHistory(true)}>View fares in Ride history</button></>}
+          </p>}
+          <div className="dr-feed" aria-live="polite">
+            {trip ? <RequestCard key={trip.id} ride={trip} pending={pending} act={act} chat={account.chat} auth={auth ?? undefined}/>
+            : offline ? <div className="dr-empty dr-offline">
+              <span><Power size={30}/></span>
+              <h3>You’re offline</h3>
+              <p>You’re still signed in. Ride requests and sounds are paused until you go online.</p>
+            </div>
+            : !connectionError && offers.length ? offers.map(offer =>
+              <RequestCard key={offerKey(offer)} ride={offer} pending={pending} act={act}/>)
+            : <div className="dr-empty">
+              <span><MapPinned size={32}/></span>
+              <h3>{suspended ? 'Requests paused' : loading || connectionError ? 'Connecting to Roam' : 'Waiting for requests'}</h3>
+              {!suspended && <p>Keep this dashboard open for {vehicle.title} requests. Missed offers return every 30 seconds while the rider is searching. Reject a request to stop seeing it.</p>}
+            </div>}
+          </div>
+        </section>
+      </div>
+    </main>}
+    {auth && history && <Modal title="Ride history" close={()=>setHistory(false)}>
+      <RideHistory driver={auth} onUpdate={onPaid}/>
+    </Modal>}
+    {auth && checkout && <ReceiptDialog key={checkout.id} driver={auth} ride={checkout} close={dismiss} onUpdate={onPaid}/>}
+  </div>
+}

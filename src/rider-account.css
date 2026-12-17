@@ -1,0 +1,107 @@
+#ride .account{gap:14px}
+#ride .account-profile{margin-left:0}
+#ride .my-rides{white-space:nowrap}
+#ride .ra-trigger{min-height:44px;padding:0 18px;border:1px solid var(--line);border-radius:26px;background:white;white-space:nowrap;font-size:15px;font-weight:700}
+#ride .ra-trigger:hover{background:var(--surface);border-color:#cdd0d2}
+#ride .ra-register{background:var(--yellow);border-color:transparent}
+#ride .ra-register:hover{background:#f5b810;border-color:transparent}
+#ride .ra-trigger.ra-signin{padding-inline:6px;border:0}
+#ride .ra-connected{padding:4px 12px 4px 5px;gap:7px}
+#ride .ra-connected>span[dir]{max-width:100px;overflow:hidden;text-overflow:ellipsis}
+#ride .ra-trigger:disabled{opacity:.6;cursor:progress}
+.ra-modes{display:flex;gap:4px;background:var(--surface);border-radius:14px;padding:4px}
+.ra-modes button{flex:1;font-size:15px;font-weight:650;height:42px;border-radius:11px;color:var(--muted)}
+.ra-modes button[aria-pressed=true]{background:white;box-shadow:0 1px 5px #14213220;color:var(--ink)}
+.ra-modes button:hover{color:var(--ink)}
+.ra-form,.ra-details{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.ra-form{margin-top:15px}
+.ra-form label{display:block;font-size:14px;font-weight:650}
+.ra-optional{color:var(--muted);font-weight:450}
+.ra-field{display:flex;align-items:center;gap:11px;height:50px;margin-top:6px;padding:0 14px;border-radius:12px;background:var(--surface);color:var(--muted)}
+.ra-field:focus-within{box-shadow:inset 0 0 0 2px var(--ink)}
+.ra-field input{height:100%;flex:1;min-width:0;background:none;border:0;font-size:16px;font-weight:450;color:var(--ink);padding:0}
+.ra-field input::placeholder{color:var(--muted)}
+.ra-field input:focus{outline:none}
+.ra-password .ra-field{padding-right:5px;gap:9px}
+.ra-password button{flex:none;width:42px;height:42px;border-radius:9px}
+.ra-password button:hover{background:#e8eaec;color:var(--ink)}
+.ra-form .ra-link{display:flex;align-items:flex-start;gap:10px;font-weight:650;line-height:1.45;cursor:pointer;padding:2px}
+.ra-link input{margin:1px 0 0;width:18px;height:18px;accent-color:var(--ink);flex:none;cursor:pointer}
+.ra-link small{display:block;font-weight:450;color:var(--muted);margin-top:3px;font-size:13px}
+.ra-form .primary,.ra-details .primary,.ra-details .secondary,.ra-form .error,.ra-details .error{margin:0}
+.ra-details .secondary{font-size:16px}
+.ra-form .primary{height:51px;font-size:16px;margin-top:2px}
+.ra-plain{display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;width:100%;border-radius:10px;font-size:15px;font-weight:650}
+.ra-form+.ra-plain{margin-top:6px}
+.ra-plain:hover{background:var(--surface)}
+.ra-identity{display:flex;gap:12px;align-items:center;padding:15px;background:var(--surface);border-radius:14px;overflow-wrap:anywhere}
+.ra-identity strong{font:800 18px var(--heading);letter-spacing:-.03em;display:block}
+.ra-identity>div{min-width:0}
+.ra-identity>div span{display:block;margin-top:3px;font-size:14px;color:var(--muted)}
+.ra-identity .roam-avatar{background:var(--yellow)}
+@media(max-width:1220px){
+  #ride .header-row{width:94%;gap:20px}
+  #ride .account{gap:10px}
+  #ride .header-row nav{gap:18px}
+  #ride .ra-register{padding-inline:14px}
+  #ride .ra-connected>span[dir]{max-width:76px}
+}
+@media(max-width:1020px){
+  #ride .account{gap:8px}
+  #ride .header-row{gap:14px}
+  #ride .header-row nav{gap:13px}
+  #ride .ra-connected>span[dir]{max-width:60px}
+  #ride .ra-trigger{font-size:14px}
+}
+@media(min-width:721px) and (max-width:1000px){
+  #ride .header-row .my-rides{padding-inline:12px}
+  #ride .header-row .my-rides svg{display:none}
+  #ride .ra-connected>span[dir]{display:none}
+}
+@media(min-width:721px) and (max-width:980px){
+  #ride .account{gap:6px}
+  #ride .header-row{gap:10px}
+  #ride .ra-register{padding-inline:11px}
+  #ride .help{padding-inline:10px}
+  #ride .role-switch a{padding-inline:9px}
+}
+/* Keep help, sign-in and registration together above the role switch. */
+@media(max-width:720px){
+  #ride .header-row{height:auto;gap:9px 7px;justify-content:space-between;flex-wrap:wrap;padding-block:10px 12px}
+  #ride .logo{font-size:29px;gap:4px}
+  #ride .logo img{width:31px}
+  #ride .account{display:contents}
+  #ride .help{margin-left:auto}
+  #ride .header-row .my-rides{order:2;min-height:48px;flex:auto}
+  #ride .role-switch{order:1;flex:2 0 calc(100% - 140px);padding:3px}
+  #ride .role-switch a{flex:1;height:44px;font-size:14px}
+}
+@media(max-width:440px){
+  #ride .ra-connected>span[dir]{display:none}
+  #ride .header-row{gap:8px 4px}
+  #ride .logo{font-size:26px;gap:3px}
+  #ride .logo img{width:27px}
+  #ride .ra-register{padding-inline:11px}
+  #ride .ra-trigger.ra-signin{padding-inline:5px}
+  #ride .header-row .my-rides{flex:0 0 28%;padding-inline:4px}
+  #ride .role-switch{flex:auto}
+  #ride .role-switch a{padding-inline:6px;gap:5px}
+}
+@media(max-width:387px){
+  #ride .header-row:has(.ra-register) .logo{font-size:0;gap:0;min-height:44px}
+  #ride .header-row:has(.ra-register) .logo img{width:34px;display:block}
+}
+@media(max-width:350px){
+  #ride .header-row{gap:8px 3px}
+  #ride .logo{font-size:23px}
+  #ride .logo img{width:23px}
+  #ride .help{padding-inline:8px}
+  #ride .ra-trigger:not(.ra-connected){font-size:13px}
+  #ride .ra-register{padding-inline:8px}
+  #ride .role-switch a{font-size:13px;gap:4px;padding-inline:4px}
+  #ride .ra-connected{padding-right:7px;gap:4px}
+  .ra-password .ra-field{gap:6px;padding-left:10px}
+}
+.account-restore{min-height:100dvh;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:16px;padding:24px}
+.account-restore p{color:var(--muted);max-width:360px;text-align:center}
+.account-restore .primary{margin:0;max-width:240px}

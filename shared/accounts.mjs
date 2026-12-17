@@ -1,0 +1,394 @@
+import {createHash, randomBytes, scrypt, timingSafeEqual} from 'node:crypto'
+import {promisify} from 'node:util'
+import {defaultCatalog} from './catalog.mjs'
+import {get, head, put, BlobNotFoundError, BlobPreconditionFailedError} from '@vercel/blob'
+
+const derive = promisify(scrypt)
+const minute = 60_000
+const hour = 60 * minute
+const rememberedLifetime = 400 * 24 * hour
+const random = () => randomBytes(32).toString('hex')
+const digest = value => createHash('sha256').update(value).digest('hex')
+const identifier = s => typeof s==='string' && /^[a-f0-9]{64}$/.test(s)
+const respond = (value,status=200) => Response.json(value,{status,headers:{'Cache-Control':'private, no-store'}})
+const fail = (error,status=400) => respond({error},status)
+const expired = () => fail('Your session has ended. Sign in again.',401)
+const limited = () => fail('Too many attempts. Wait a few minutes before trying again.',429)
+const suspendedAccount = () => fail('This account is suspended. Contact Roam support.',403)
+const invalid = () => fail('Check your email and password and try again.',401)
+const validRecord = s => typeof s==='string' && /^s1:[a-f0-9]{32}:[a-f0-9]{64}$/.test(s)
+const dummy = 's1:'+random().slice(0,32)+':'+random()
+const validPassword = s => typeof s==='string' && s.length<=128 && s.trim().length>=6
+
+// The version fixes the work factor. Stored strings cannot choose the cost.
+const stretch = (password,salt) => derive(password,Buffer.from(salt,'hex'),32,{N:32768,r:8,p:3,maxmem:64*1024*1024})
+export async function passwordRecord(password) {
+  if (!validPassword(password)) throw new Error('Use a password of 6 to 128 characters.')
+  const salt = randomBytes(16).toString('hex')
+  return 's1:'+salt+':'+(await stretch(password,salt)).toString('hex')
+}
+async function verify(password,record) {
+  const [,salt,expected] = (validRecord(record) ? record : dummy).split(':')
+  const actual = await stretch(password,salt)
+  return timingSafeEqual(actual,Buffer.from(expected,'hex')) && validRecord(record)
+}
+
+function normalizeEmail(value) {
+  if (typeof value!=='string') return ''
+  const s=value.trim().toLowerCase()
+  if (s.length>254 || /\.\.|^\.|\.@/.test(s)) return ''
+  return /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/.test(s) ? s : ''
+}
+function plateId(plate) {
+  return plate.normalize('NFKC').toUpperCase().replace(/[\s-]/g,'')
+}
+function riderName(value) {
+  if (typeof value!=='string' || value.trim().length>40 || /[\x00-\x1f\x7f-\x9f]/.test(value)) return null
+  return value.trim()
+}
+function driverDetails(input,catalog) {
+  const text=(v,n)=>typeof v==='string' && v.trim().length<=n && !/[\x00-\x1f\x7f-\x9f]/.test(v) ? v.trim() : ''
+  const name=text(input?.name,40),car=text(input?.car,60),plate=text(input?.plate,16).toUpperCase()
+  const vehicle=input?.vehicle
+  if (!name || !car || !plate || plate.length>16 || !/^[\p{L}\p{N}]+$/u.test(plateId(plate))
+    || !Number.isInteger(vehicle) || vehicle<0 || !catalog.categories[vehicle]) return null
+  return {name,car,plate,vehicle}
+}
+
+// Isolate all account data from dispatch records, archived rides and exports.
+// An account, its plate, and the claim to an old browser identity commit together.
+const path='dispatch/pk/accounts-v1.json'
+const empty=()=>({users:[],riders:[],sessions:[],failures:[]})
+export function blobAccounts(io={get,head,put}) {
+  return {
+    async read(writing) {
+      let version
+      if (writing) {
+        try {
+          version=(await io.head(path)).etag
+          if (!version) throw new Error('Missing accounts version')
+        } catch (e) {
+          if (!(e instanceof BlobNotFoundError)) throw e
+        }
+      }
+      const result=await io.get(path,{access:'private',useCache:false,headers:{'Accept-Encoding':'identity'}})
+      if (!result && !version) return {data:empty(),version}
+      if (!result?.stream) throw new Error('Missing accounts')
+      const data=await new Response(result.stream).json()
+      // Older files contain driver records under users and no rider records.
+      if (data.riders===undefined) data.riders=[]
+      if (![data.users,data.riders,data.sessions,data.failures].every(Array.isArray)) throw new Error('Invalid accounts')
+      return {data,version}
+    },
+    async write(data,version) {
+      try {
+        await io.put(path,JSON.stringify({...data,revision:random()}),{
+          access:'private',contentType:'application/json',addRandomSuffix:false,cacheControlMaxAge:60,
+          ...(version?{ifMatch:version}:{allowOverwrite:false}),
+        })
+        return true
+      } catch (e) {
+        if (e instanceof BlobPreconditionFailedError || (!version && /already exists/i.test(e?.message))) return false
+        throw e
+      }
+    },
+  }
+}
+
+export function memoryAccounts() {
+  let data=empty(),version=0
+  return {
+    async read(){return {data:structuredClone(data),version}},
+    async write(next,expected){
+      if (version!==expected) return false
+      data=structuredClone(next)
+      version++
+      return true
+    },
+  }
+}
+
+const roles={
+  registerDriver:'driver',loginDriver:'driver',resumeDriver:'driver',updateDriver:'driver',logoutDriver:'driver',
+  registerRider:'rider',loginRider:'rider',resumeRider:'rider',updateRider:'rider',logoutRider:'rider',
+  loginAdmin:'admin',logoutAdmin:'admin',
+}
+export const accountActions=Object.keys(roles)
+const prefixes={admin:'as_',driver:'ds_',rider:'rs_'}
+// Older releases accept digest(key) as a bearer credential. A remembered
+// handle must never match that lookup, even if an older release is still live.
+const rememberedHash=key=>digest('remembered:'+key)
+function validSessionKey(role,key) {
+  return Object.hasOwn(prefixes,role) && typeof key==='string' && key.startsWith(prefixes[role]) && identifier(key.slice(3))
+}
+function records(data,role) {
+  return role==='rider' ? data.riders : data.users
+}
+// A remembered session needs both the app's handle and a separate secret that
+// is sent exclusively as an HttpOnly cookie. Each role has its own cookie.
+function cookieConfig(role,request) {
+  const url=request && new URL(request.url)
+  const local=url?.protocol==='http:' && ['localhost','127.0.0.1','[::1]'].includes(url.hostname)
+  return {name:(local?'':'__Host-')+'roam-'+role, secure:local?'':'; Secure'}
+}
+function cookieSecret(role,request) {
+  const raw=request?.headers.get('cookie')
+  if (!raw) return
+  const prefix=cookieConfig(role,request).name+'='
+  const values=raw.split(';').map(s=>s.trim()).filter(s=>s.startsWith(prefix))
+  if (values.length!==1) return
+  const secret=values[0].slice(prefix.length)
+  if (identifier(secret)) return secret
+}
+function setCookie(response,role,request,secret) {
+  const {name,secure}=cookieConfig(role,request)
+  const maxAge=secret ? rememberedLifetime/1000 : 0
+  response.headers.set('Set-Cookie',name+'='+secret+'; Path=/; Max-Age='+maxAge+'; HttpOnly; SameSite=Strict'+secure)
+  return response
+}
+export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now}) {
+  const admin=normalizeEmail(adminEmail)
+  // Changing either admin credential invalidates all old office sessions.
+  const adminId=digest('admin:'+admin+':'+adminPassword)
+  const rates=new Map()
+  function withinLimit(ip) {
+    const time=now()
+    for (const [id,rate] of rates) if(rate.until<=time) rates.delete(id)
+    const id=digest(ip||'local')
+    const count=rates.get(id)??{attempts:0,until:time+minute}
+    if (count.attempts>=24 || rates.size>5000) return false
+    count.attempts++
+    rates.set(id,count)
+    return true
+  }
+  function session(data,role,body,time,request) {
+    const {key,token}=body
+    if(!validSessionKey(role,key)) return
+    const hash=digest(key),persistentHash=role==='admin'?undefined:rememberedHash(key)
+    const found=data.sessions.find(s=>s.role===role && s.until>time &&
+      (Object.hasOwn(s,'cookieHash') ? persistentHash && s.hash===persistentHash : s.hash===hash))
+    if(!found) return
+    if(role==='admin') return admin && validRecord(adminPassword) && found.id===adminId ? {hash} : undefined
+    if(found.id!==token) return
+    if(Object.hasOwn(found,'cookieHash')) {
+      const secret=cookieSecret(role,request)
+      if (!secret || !identifier(found.cookieHash) ||
+          !timingSafeEqual(Buffer.from(found.cookieHash),Buffer.from(digest(secret)))) return
+    }
+    const user=records(data,role).find(u=>u.id===found.id)
+    if(user) return {hash:found.hash,user,record:found}
+  }
+  // The dashboard uses the same public IDs as the trip overview. It never
+  // needs an account token, cookie, password hash or wallet owner key.
+  function fleetId(role,user) {
+    const subject=role==='rider' ? user.profile : user.owner
+    return digest('roam:admin:'+role+':'+subject).slice(0,16)
+  }
+  function directory(data) {
+    const accounts=['rider','driver'].flatMap(role=>records(data,role).map(user=>({
+      id:fleetId(role,user),role,name:user.driver?.name ?? user.name ?? '',
+      email:user.email,plate:user.driver?.plate,createdAt:user.createdAt,
+      suspended:!!user.suspended,reason:user.suspended ? user.suspensionReason : undefined,
+      changedAt:user.suspensionChangedAt,
+    })))
+    return respond({accounts:accounts.sort((a,b)=>b.createdAt-a.createdAt)})
+  }
+  // Resolve a public directory ID only inside a verified admin session.
+  // Never take the wallet owner or a customer login token from the client.
+  async function walletRecipient(body,request) {
+    const {data}=await storage.read(false)
+    if (!session(data,'admin',body,now(),request)) return expired()
+    const {accountId}=body
+    if (typeof accountId!=='string' || !/^[a-f0-9]{16}$/.test(accountId)) return fail('Choose a registered rider.')
+    const matched=records(data,'rider').filter(user=>fleetId('rider',user)===accountId)
+    if (matched.length!==1) return fail('Rider account not found.',404)
+    const [user]=matched
+    if (user.suspended) return fail('This rider is suspended. Restore access before adding wallet credit.',409)
+    if (!identifier(user.profile) || !identifier(user.owner)) return fail('Couldn’t verify this wallet.',409)
+    return {owner:user.owner,profile:user.profile}
+  }
+  async function manage(body,request) {
+    const {action,role,accountId,suspended,reason}=body
+    const writing=action==='setSuspension'
+    if (!writing && action!=='adminAccounts') return fail('Invalid account action.')
+    for (let attempt=0;attempt<6;attempt++) {
+      const {data,version}=await storage.read(writing)
+      if (!session(data,'admin',body,now(),request)) return expired()
+      if (!writing) return directory(data)
+      if (!['rider','driver'].includes(role) || typeof suspended!=='boolean' ||
+          typeof accountId!=='string' || !/^[a-f0-9]{16}$/.test(accountId)) return fail('Choose a registered customer or driver.')
+      if (suspended && (typeof reason!=='string' || reason.trim().length<3 || reason.length>200 || /[\x00-\x1f\x7f-\x9f]/.test(reason))) {
+        return fail('Enter a suspension reason of 3 to 200 characters.')
+      }
+      const user=records(data,role).find(u=>fleetId(role,u)===accountId)
+      if (!user) return fail('Account not found.',404)
+      if (!!user.suspended===suspended) return fail('The account status changed. Refresh before trying again.',409)
+      user.suspended=suspended
+      user.suspensionChangedAt=now()
+      if (suspended) user.suspensionReason=reason.trim()
+      else delete user.suspensionReason
+      if (await storage.write(data,version)) return directory(data)
+    }
+    return fail('Account changed. Refresh before trying again.',409)
+  }
+  async function authorize(role,body,request) {
+    if(!validSessionKey(role,body.key)) return expired()
+    const auth=session((await storage.read(false)).data,role,body,now(),request)
+    if (!auth) return expired()
+    const restriction=auth.user?.suspended ? {suspended:true} : {}
+    if(role==='rider') return {...restriction,owner:auth.user.owner,profile:auth.user.profile,name:auth.user.name}
+    return auth.user ? {...restriction,owner:auth.user.owner,driver:auth.user.driver} : {}
+  }
+  // A linked guest token no longer authorizes direct access to the account's
+  // history. The raw token is never needed after registration.
+  async function claimed(historyToken) {
+    if (!identifier(historyToken)) return false
+    const profile=digest('history:'+historyToken)
+    const {data}=await storage.read(false)
+    return data.riders.some(u=>u.profile===profile)
+  }
+  function details(role,user,key,time,record,activeToken) {
+    const result={key,now:time,expiresAt:record.until}
+    if (record.cookieHash) result.persistent=true
+    if (role==='rider') return respond({...result,token:user.id,email:user.email,name:user.name,activeToken})
+    return respond({...result,...(user&&{token:user.id,driver:user.driver,email:user.email})})
+  }
+  function issue(data,role,user,time,activeToken,remember,request) {
+    const id=user?.id ?? adminId
+    const key=prefixes[role]+random()
+    const persistent=remember && role!=='admin'
+    const record={hash:persistent?rememberedHash(key):digest(key),role,id,until:time+(role==='admin'?8:24)*hour}
+    let secret
+    if (persistent) {
+      // Replace this browser's previous sign-in only after authenticating the
+      // new one. Other devices and the other role keep independent sessions.
+      const previous=cookieSecret(role,request)
+      if (previous) {
+        const oldHash=digest(previous)
+        data.sessions=data.sessions.filter(s=>s.role!==role || s.cookieHash!==oldHash)
+      }
+      secret=random()
+      record.cookieHash=digest(secret)
+      record.until=time+rememberedLifetime
+    } else {
+      const old=data.sessions.filter(s=>s.id===id && s.role===role && !s.cookieHash)
+      if (old.length>=8) data.sessions=data.sessions.filter(s=>s!==old[0])
+    }
+    data.sessions.push(record)
+    const result=details(role,user,key,time,record,activeToken)
+    return secret ? setCookie(result,role,request,secret) : result
+  }
+  async function handle(body,ip,hasTrip,findRide,request,catalog=defaultCatalog) {
+    const {action,password,legacyToken}=body
+    if (!accountActions.includes(action)) return fail('Invalid account action.')
+    const role=roles[action]
+    const signup=action.startsWith('register'),update=action.startsWith('update')
+    const logout=action.startsWith('logout'),resume=action.startsWith('resume')
+    const remember=body.remember===true && role!=='admin'
+    const email=normalizeEmail(body.email)
+    const driver=role==='driver' && (signup||update) ? driverDetails(body.driver,catalog) : null
+    const name=riderName(signup && body.name===undefined ? '' : body.name)
+    if (!logout && !update && !resume) {
+      if (!withinLimit(ip)) return limited()
+      if (!email || !validPassword(password)) return signup ? fail('Enter a valid email and a password of 6 to 128 characters.') : invalid()
+      if (role==='admin' && (!admin || !validRecord(adminPassword))) return fail('Admin sign-in is unavailable.',503)
+    }
+    if (role==='driver' && (signup||update) && !driver) return fail('Check your name, vehicle, plate and ride type.')
+    if (role==='rider' && (signup||update) && name===null) return fail('Use a first name of up to 40 characters.')
+    if (signup && legacyToken!==undefined && !identifier(legacyToken)) return fail('Invalid previous profile.')
+    const legacyOwner=signup && legacyToken ? digest(role+':'+legacyToken) : undefined
+    let passwordHash,checkedRecord,matched
+    for (let attempt=0;attempt<6;attempt++) {
+      // A frequent resume can use a read-only snapshot. For renewal or
+      // upgrade, take a fresh version and recheck access before committing.
+      const writable=!resume || attempt>0
+      const {data,version}=await storage.read(writable)
+      const time=now()
+      data.sessions=data.sessions.filter(s=>s.until>time)
+      data.failures=data.failures.filter(f=>f.until>time)
+      let result
+      if(resume||logout||update) {
+        const auth=session(data,role,body,time,request)
+        if(!auth) return expired()
+        if (update && auth.user.suspended) return suspendedAccount()
+        if(resume) {
+          const {record,user}=auth
+          const fresh=record.cookieHash && record.until>time+rememberedLifetime-hour
+          if(!fresh && !writable) continue
+          const current=role==='rider' ? await findRide({profile:user.profile,owner:user.owner}) : undefined
+          if(user.suspended && !current && !(role==='driver' && await hasTrip(user.owner))) return suspendedAccount()
+          if(record.cookieHash) {
+            if(fresh) return details(role,user,body.key,time,record,current?.accountRequest)
+            record.until=time+rememberedLifetime
+            result=setCookie(details(role,user,body.key,time,record,current?.accountRequest),role,request,cookieSecret(role,request))
+          } else {
+            // Upgrade a valid short-lived tab session exactly once.
+            data.sessions=data.sessions.filter(s=>s!==record)
+            result=issue(data,role,user,time,current?.accountRequest,true,request)
+          }
+        } else if(logout) {
+          data.sessions=data.sessions.filter(s=>s.hash!==auth.hash)
+          result=respond({ok:true})
+          if(auth.record?.cookieHash) setCookie(result,role,request,'')
+        } else if(role==='rider') {
+          auth.user.name=name
+          result=respond({ok:true})
+        } else {
+          if(await hasTrip(auth.user.owner)) return fail('Finish your current ride before editing your vehicle.',409)
+          if(data.users.some(u=>u!==auth.user && plateId(u.driver.plate)===plateId(driver.plate))) {
+            return fail('This plate is already registered to another account.',409)
+          }
+          auth.user.driver=driver
+          result=respond({driver})
+        }
+      } else if(signup && role==='rider') {
+        // Claim the same history and wallet in place, never copy a balance.
+        const profile=legacyToken ? digest('history:'+legacyToken) : random()
+        const owner=legacyOwner || random()
+        if(email===admin || data.riders.some(u=>u.email===email || u.profile===profile || u.owner===owner)) {
+          return fail('This email or guest history is already registered. Sign in to your existing account.',409)
+        }
+        passwordHash??=await passwordRecord(password)
+        if(legacyToken && await findRide({profile,owner})) {
+          return fail('Finish or cancel your guest ride before linking its history.',409)
+        }
+        const user={id:random(),profile,owner,email,name,passwordHash,createdAt:time}
+        data.riders.push(user)
+        result=issue(data,role,user,time,undefined,remember,request)
+      } else if(signup) {
+        if(email===admin || data.users.some(u=>u.email===email || (legacyOwner && u.owner===legacyOwner) ||
+          plateId(u.driver.plate)===plateId(driver.plate))) {
+          return fail('This email, plate or driver profile is already registered. Sign in to your existing account.',409)
+        }
+        passwordHash??=await passwordRecord(password)
+        const user={id:random(),owner:legacyOwner||random(),email,passwordHash,driver,createdAt:time}
+        data.users.push(user)
+        result=issue(data,role,user,time,undefined,remember,request)
+      } else {
+        const user=role==='admin'?undefined:records(data,role).find(u=>u.email===email)
+        const record=role==='admin'?(email===admin?adminPassword:undefined):user?.passwordHash
+        const id=role==='admin'?adminId:user?.id
+        const blocked=record && data.failures.find(f=>f.id===id)
+        if (blocked?.attempts>=8) return limited()
+        if (matched===undefined || record!==checkedRecord) {
+          checkedRecord=record
+          matched=await verify(password,record)
+        }
+        if(!matched) {
+          if(!record) return invalid()
+          if(blocked) blocked.attempts++
+          else data.failures.push({id,attempts:1,until:time+5*minute})
+          result=invalid()
+        } else {
+          data.failures=data.failures.filter(f=>f.id!==id)
+          const current=role==='rider' ? await findRide({profile:user.profile,owner:user.owner}) : undefined
+          if(user?.suspended && !current && !(role==='driver' && await hasTrip(user.owner))) return suspendedAccount()
+          result=issue(data,role,user,time,current?.accountRequest,remember,request)
+        }
+      }
+      if(await storage.write(data,version)) return result
+    }
+    return fail('Account changed. Try again.',409)
+  }
+  return {handle,authorize,claimed,manage,walletRecipient}
+}

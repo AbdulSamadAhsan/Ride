@@ -1,0 +1,169 @@
+.dr-page{background:#f3f5f5;min-height:100dvh}
+.dr-page .dr-top{justify-content:space-between;gap:12px}
+.dr-guest{background:#fff6dc;margin:14px 0;padding:13px 15px;border-radius:14px;overflow-wrap:anywhere}
+.dr-guest p{color:#554520;font-size:14px}
+.dr-guest .secondary{font-size:14px;background:white}
+.dr-home,.dr-off,.dr-connection,.dr-meta,.dr-meta span,.dr-heading,.dr-estimate,.dr-warning{display:flex;align-items:center;gap:8px}
+.dr-home,.dr-off{font-weight:650;font-size:15px}
+.dr-home:hover{text-decoration:underline;text-underline-offset:4px}
+.dr-welcome{background:#62c7ca url('/pakistan.webp') 75% center/cover no-repeat;padding:44px 0;display:flex;align-items:center;min-height:calc(100dvh - 80px)}
+.dr-sign-in,.dr-card,.dr-profile,.dr-empty{border-radius:24px;background:white}
+.dr-sign-in{width:min(100%,470px);padding:32px 36px;box-shadow:0 8px 32px #0a403425}
+.dr-page h1{font-size:clamp(32px,3.15vw,40px);letter-spacing:-.053em}
+.dr-sign-in>p:first-of-type{margin:9px 0 19px;font-size:16px}
+.dr-sign-in label{display:block;font-weight:650;font-size:14px;min-width:0}
+.dr-sign-in>label,.dr-pair,.dr-password{margin-top:15px}
+.dr-sign-in input,.dr-sign-in select{font:inherit;font-size:16px;color:var(--ink);font-weight:500;width:100%;background:var(--surface);height:47px;border:1px solid transparent;border-radius:11px;padding:0 12px;margin-top:6px}
+.dr-sign-in input:focus-visible,.dr-sign-in select:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
+.dr-sign-in input::placeholder{font-weight:400;color:var(--muted)}
+.dr-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}
+.dr-auth-switch{display:flex;gap:4px;background:var(--surface);padding:4px;border-radius:14px}
+.dr-auth-switch button{flex:1;min-height:43px;border-radius:11px;color:var(--muted);font-size:15px;font-weight:700}
+.dr-auth-switch button[aria-pressed=true]{color:var(--ink);background:white;box-shadow:0 1px 4px #1e2a281f}
+.dr-auth-switch button[aria-pressed=false]:hover{background:#e7ebec}
+.dr-credential{display:block;position:relative}
+.dr-credential>svg{position:absolute;left:14px;bottom:15px;color:#5d6369;pointer-events:none}
+.dr-credential input{padding-left:43px}
+.dr-password input{padding-right:48px}
+.dr-credential button{position:absolute;bottom:1px;right:2px;width:45px;height:45px;display:grid;place-items:center;border-radius:11px;color:#52585d}
+.dr-credential button:hover{color:var(--ink);background:#e5e9ea}
+.dr-sign-in button:disabled{cursor:progress;opacity:.65}
+.dr-sign-in select{cursor:pointer}
+.dr-sign-in [name=plate]{text-transform:uppercase}
+.dr-login-email{overflow-wrap:anywhere}
+.dr-note,.dr-hint{font-size:14px;margin-top:14px}
+.dr-hint{padding:14px;border-radius:10px;background:#fff5d8;color:var(--ink)}
+.dr-view{width:min(90%,940px);margin:auto;padding:clamp(36px,6vw,76px) 0}
+.dr-heading,.dr-estimate,.dr-warning{justify-content:space-between}
+.dr-heading{margin-bottom:26px}
+.dr-availability,.dr-logout{display:flex;align-items:center;gap:9px}
+.dr-availability{margin-left:auto}
+.dr-logout{font-size:15px;font-weight:650;min-height:44px;border-radius:24px;padding:0 11px;white-space:nowrap}
+.dr-logout:hover:enabled{background:#e6ecea}
+.dr-logout:disabled{opacity:.55;cursor:default}
+.dr-off{padding:12px 18px;background:#fff;border:1px solid var(--line);border-radius:30px}
+.dr-off:hover{background:#e6ecea}
+.dr-off.dr-online{background:var(--yellow);border-color:var(--yellow)}
+.dr-off.dr-online:hover:enabled{background:#ffb912}
+.dr-grid{display:grid;grid-template-columns:1fr 1.8fr;align-items:start;gap:24px}
+.dr-profile,.dr-card,.dr-empty{border:1px solid var(--line);overflow-wrap:anywhere;min-width:0}
+.dr-profile{padding:16px}
+.dr-preview{border-radius:16px;display:grid;place-items:center}
+.dr-preview .car{width:80%}
+.dr-identity{padding:22px 8px 8px;line-height:1.55;font-size:15px;color:var(--muted)}
+.dr-identity strong{display:block;font-size:21px;letter-spacing:-.03em;color:var(--ink);margin-bottom:3px}
+.dr-connection{border-radius:30px;margin-top:16px;padding:5px 13px;width:fit-content;background:#e6f6eb;color:#166544;font-size:14px;font-weight:650}
+.dr-connection:before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
+.dr-waiting{background:#fff3ce;color:#7d5302}
+.dr-connection.dr-paused{background:#edf0f2;color:#4a5056}
+.dr-feed{display:grid;gap:16px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.dr-card{padding:30px}
+.dr-card h3,.dr-empty h3{font-size:25px;letter-spacing:-.045em}
+.dr-meta{flex-wrap:wrap;gap:9px 16px;margin-top:12px;font-weight:550;font-size:15px;color:var(--muted)}
+.dr-meta span{gap:5px}
+.dr-card .review-locations{border-block:1px solid var(--line);padding:20px 0;margin-bottom:18px}
+.dr-estimate{color:var(--muted);font-size:15px;margin:16px 0}
+.dr-estimate small{display:block;font-size:13px;margin-top:3px}
+.dr-airport-amount{white-space:nowrap}
+.dr-estimate strong{font-size:17px;color:var(--ink);white-space:nowrap}
+.dr-offer{background:#f1f7f5;border-radius:15px;padding:16px}
+.dr-offer .ride-rates{padding-bottom:13px;border-bottom:1px solid #d4e4de}
+.dr-offer .ride-rates strong{font-size:16px}
+.dr-card .dr-offer .driver-earnings{padding:12px 0 0;margin:0}
+.dr-offer .driver-earnings .dr-net{align-items:center;padding-top:12px;margin-top:6px;font-size:16px;font-weight:750}
+.dr-net small{display:block;font-size:12px;color:#47635a;font-weight:500;margin-top:2px}
+.dr-offer .driver-earnings .dr-net dd{font-size:22px;white-space:normal;text-align:right}
+.dr-card .primary{margin-top:14px}
+.dr-cancel{font-weight:650;font-size:15px;color:#ae392c;width:100%;margin-top:10px;height:40px}
+.dr-cancel:hover{text-decoration:underline}
+.dr-cancel:disabled,.dr-off:disabled{opacity:.5;cursor:progress}
+.dr-empty{display:flex;align-items:center;justify-content:center;text-align:center;flex-direction:column;padding:44px 24px;min-height:356px}
+.dr-empty>span{display:grid;place-items:center;width:74px;height:74px;background:#fff3d3;border-radius:50%;margin-bottom:24px}
+.dr-empty.dr-offline>span{background:#f0f2f3;color:#555b61}
+.dr-empty p{font-size:15px;margin-top:10px;max-width:320px}
+.dr-warning,.dr-message{border-radius:16px;background:#fff0c9;padding:18px;font-size:15px;color:var(--ink)}
+.dr-warning .text-link{font-weight:650;white-space:nowrap}
+.dr-message{background:#fff;border:1px solid var(--line)}
+@media(max-width:760px) {
+  .dr-welcome{background-image:none;background-color:white;display:block;min-height:0;padding:0}
+  .dr-welcome:before{content:"";display:block;height:min(38vw,215px);background:url('/pakistan.webp') 95% 85%/cover}
+  .dr-sign-in{width:100%;padding:18px 0 36px;box-shadow:none;max-width:480px;margin:auto}
+  .dr-sign-in>p:first-of-type{font-size:15px}
+  .dr-view{max-width:525px;padding:25px 0}
+  .dr-heading{margin-bottom:19px;flex-wrap:wrap;gap:10px 4px}
+  .dr-page .dr-heading h1{width:auto;font-size:clamp(23px,5.9vw,30px)}
+  .dr-logout{font-size:14px;gap:6px;padding-inline:7px}
+  .dr-availability{order:1;flex:1 0 100%;justify-content:space-between;gap:6px;flex-wrap:wrap}
+  .dr-availability .dr-online{width:100%;justify-content:center}
+  .dr-empty.dr-offline{padding:24px;min-height:0}
+  .dr-empty.dr-offline>span{display:none}
+  .dr-off{font-size:14px;padding:11px 13px;gap:6px}
+  .dr-grid{grid-template-columns:minmax(0,1fr);gap:15px}
+  .dr-profile{display:flex;align-items:center;gap:15px;border-radius:18px;padding:13px}
+  .dr-preview{width:35%;flex:none}
+  .dr-preview .car{width:100%}
+  .dr-identity{padding:0;font-size:14px}
+  .dr-identity strong{font-size:18px;margin-bottom:1px}
+  .dr-connection{margin-top:6px;font-size:13px;padding:3px 10px}
+  .dr-card,.dr-empty{padding:22px;border-radius:18px}
+  .dr-empty{min-height:290px}
+  .dr-meta{font-size:14px}
+  .dr-card h3,.dr-empty h3{font-size:23px}
+  .dr-offer{padding:14px}
+  .dr-offer .ride-rates strong{font-size:14px}
+  .dr-offer .driver-earnings .dr-net dd{font-size:20px}
+}
+@media(max-width:374px) {
+  .dr-page .dr-heading h1{font-size:21px}
+  .dr-logout{padding-inline:4px;gap:4px;font-size:13px}
+  .dr-heading{gap:6px}
+  .dr-off{font-size:13px;padding:10px 11px}
+  .dr-home{font-size:14px}
+  .dr-offer{padding:11px}
+  .dr-offer .ride-rates strong{font-size:13px}
+  .dr-offer .driver-earnings .dr-net{font-size:15px;flex-wrap:wrap}
+  .dr-offer .driver-earnings .dr-net dd{font-size:18px;margin-left:auto}
+  .dr-sign-in input,.dr-sign-in select{font-size:16px}
+  .dr-sign-in .primary{font-size:15px;gap:6px}
+  .dr-pair{gap:9px}
+  .dr-password input::placeholder{font-size:14px}
+}
+.dr-restore{display:flex;align-items:center;gap:7px;font-size:14px;font-weight:650;margin-top:12px}
+.dr-restore:hover{text-decoration:underline;text-underline-offset:3px}
+.dr-account>span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dr-identity strong{display:flex;gap:8px;align-items:center}
+.dr-profile-actions{display:flex;width:100%;margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+.dr-profile-actions button{display:flex;align-items:center;width:100%;font-weight:650;font-size:14px;padding:10px 0;gap:6px;justify-content:center;flex:1;white-space:nowrap}
+.dr-profile-actions button:hover{text-decoration:underline;text-underline-offset:4px}
+.dr-profile-actions button+button{border-left:1px solid var(--line)}
+.dr-profile-actions button:disabled{color:var(--muted);cursor:default;text-decoration:none}
+.dr-profile-locked{margin:6px auto 0;font-size:13px;text-align:center}
+@media(min-width:761px) and (max-width:900px){
+  .dr-page .dr-heading{flex-wrap:nowrap}
+  .dr-heading .dr-bell button,.dr-off,.dr-logout{padding-inline:10px;gap:6px;font-size:14px}
+  .dr-availability{gap:7px;flex-shrink:0}
+  .dr-profile-actions{display:block}
+  .dr-profile-actions button{justify-content:flex-start;padding-left:8px}
+  .dr-profile-actions button+button{border:0}
+}
+@media(max-width:760px){
+  .dr-profile-actions{margin:0;padding-top:8px}
+  .dr-profile-locked{margin:-9px auto 0}
+}
+@media(max-width:350px){
+  .dr-profile-actions button{font-size:13px;gap:5px}
+}
+
+.dr-card .dr-person{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;margin-top:16px}
+.dr-person .dr-rider{margin-top:0;min-width:0}
+.dr-decision{display:grid;grid-template-columns:2fr 3fr;gap:10px;margin-top:16px}
+.dr-decision button.primary,.dr-decision button.secondary{height:52px;margin:0}
+.dr-countdown.dr-urgent{color:#99241b;background:#ffe4df}
+.dr-decision .primary{gap:8px;padding-inline:8px}
+.dr-seconds{border-left:1px solid #805b0059;padding-left:8px;font-variant-numeric:tabular-nums;font-size:.9em}
+.dr-decision .secondary{color:#a8332e}
+.dr-decision .secondary:disabled{opacity:.6;cursor:progress}
+@media(max-width:370px){
+  .dr-decision{grid-template-columns:1fr 1.3fr;gap:8px}
+  .dr-decision button{font-size:14px;gap:4px}
+}

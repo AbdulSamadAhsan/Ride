@@ -1,0 +1,56 @@
+.access-grid{
+  --columns:minmax(0,1.65fr) minmax(0,1fr) minmax(0,1.25fr) 234px;
+  display:grid;grid-template-columns:var(--columns);align-items:center;gap:15px;padding:15px 20px;
+  border-top:1px solid var(--line);font-size:14px;overflow-wrap:anywhere
+}
+.access-grid.thead{padding:10px 20px;font-size:12px;gap:15px}
+.access-grid .secondary,.access-actions button{min-height:44px}
+.account-buttons{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.account-buttons button{min-height:44px;padding-inline:13px;gap:7px}
+.direct-credit{flex-wrap:wrap;margin-bottom:var(--gap)}
+.access-identity{display:flex;align-items:center;gap:10px;min-width:0}
+.access-identity b{display:block;font-size:15px;line-height:1.3}
+.access-icon{display:grid;place-items:center;background:#e1f4ea;color:#176047;border-radius:11px;width:38px;height:38px;flex:none}
+.access-icon.driver{background:#e6edff;color:#2d5994}
+.access-list small,.access-form small{display:block;margin-top:3px;color:var(--muted);font-size:13px}
+.access-reason{grid-column:1/-1;padding:9px 13px;background:var(--paper);border-radius:9px;font-size:13px}
+.access-feedback{overflow-wrap:anywhere}
+.access-summary{background:var(--paper);border-radius:12px;padding:14px}
+.access-summary>small{margin-top:10px}
+.access-form p{font-size:14px;margin-top:16px}
+.access-form label{display:block;font-size:14px;font-weight:700;margin-top:16px}
+.access-form textarea,.access-form input{
+  width:100%;display:block;resize:vertical;margin-top:6px;font-size:16px;font-weight:450;
+  padding:10px 12px;border:1px solid #d6d9d6;border-radius:11px
+}
+.access-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:21px;flex-wrap:wrap}
+.access-actions .access-danger{background:#b2312d;color:white}
+.access-actions .access-danger:hover:not(:disabled){background:#922422}
+.credit-balance{display:grid;gap:7px;font-size:14px;margin-top:16px}
+.credit-balance div{display:flex;gap:12px;justify-content:space-between}
+.credit-balance dt{color:var(--muted)}
+.credit-balance dd{font-weight:700;text-align:right;font-variant-numeric:tabular-nums}
+.credit-balance .credit-total{border-top:1px solid var(--line);padding-top:10px}
+.credit-total dt,.credit-total dd{color:var(--green);font-size:16px;font-weight:750}
+.access-form .credit-invalid{color:#a33524}
+@media(min-width:961px) and (max-width:1160px),(min-width:761px) and (max-width:875px){
+  .access-grid{--columns:minmax(0,1.55fr) minmax(0,1fr) minmax(0,1.25fr) 140px}
+  .account-buttons button{width:100%}
+}
+@media(max-width:760px){
+  .access-grid.thead{display:none}
+  .access-grid{grid-template-columns:minmax(0,1fr) auto;gap:11px;padding:16px}
+  .access-grid .access-identity,.access-role{grid-column:1/-1}
+  .access-grid .access-role small{display:inline;font-size:inherit;color:inherit}
+  .access-role small:before{content:" · "}
+  .access-state small{font-size:12px}
+  .access-grid .access-state{grid-column:1/-1}
+  .account-buttons{grid-column:1/-1;justify-content:flex-start}
+  .account-buttons button{flex:1 0 auto}
+}
+@media(max-width:400px){
+  .access-grid{padding:13px;gap:9px}
+  .access-grid .secondary{padding-inline:10px}
+  .access-actions button{flex:1 1 auto;padding-inline:11px}
+  .direct-credit .primary{width:100%}
+}

@@ -1,0 +1,40 @@
+.wallet-topup{margin:-6px 0 16px;font-size:14px;overflow-wrap:anywhere}
+.wallet-topup button,.topup-panel>strong,.topup-destination>div,.topup-history>div{
+  display:flex;align-items:center;gap:7px
+}
+.wallet-topup button{min-height:44px;font-weight:650}
+.wallet-topup button:disabled{opacity:.62;cursor:default}
+.topup-open{background:#fff3cc;border:1px solid #ffe295;border-radius:12px;width:100%;padding:9px 13px;font-size:15px}
+.topup-open svg:last-child{margin-left:auto}
+.topup-open[aria-expanded=true] svg:last-child{transform:rotate(180deg)}
+.topup-open:hover{background:#ffe89d}
+.topup-panel,.topup-form{display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+.topup-panel{padding:14px 0 10px}
+.modal-wrap .wallet-topup p:not(.error),.wallet-topup p{margin:0;font-size:13px;line-height:1.48}
+.topup-methods{display:flex;gap:7px;flex-wrap:wrap}
+.topup-methods button{flex:1 1 44%;justify-content:center;border:1px solid #c4dcd0;border-radius:10px;font-size:14px;padding:6px}
+.topup-methods button[aria-pressed=true]{background:#153e34;color:white;border-color:#153e34}
+.topup-destination{display:grid;gap:3px;background:#edf7f2;color:#153e34;border-radius:12px;padding:12px 14px}
+.topup-destination>div,.topup-history>div{flex-wrap:wrap;justify-content:space-between}
+.topup-destination>div strong{font-size:16px;user-select:all;font-variant-numeric:tabular-nums}
+.topup-destination>div .topup-long{font-size:clamp(13px,4.2vw,16px)}
+.topup-destination button,.topup-history button{font-size:13px;color:#116247;padding-inline:4px}
+.topup-destination button:hover,.topup-history button:hover{text-decoration:underline}
+.topup-form label{font-weight:650}
+.topup-form input:not([type=checkbox]){width:100%;border:1px solid #b8bec1;border-radius:10px;font-size:16px;font-weight:500;padding:12px;margin-top:5px}
+.topup-form input[aria-invalid=true]{border-color:#ad3129}
+.topup-form .topup-sent{display:flex;align-items:flex-start;gap:9px;cursor:pointer;font-weight:500;line-height:1.45;padding-block:6px}
+.topup-sent input{accent-color:#153e34;width:19px;height:19px;margin:1px 0 0;flex:none}
+.topup-form .primary{height:auto;min-height:48px;font-size:15px;margin:0;padding:10px 8px}
+.topup-success{color:#116247;font-weight:650}
+.topup-pending{color:#865300;padding:7px 0 0}
+.topup-history{padding-bottom:5px}
+.topup-history .topup-row{border-top:1px solid var(--line);padding-block:10px;gap:5px;font-variant-numeric:tabular-nums}
+.topup-row>span:not(.topup-status){flex-basis:100%;color:#53585b;font-size:13px}
+.topup-status{font-size:12px;font-weight:700;border-radius:20px;padding:4px 9px;background:#fff3cc;color:#805400}
+.topup-status.confirmed{background:#edf7f2;color:#116247}
+.topup-status.rejected{background:#ffede9;color:#9b2d21}
+@media(max-width:370px){
+  .topup-methods button{font-size:13px}
+  .topup-form input::placeholder{font-size:14px}
+}

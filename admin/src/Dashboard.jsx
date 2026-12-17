@@ -1,0 +1,203 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  ArrowUpRight, CircleAlert, CreditCard, FileQuestion, LayoutDashboard, LogOut, Menu, PackageSearch,
+  RefreshCw, Route, ShieldCheck, SquareCheck, Tags, Users, CarFront, Wallet, X,
+} from 'lucide-react'
+import { Brand } from './Brand.jsx'
+import { sections, time, ref } from './model.js'
+import { Categories, CategoryEditor } from './Categories.jsx'
+import { AccessError, adminEndOtp, decide, overview } from './client.js'
+import { CompleteRide } from './CompleteRide.jsx'
+import { Overview } from './Overview.jsx'
+import { Records, Details } from './Records.jsx'
+import { Review } from './Review.jsx'
+import { TopUpAccountEditor, TopUpDestinations } from './TopUpAccounts.jsx'
+import { Accounts } from './Accounts.jsx'
+
+const icons=[LayoutDashboard,Route,CarFront,Users,ShieldCheck,Tags,CreditCard,Wallet,FileQuestion,PackageSearch]
+const info={
+  Overview:'Monitor bookings, collected fares and outstanding reviews.',
+  Rides:'Open an in-progress ride to complete it with an admin OTP, or look up a past journey.',
+  Drivers:'View drivers with ride assignments, their vehicles and balances.',
+  Riders:'Bookings are grouped by rider history on each device. Select a rider to see their trips.',
+  Accounts:'Top up rider wallets and manage access for registered riders and drivers.',
+  'Ride categories':'Set fares, waiting rates and cancellation fees. Existing rides keep their booked rates.',
+  Payments:'Check cash and bank submissions against company records.',
+  'Wallet top-ups':'Add credit directly to a rider’s wallet or verify a transfer.',
+  Disputes:'Review rider reports, driver replies and fare assessments.',
+  'Lost items':'Follow reports and driver replies. Riders close their own reports.',
+}
+export function Dashboard({access,initial,logout}) {
+  const [data,setData]=useState(initial)
+  const [route,setRoute]=useState({page:'Overview'})
+  const [selected,setSelected]=useState()
+  const [error,setError]=useState('')
+  const [success,setSuccess]=useState('')
+  const [loading,setLoading]=useState(false)
+  const [saving,setSaving]=useState(false)
+  const [accountRefresh,setAccountRefresh]=useState(0)
+  const revision=useRef(0)
+  const menu=useRef(null)
+  const {page}=route
+  const driverMap=useMemo(()=>new Map(data.drivers.map(d=>[d.id,d])),[data.drivers])
+  const navigate=(page,filter,day,rider)=>{
+    menu.current?.close()
+    setSelected(undefined)
+    setSuccess('')
+    setRoute({page,filter,day,rider})
+    window.scrollTo(0,0)
+  }
+  const counts={
+    Payments:data.payments.filter(p=>p.status==='pending').length,
+    'Wallet top-ups':data.topUps?.filter(p=>p.status==='pending').length,
+    Disputes:data.cases.filter(c=>c.type!=='lost'&&c.status==='open').length,
+    'Lost items':data.cases.filter(c=>c.type==='lost'&&c.status==='open').length,
+  }
+  async function refresh() {
+    const version=++revision.current
+    setLoading(true)
+    try {
+      const next=await overview(access)
+      if (version!==revision.current) return
+      setData(current=>({
+        ...next,
+        catalog:next.catalog.revision<current.catalog.revision?current.catalog:next.catalog,
+        topUpAccounts:(next.topUpAccounts?.revision??0)<(current.topUpAccounts?.revision??0)?current.topUpAccounts:next.topUpAccounts,
+      }))
+      setError('')
+    } catch(e) {
+      if (version!==revision.current) return
+      if (e instanceof AccessError) logout('Your session ended. Sign in again.')
+      else setError('Showing the last available data. '+(e).message)
+    } finally {if(version===revision.current) setLoading(false)}
+  }
+  async function generate(id) {
+    try {return await adminEndOtp(access,id)}
+    catch(e) {
+      if (e instanceof AccessError) logout('Your session ended. Sign in again.')
+      throw e
+    }
+  }
+  function walletChanged(credit) {
+    if (credit) setData(current=>({...current,topUps:[credit,...(current.topUps??[]).filter(item=>item.id!==credit.id)]}))
+    void refresh()
+  }
+  async function save(decision) {
+    ++revision.current
+    setLoading(false)
+    setSaving(true)
+    try {
+      const {catalog,accounts}=await decide(access,decision)
+      setSelected(undefined)
+      if(decision.action==='saveCategory') {
+        if(catalog) setData(previous=>({...previous,catalog}))
+        setSuccess(decision.category.title+' saved for new bookings.')
+        window.scrollTo(0,0)
+      } else if(decision.action==='saveTopUpAccounts') {
+        if(accounts) setData(previous=>({...previous,topUpAccounts:accounts}))
+        setSuccess('Receiving accounts saved.')
+        window.scrollTo(0,0)
+      } else if(decision.action==='reviewTopUp') {
+        setSuccess(decision.decision==='confirmed'?'Top-up confirmed and rider wallet credited.':'Top-up rejected. The wallet balance is unchanged.')
+        window.scrollTo(0,0)
+      } else if(decision.action==='adminFinish') {
+        setSuccess('Ride '+ref(decision.id)+' completed by Fleet Office.')
+        window.scrollTo(0,0)
+      } else setSuccess(decision.action==='reviewPayment'?'Payment '+decision.decision+'.':'Dispute decision saved.')
+      await refresh()
+    } catch(e) {
+      if (e instanceof AccessError) logout('Your session ended. Sign in again.')
+      else throw e
+    } finally {setSaving(false)}
+  }
+  useEffect(()=>{
+    if(!success) return
+    const timer=setTimeout(()=>setSuccess(''),5500)
+    return ()=>clearTimeout(timer)
+  },[success])
+  useEffect(()=>{
+    if(saving || selected || page==='Accounts') return
+    const update=()=>{if(!document.hidden) void refresh()}
+    const timer=setInterval(update,60000)
+    document.addEventListener('visibilitychange',update)
+    window.addEventListener('online',update)
+    return ()=>{
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange',update)
+      window.removeEventListener('online',update)
+    }
+  },[saving,selected,page])
+  useEffect(()=>{
+    const desktop=window.matchMedia('(min-width: 961px)')
+    const close=()=>{if(desktop.matches) menu.current?.close()}
+    desktop.addEventListener('change',close)
+    return ()=>{desktop.removeEventListener('change',close);revision.current++}
+  },[])
+  const sidebar=<div className="sidebar">
+    <div className="brand-row"><Brand/><button className="menu-close" aria-label="Close menu" onClick={()=>menu.current?.close()}><X size={21}/></button></div>
+    <nav aria-label="Admin">
+      {sections.map((tab,i)=>{
+        const Icon=icons[i]
+        return <div key={tab}>
+          {i===0&&<p>Fleet</p>}{tab==='Payments'&&<p>Review</p>}
+          <button aria-current={page===tab?'page':undefined} onClick={()=>navigate(tab)}>
+            <Icon size={19}/>{tab}{!!counts[tab]&&<b aria-hidden>{counts[tab]}</b>}
+          </button>
+        </div>
+      })}
+    </nav>
+    <div className="side-footer">
+      <a href="https://roam-city-rides.vercel.app/" target="_blank" rel="noopener noreferrer">Open Roam <ArrowUpRight size={16}/></a>
+      <div className="operator">
+        <b>FA</b><span>Fleet admin<small>Roam Pakistan</small></span>
+        <button title="Sign out" aria-label="Sign out" onClick={()=>logout()}><LogOut size={18}/></button>
+      </div>
+    </div>
+  </div>
+  return <div className="app">
+    <aside>{sidebar}</aside>
+    <dialog ref={menu} className="nav-drawer" aria-label="Main menu" onClick={e=>{if(e.target===menu.current) menu.current.close()}}>{sidebar}</dialog>
+    <div className="mobile-heading"><Brand/><button aria-label="Open menu" onClick={()=>menu.current?.showModal()}><Menu size={23}/></button></div>
+    <main className="workspace">
+      <header className="heading">
+        <div><h1>{page==='Overview'?'Fleet overview':page}</h1><p>{info[page]}</p></div>
+        {page==='Accounts'?<button className="icon" aria-label="Refresh accounts" title="Refresh accounts"
+          onClick={()=>setAccountRefresh(n=>n+1)}><RefreshCw size={17}/></button>:<div className="sync">
+          <span className={error?'stale':''}>{error?'Last update':'Updated'} {time(data.now)} PKT</span>
+          <button className="icon" aria-label="Refresh data" title="Refresh data" disabled={loading||saving}
+            onClick={()=>void refresh()}><RefreshCw className={loading?'spin':''} size={17}/></button>
+        </div>}
+      </header>
+      {success&&<div className="flash" role="status"><SquareCheck size={17}/>{success}</div>}
+      {error&&page!=='Accounts'&&<div className="flash warn" role="alert"><CircleAlert size={17}/>{error} <button onClick={()=>void refresh()}>Retry</button></div>}
+      {page==='Wallet top-ups'&&<>
+        <section className="panel panel-title direct-credit">
+          <h2>Direct wallet credit</h2>
+          <button className="primary" disabled={saving} onClick={()=>navigate('Accounts','rider')}>
+            <Wallet size={17} aria-hidden/>Top up a rider
+          </button>
+        </section>
+        <TopUpDestinations accounts={data.topUpAccounts} busy={saving}
+          edit={()=>setSelected({kind:'accounts',accounts:data.topUpAccounts??{revision:0}})}/>
+      </>}
+      {page==='Overview'?
+        <Overview data={data} drivers={driverMap} navigate={navigate} select={setSelected}/>:
+        page==='Accounts'?
+        <Accounts access={access} logout={logout} refreshKey={accountRefresh} initialRole={route.filter} onWalletChange={walletChanged}/>:
+        page==='Ride categories'?
+        <Categories catalog={data.catalog} busy={saving} open={item=>setSelected({kind:'category',item,catalog:data.catalog})}/>:
+        <Records key={[page,route.filter,route.day,route.rider].join('/')} page={page} data={data} drivers={driverMap} select={setSelected}
+          filter={route.filter} day={route.day} rider={route.rider} navigate={navigate}/>}
+    </main>
+    {selected&&(selected.kind==='accounts'?
+      <TopUpAccountEditor current={selected.accounts} save={save} close={()=>setSelected(undefined)}/>:
+      selected.kind==='category'?
+      <CategoryEditor catalog={selected.catalog} current={selected.item} save={save} close={()=>setSelected(undefined)}
+        refresh={()=>{setSelected(undefined);void refresh()}}/>:
+      selected.kind==='complete'?
+      <CompleteRide ride={selected.item} generate={generate} save={save} close={()=>setSelected(undefined)}/>:
+      selected.kind==='review'?
+      <Review entry={selected.item} close={()=>setSelected(undefined)} save={save}/>:
+      <Details selection={selected} data={data} drivers={driverMap} close={()=>setSelected(undefined)} select={setSelected}/>)}
+  </div>
+}
