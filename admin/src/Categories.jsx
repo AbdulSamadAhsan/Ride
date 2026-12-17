@@ -2,6 +2,7 @@ import { useId, useRef, useState } from 'react'
 import { Armchair, BusFront, CarFront, Check, Motorbike, Pencil, Plus, RefreshCw, Van, Zap } from 'lucide-react'
 import { defaultCatalog, saveCategory } from '../../shared/catalog.mjs'
 import { canServeAirport } from '../../shared/airport.mjs'
+import { ProgramButton } from './CategoryPrograms.jsx'
 import { Dialog } from './Dialog.jsx'
 import { money } from './model.js'
 import './categories.css'
@@ -45,7 +46,7 @@ function cancellation(c) {
   return c.cancelPercent?c.cancelPercent+'% of fare':'Free'
 }
 
-export function Categories({catalog,busy,open}) {
+export function Categories({catalog,busy,open,openPrograms}) {
   return <section className="categories" aria-label="Ride categories">
     <div className="category-tools">
       <h2>{catalog.categories.length} categories</h2>
@@ -70,6 +71,7 @@ export function Categories({catalog,busy,open}) {
             <div><dt>Cancellation fee</dt><dd>{cancellation(c)}</dd></div>
           </dl>
           <Fees category={c}/>
+          <ProgramButton catalog={catalog} vehicle={c.id} busy={busy} open={()=>openPrograms(c.id)}/>
         </article>
       })}
     </div>

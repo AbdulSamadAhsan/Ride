@@ -5,6 +5,7 @@ import { dispatch, historyToken } from './dispatch.js'
 import { money } from './Earnings.jsx'
 import { cashPortion, maxCashCents, parseCashCents, walletReservation } from '../shared/totals.mjs'
 import { customerFare } from '../shared/customer.mjs'
+import { catalogRevision } from './rides.js'
 import './wallet.css'
 
 // An undefined input means the driver is recording the exact amount due.
@@ -64,12 +65,12 @@ export function RiderWallet({balance,held,active,toggle}) {
   </section>
 }
 
-export function useWalletPlan(estimate,version,forGuest) {
+export function useWalletPlan(estimate,version,forGuest,vehicle) {
   const [attempt,retry] = useState(0)
   const [state,setState] = useState()
-  // The checkout lookup is independent of distance. Reprice a stop swap
-  // with the same promo and wallet choice. Refresh on a new checkout or conflict.
-  const key = [!!estimate,version,attempt].join('/')
+  // Keep choices when stops move. Never carry a discount or reward quote
+  // into a different ride category or a newer set of terms.
+  const key = [!!estimate,version,attempt,vehicle,catalogRevision].join('/')
   useEffect(()=>{
     const refresh=()=>retry(n=>n+1)
     window.addEventListener('roam-pass-changed',refresh)
@@ -84,7 +85,7 @@ export function useWalletPlan(estimate,version,forGuest) {
     async function load() {
       try {
         const {riderPass,rewards,walletBalanceCents,pendingFeeCents,pendingPenaltyCents,welcomeEligible,favourites} =
-          await dispatch({action:'wallet',token:historyToken(),checkout:true})
+          await dispatch({action:'wallet',token:historyToken(),checkout:true,vehicle})
         if (!stopped) setState({key,riderPass,rewards,balance:walletBalanceCents,pendingFeeCents,pendingPenaltyCents,welcomeEligible,favourites})
       } catch {
         if (!stopped) setState({key,failed:true})
@@ -102,7 +103,7 @@ export function useWalletPlan(estimate,version,forGuest) {
   const useWallet = canChoose && !!current?.chosen
   const expectedWalletCents = total === undefined ? 0 : walletReservation(balance,total,{forGuest,useWallet})
   return {
-    fare, forGuest, canChoose, favourites:current?.favourites, offer:current?.offer, welcomeEligible:!!current?.welcomeEligible,
+    fare, forGuest, vehicle, canChoose, favourites:current?.favourites, offer:current?.offer, welcomeEligible:!!current?.welcomeEligible,
     apply:(offer)=>setState(old=>old?.key === key ? {...old,offer} : old),
     ready:total === undefined || current?.balance !== undefined,
     failed:current?.failed, balance,

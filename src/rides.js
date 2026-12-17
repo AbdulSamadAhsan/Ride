@@ -5,6 +5,7 @@ import { calculateFare, estimateTrip, routePoints, validRoute, vehicleRates } fr
 
 import {effectiveCategory,emptyRules} from '../shared/rules.mjs'
 import {defaultCatalog} from '../shared/catalog.mjs'
+import {rulesForCategory} from '../shared/programs.mjs'
 
 const colors=['#e2f5eb','#fff1d5','#e8efff','#e0f5f9','#ffe7e4','#ebf3cc']
 const forDisplay=(category)=>({
@@ -12,6 +13,8 @@ const forDisplay=(category)=>({
 })
 export let vehicles=defaultCatalog.categories.map(forDisplay)
 export let rideRules=emptyRules
+let currentCatalog=defaultCatalog
+export const programsFor=vehicle=>rulesForCategory(currentCatalog,vehicle)
 export let catalogRevision=defaultCatalog.revision
 const listeners=new Set()
 export function subscribeCatalog(notify) {
@@ -26,6 +29,7 @@ export function installCatalog(catalog) {
   }
   // Responses to a background refresh can arrive after a newer checkout quote.
   if (catalog.revision<=catalogRevision) return
+  currentCatalog=catalog
   rideRules=catalog.rules??emptyRules
   vehicles=catalog.categories.map(forDisplay)
   catalogRevision=catalog.revision

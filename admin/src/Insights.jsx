@@ -187,6 +187,7 @@ const eventNames={
   adminFinish:'Completed ride',reviewCase:'Reviewed dispute',reviewPayment:'Reviewed payment',
   reviewTopUp:'Reviewed transfer',reviewCashTopUp:'Reviewed cash top-up',reviewDriverPass:'Reviewed driver pass',
   reviewPayout:'Reviewed withdrawal',saveRules:'Changed program rules',saveCategory:'Saved ride category',
+  saveCategoryPrograms:'Updated category rewards and promos',
   saveTopUpAccounts:'Changed top-up accounts',publishBulletin:'Published notice',clearBulletin:'Cleared notice',
 }
 function ActivityLog({events=[]}) {

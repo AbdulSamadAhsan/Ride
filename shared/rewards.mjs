@@ -17,6 +17,18 @@ export function rewardOffer(rules,profile,records,time) {
   return offer
 }
 
+// My rides has no selected category. Only advertise a single referral
+// amount when it applies across the fleet, including custom categories.
+export function referralOverview(catalog,profile,records,time) {
+  if (!catalog.categoryPrograms) return rewardOffer(catalog.rules,profile,records,time)
+  const rates=catalog.categories.map(({id,title})=>({title,
+    referralCents:catalog.categoryPrograms[id]?.referralCents??catalog.rules?.referralCents??0}))
+  const max=rates.reduce((n,r)=>Math.max(n,r.referralCents),0)
+  const result=rewardOffer({...catalog.rules,referralCents:max},profile,records,time)
+  if (result && rates.some(r=>r.referralCents!==max)) result.referralByCategory=rates
+  return result
+}
+
 // Freeze the incentives with the fare. The amount and recipient come from
 // server rules and the account directory, never from a client-provided ID.
 export async function bookRewards({rules,profile,guest,records,time,code,resolve}) {

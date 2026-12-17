@@ -174,6 +174,10 @@ If payment is still pending at the end of a ride, select **Later**. Once the far
 
 ## Promotions and cancellations
 
+To change one category, open **Roam Admin → Ride categories** and select **Rewards & promos** on its card. Set the rider loyalty credit, referral reward and driver bonus in rupees. A blank field follows the fleet amount, including future changes. Enter **0** to disable an individual reward or bonus. For each promo code, use **Custom** to set a percentage, a maximum in rupees, or both. Choose **Off** to exclude the code from this category. Campaign dates, first-ride eligibility and rider passes keep their existing rules.
+
+Select **Review changes → Save changes**. Only new bookings use the updated terms. **Reset to fleet defaults** lets you review and remove all overrides for that category. New categories start with fleet defaults.
+
 The owner can change program values in **Roam Admin → Ride categories → Operating rules → Edit rules**. The review step shows promo schedules, tip split, pass prices, pickup areas and the refund rate for approved disputes. Promo codes use booking time in Pakistan, including for scheduled rides. Peak pricing uses the scheduled pickup time or the booking time for immediate rides. The current admin settings override the default promo values below.
 
 - Open **Promo code** on the confirmation screen and enter a code or choose an offer. The default **WELCOME20** gives 20% off up to Rs 300 on the first ride of this account or guest profile. The default **ROAM10** gives 10% off up to Rs 150 per ride. Only one code can apply. The welcome offer stays available after cancellation or expiry, and a pending welcome booking must finish or close before another booking. Accounts and guest profiles do not verify a unique individual.

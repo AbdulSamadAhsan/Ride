@@ -22,7 +22,7 @@ export function adminGateway(send) {
       if (text.length>5500) return fail('Request is too large.',413)
       body=JSON.parse(text)
     } catch {return fail('Invalid request.',400)}
-    if (![...securityActions,'loginAdmin','logoutAdmin','adminOverview','adminDocuments','viewDocument','reviewDocument','reviewDriverReport','reviewCase','adminRefundRide','reviewPayment','reviewDriverPass','reviewPayout','adminEndOtp','adminFinish','saveRules','saveCategory','reviewTopUp','reviewCashTopUp','saveTopUpAccounts','adminAccounts','setSuspension','adminWallet','adminCreditWallet','publishBulletin','clearBulletin'].includes(body?.action)) return fail('Invalid action.',400)
+    if (![...securityActions,'loginAdmin','logoutAdmin','adminOverview','adminDocuments','viewDocument','reviewDocument','reviewDriverReport','reviewCase','adminRefundRide','reviewPayment','reviewDriverPass','reviewPayout','adminEndOtp','adminFinish','saveRules','saveCategoryPrograms','saveCategory','reviewTopUp','reviewCashTopUp','saveTopUpAccounts','adminAccounts','setSuspension','adminWallet','adminCreditWallet','publishBulletin','clearBulletin'].includes(body?.action)) return fail('Invalid action.',400)
     const {action,key,id,decision,resolution,replyAt,otp,email,password}=body
     let payload
     if (action==='loginAdmin') {
@@ -61,6 +61,7 @@ export function adminGateway(send) {
       if (action==='reviewCashTopUp') Object.assign(payload,{id,decision,amountCents:body.amountCents,collector:body.collector})
       if (action==='adminEndOtp') payload.id=id
       if (action==='adminFinish') Object.assign(payload,{id,otp})
+      if (action==='saveCategoryPrograms') Object.assign(payload,{revision:body.revision,vehicle:body.vehicle,programs:body.programs})
       if (action==='saveRules') Object.assign(payload,{revision:body.revision,rules:body.rules})
       if (action==='saveCategory') {
         const {revision,category}=body

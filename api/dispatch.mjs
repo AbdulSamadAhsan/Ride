@@ -9,7 +9,8 @@ import { settleWaiting } from '../shared/waiting.mjs'
 import { driverFix, freshFix, pickupArrival, sharingLead } from '../shared/arrival.mjs'
 import { contactNumber } from '../shared/phone.mjs'
 import { documentActions, maxDocumentBody } from '../shared/documents.mjs'
-import { bookRewards, earningsWithBonus, rewardOffer, withRewards } from '../shared/rewards.mjs'
+import { rulesForCategory, saveCategoryPrograms, replaceFleetRules } from '../shared/programs.mjs'
+import { bookRewards, earningsWithBonus, rewardOffer, referralOverview, withRewards } from '../shared/rewards.mjs'
 import { riderPassView } from '../shared/rider-pass.mjs'
 import { accountActions, blobAccounts, makeAccounts } from '../shared/accounts.mjs'
 import { makeStore, store } from '../shared/store.mjs'
@@ -496,9 +497,10 @@ async function editCategory(body,read,write) {
     if (body.action==='saveRules' && outdatedRuleEdit(current.rules,body.rules)) return fail('Reload Roam Admin to keep the current promo schedules, tip share and airport settings.',409)
     if (body.revision!==current.revision) return fail('Rates changed. Refresh the categories and review your changes.',409)
     try {
-      snapshot.catalog=body.action==='saveRules'
-        ? {...normalizeCatalog(current),revision:current.revision+1,rules:validateRules(body.rules)}
-        : saveCategory(current,body.category)
+      const catalog=normalizeCatalog(current)
+      if (body.action==='saveRules') snapshot.catalog=replaceFleetRules(catalog,validateRules(body.rules))
+      else if (body.action==='saveCategoryPrograms') snapshot.catalog=saveCategoryPrograms(catalog,body.vehicle,body.programs)
+      else snapshot.catalog=saveCategory(catalog,body.category)
     } catch (error) {
       return fail(error.message)
     }
@@ -622,7 +624,8 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, reviewEn
     const adminRide=action==='adminEndOtp' || action==='adminFinish'
     const management=action==='adminAccounts' || action==='setSuspension'
     const walletAdmin=action==='adminWallet' || action==='adminCreditWallet'
-    const company=management || walletAdmin || adminRide || action==='saveCategory' || action==='saveRules' || companyActions.includes(action)
+    const catalogEdit=['saveCategory','saveRules','saveCategoryPrograms'].includes(action)
+    const company=management || walletAdmin || adminRide || catalogEdit || companyActions.includes(action)
     const officeAction=company || driverOfficeActions.includes(action) || riderOfficeActions.includes(action)
     const ip = request.headers.get('x-vercel-forwarded-for')?.split(',')[0]
     const isDriver = driverActions.includes(action) || driverOfficeActions.includes(action)
@@ -694,7 +697,7 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, reviewEn
     try {
       if (action==='tipDriver' && !riderAccount) return fail('Sign in to tip your driver.',403)
       if (action==='requestTopUp' && !riderAccount) return fail('Sign in to top up by transfer.',403)
-      if (action==='saveCategory'||action==='saveRules') return await editCategory(body,read,write)
+      if (catalogEdit) return await editCategory(body,read,write)
       if (adminRide) return await adminCompletion(body,read,write,now)
       if (officeAction) return await handleOffice({body,owner,profile,read,write,now,reviewEnv,reviewFetch,riderAccount,suspended:identity?.suspended,riderName:identity?.name,accountActivity:identity?.accountActivity,pendingDocuments:identity?.pendingDocuments,staffRole:identity?.staffRole,activeRider:accounts.activeRider,driver:identity?.driver})
       // Polling stays read-only unless this driver has a new offer. Re-read
@@ -744,7 +747,11 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, reviewEn
         if (queryAction === 'riderHistory' || queryAction === 'driverHistory') {
           const owned = isDriver ? withTips(driverRecords(rides,owner),snapshot.office) : withRewards(withCases(rides.filter(inRiderHistory),snapshot.office),rides,profile)
           const wallet = isDriver ? undefined : walletState(owned,time,snapshot.office?.topUps,profile)
-          const rewards=riderAccount ? rewardOffer(catalog.rules,profile,owned,time) : undefined
+          const checkout=action==='wallet'&&body.checkout===true
+          if (checkout && body.vehicle!==undefined && !okVehicle(body.vehicle,catalog)) return fail('Choose a valid ride category.')
+          const rewards=!riderAccount ? undefined : checkout
+            ? rewardOffer(rulesForCategory(catalog,body.vehicle),profile,owned,time)
+            : referralOverview(catalog,profile,owned,time)
           const riderPass=riderAccount ? riderPassView(snapshot.office,profile,catalog.rules,time) : undefined
           if (wallet) {
             if (riderPass) wallet.riderPass=riderPass
@@ -871,9 +878,10 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, reviewEn
           if ((body.expectedPriorFeeCents ?? 0) !== pendingFeeCents) {
             return fail('Your outstanding fees changed. Review the new total and confirm again.',409)
           }
+          const programs=rulesForCategory(catalog,plan.vehicle)
           const usingPass=typeof body.promoCode==='string' && body.promoCode.trim().toUpperCase()==='PASS'
           const offer = usingPass ? (riderAccount && riderPassView(snapshot.office,profile,catalog.rules,time)?.offer)
-            : offerFor(body.promoCode,catalog.rules)
+            : offerFor(body.promoCode,programs)
           if (usingPass && !offer) return fail('PASS requires an active rider pass. Refresh your wallet and review the fare.',409)
           if (body.promoCode !== undefined && !offer) return fail('Enter a valid promo code.')
           if (offer && !promotionActive(offer,time)) return fail('This code is no longer available. Choose another offer or review the fare without a promo.',409)
@@ -889,7 +897,7 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, reviewEn
             fare, earnings:earningsFor(plan.vehicle, fare.subtotalCents, fare.airportCents !== undefined,category),
             riderName:clean(riderAccount ? identity.name : body.riderName,40) || undefined,
             createdAt:time, searchStartedAt:time }
-          const program=await bookRewards({rules:catalog.rules,profile:riderAccount ? profile : undefined,
+          const program=await bookRewards({rules:programs,profile:riderAccount ? profile : undefined,
             guest,records,time,code:body.referralCode,resolve:accounts.referrer})
           if (program.error) return fail(program.error)
           if (program.rewards) ride.rewards=program.rewards

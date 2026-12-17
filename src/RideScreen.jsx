@@ -89,7 +89,7 @@ export function RideScreen({plan, request, tracking, saved, update, storageError
   const airportUnavailable = booking && airportRestricted(plan,vehicles[plan.vehicle])
   const needsChoice = booking && (airportUnavailable || !vehicles[plan.vehicle] || vehicle.seats < plan.riders)
   const estimate = booking && !needsChoice ? getEstimate(plan) : undefined
-  const payment = useWalletPlan(request.active ? undefined : estimate, request.walletVersion, !!guest)
+  const payment = useWalletPlan(request.active ? undefined : estimate, request.walletVersion, !!guest, plan.vehicle)
   const changePassenger = (next) => {
     // A wallet choice belongs to this passenger, even when the fare is unchanged.
     if (next?.name !== guest?.name || next?.phone !== guest?.phone) payment.select(false)

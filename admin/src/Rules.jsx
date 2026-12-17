@@ -42,7 +42,7 @@ function toRules(draft) {
 
 function Summary({rules}) {
   return <>
-    <p>Review the full policy below. Saving replaces the current rules.</p>
+    <p>These are the fleet defaults. Category settings stay in effect. Deleting a promo code also clears its category discounts.</p>
     <dl className="rules-facts">
       <div><dt>Dispute refund</dt><dd>{rules.refundPercent?rules.refundPercent+'%':'Off'}</dd></div>
       {amounts.map(([key,label])=><div key={key}><dt>{label}</dt><dd>{rules[key]?money(rules[key]):'Off'}</dd></div>)}
@@ -265,7 +265,7 @@ export function Rules({catalog,busy,save}) {
   return <>
     <section className="panel rules-launch">
       <div><h2>Operating rules</h2>
-        <p>Refunds, rewards, tips, passes and pricing</p>
+        <p>Fleet defaults for rewards, tips, passes, refunds and pricing. Use Rewards &amp; promos on a category to set its own amounts.</p>
         <p>{rules.surgePercent?'Peak +'+rules.surgePercent+'% · '+hours[rules.surgeStart]+'–'+hours[rules.surgeEnd]+' PKT':'Peak pricing off'} · {codes.length} promo codes{paused?' ('+paused+' paused)':''}</p>
       </div>
       <button type="button" className="secondary" aria-haspopup="dialog" disabled={busy} onClick={()=>setOpen(true)}><SlidersHorizontal size={17}/>Edit rules</button>

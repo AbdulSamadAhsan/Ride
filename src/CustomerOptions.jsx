@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { ChevronRight, CircleCheck, TicketPercent } from 'lucide-react'
 import { cancellationPercent, configuredOffers, promotionActive } from '../shared/customer.mjs'
 import { pakistanOffset } from '../shared/pakistan-time.mjs'
-import {rideRules} from './rides.js'
+import {programsFor,vehicleFor} from './rides.js'
 import { money } from './Earnings.jsx'
 import { Modal } from './Shared.jsx'
 import './customer-options.css'
@@ -27,7 +27,7 @@ export function PromoCode({plan,disabled}) {
     document.addEventListener('visibilitychange',schedule)
     return ()=>{clearTimeout(timer);document.removeEventListener('visibilitychange',schedule)}
   },[])
-  const choices=configuredOffers(rideRules)
+  const choices=configuredOffers(programsFor(plan.vehicle))
   if (plan.passOffer) choices.unshift(plan.passOffer)
   const now=Date.now()
   const available=choices.filter(o=>promotionActive(o,now) && (!o.first || plan.welcomeEligible))
@@ -57,12 +57,13 @@ export function PromoCode({plan,disabled}) {
       </form>
       {error && <p role="alert" className="error">{error}</p>}
       <div className="promo-list">
+        <strong>Offers for <bdi>{vehicleFor(plan.vehicle).title}</bdi></strong>
         {!available.length && <p className="note">No promo codes are currently available for this ride.</p>}
         {available.map(o=>
           <button type="button" key={o.code} aria-pressed={!stale && o===current} disabled={!plan.ready}
             onClick={()=>select(o)}>
             <TicketPercent size={22}/><span><strong>{o.code}</strong>
-              <small>{o.percent}% off {o.code==='PASS'?'with your monthly pass':(o.first?'your first ride':'any ride')+', up to '+money(o.cap)}</small>
+              <small>{o.percent}% off {o.code==='PASS'?'with your monthly pass':(o.first?'your first ride':'this ride')+', up to '+money(o.cap)}</small>
               {o.schedule==='friday' && <small>Book on Friday (PKT)</small>}
               {o.schedule==='august14' && <small>Book on 14 August (PKT)</small>}
             </span>{!stale && current===o ? <CircleCheck size={19}/> : <ChevronRight size={19}/>}

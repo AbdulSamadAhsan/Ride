@@ -19,7 +19,13 @@ export function ReferralPanel({program,credits=[],walletOnly}) {
   return <section className="ride-rewards" aria-label="Referrals">
     {!!program?.code && <>
       <strong><Gift size={18}/>Invite a friend</strong>
-      <p>Earn {money(program.referralCents)} in your wallet when a friend signs in, enters your code on their first personal booking and pays for the ride.</p>
+      <p>Earn {program.referralByCategory?.length ? 'up to ' : ''}{money(program.referralCents)} in your wallet when a friend signs in, enters your code on their first personal booking and pays for the ride.</p>
+      {!!program.referralByCategory?.length && <details className="reward-rates">
+        <summary>Referral rewards by ride category</summary>
+        <dl>{program.referralByCategory.map(({title,referralCents})=>
+          <div key={title}><dt dir="auto">{title}</dt><dd>{referralCents?money(referralCents):'No reward'}</dd></div>
+        )}</dl>
+      </details>}
       <div className="reward-code">
         <b dir="ltr">{program.code}</b>
         <button type="button" onClick={copy}><Copy size={15}/>Copy code</button>

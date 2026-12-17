@@ -7,6 +7,7 @@ import { Brand } from './Brand.jsx'
 import { Team } from './Team.jsx'
 import { Security } from './Security.jsx'
 import { sections, time, ref, money } from './model.js'
+import { CategoryPrograms } from './CategoryPrograms.jsx'
 import { Rules } from './Rules.jsx'
 import { Categories, CategoryEditor } from './Categories.jsx'
 import { AccessError, adminEndOtp, decide, overview } from './client.js'
@@ -30,7 +31,7 @@ const info={
   Drivers:'View drivers with ride assignments, their vehicles and balances.',
   Riders:'Bookings are grouped by rider history on each device. Select a rider to see their trips.',
   Accounts:'Top up rider wallets and manage access for registered riders and drivers.',
-  'Ride categories':'Set fares, waiting rates and cancellation fees. Existing rides keep their booked rates.',
+  'Ride categories':'Set fares, rewards, driver bonuses and promo discounts for each ride category.',
   Payments:'Review driver passes, payouts and company payments against your records.',
   'Wallet top-ups':'Review cash and transfer requests or add credit directly to a rider’s wallet.',
   'Driver documents':'Verify identity, driving licences and vehicle registration.',
@@ -107,6 +108,10 @@ export function Dashboard({access,initial,logout}) {
       setSelected(undefined)
       if(decision.action==='publishBulletin'||decision.action==='clearBulletin') {
         setData(previous=>({...previous,bulletin}))
+      } else if(decision.action==='saveCategoryPrograms') {
+        setData(previous=>({...previous,catalog}))
+        setSuccess(catalog.categories[decision.vehicle].title+' rewards and promos saved for new bookings.')
+        window.scrollTo(0,0)
       } else if(decision.action==='saveCategory'||decision.action==='saveRules') {
         if(catalog) setData(previous=>({...previous,catalog}))
         setSuccess(decision.action==='saveRules'?'Fleet rules saved.':decision.category.title+' saved for new bookings.')
@@ -236,7 +241,8 @@ export function Dashboard({access,initial,logout}) {
           filter={route.filter} select={setSelected} onCount={pendingDocuments=>setData(d=>({...d,pendingDocuments}))}/>:
         page==='Ride categories'?
         <><Rules catalog={data.catalog} busy={saving} save={save}/>
-        <Categories catalog={data.catalog} busy={saving} open={item=>setSelected({kind:'category',item,catalog:data.catalog})}/></>:
+        <Categories catalog={data.catalog} busy={saving} openPrograms={vehicle=>setSelected({kind:'programs',vehicle,catalog:data.catalog})}
+          open={item=>setSelected({kind:'category',item,catalog:data.catalog})}/></>:
         <Records key={[page,route.filter,route.day,route.rider].join('/')} page={page} data={data} drivers={driverMap} select={setSelected}
           loading={page==='Driver reports'&&loading} filter={route.filter} day={route.day} rider={route.rider} navigate={navigate}/>}
     </main>
@@ -246,6 +252,9 @@ export function Dashboard({access,initial,logout}) {
       <Security access={access} logout={logout} close={()=>setSelected(undefined)}/>:
       selected.kind==='accounts'?
       <TopUpAccountEditor current={selected.accounts} save={save} close={()=>setSelected(undefined)}/>:
+      selected.kind==='programs'?
+      <CategoryPrograms catalog={selected.catalog} vehicle={selected.vehicle} save={save} close={()=>setSelected(undefined)}
+        refresh={()=>{setSelected(undefined);void refresh()}}/>:
       selected.kind==='category'?
       <CategoryEditor catalog={selected.catalog} current={selected.item} save={save} close={()=>setSelected(undefined)}
         refresh={()=>{setSelected(undefined);void refresh()}}/>:

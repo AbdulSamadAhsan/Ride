@@ -8,8 +8,9 @@
 .promo-input button{background:var(--ink);border-radius:12px;color:#fff;font-weight:650;padding:14px 20px;font-size:15px}
 .promo-input button:disabled{opacity:.5}
 .promo-list{display:grid;gap:10px;margin:20px 0 0}
+.promo-list>strong{overflow-wrap:anywhere;font-size:15px}
 .promo-list button{border:1px solid var(--line);border-radius:14px;text-align:left;padding:16px 13px;gap:12px}
-.promo-list span{flex:1}
+.promo-list span{flex:1;min-width:0;overflow-wrap:anywhere}
 .promo-list small{display:block;color:#4c5754;font-size:14px;line-height:1.4;margin-top:4px}
 .promo-list strong{letter-spacing:.04em}
 .cancel-amounts.fare-lines{padding:16px;border-radius:14px;background:var(--surface);margin:18px 0}

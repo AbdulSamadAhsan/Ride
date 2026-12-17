@@ -162,6 +162,14 @@ export async function decide(key,decision) {
     if(!isCatalog(result?.catalog)||result.catalog.revision<=decision.revision||!result.catalog.rules)throw new Error('Refresh and check the saved settings.')
     return {catalog:result.catalog}
   }
+  if(decision.action==='saveCategoryPrograms') {
+    const {catalog}=result??{}
+    if(!isCatalog(catalog)||catalog.revision!==decision.revision+1||
+        catalog.categories[decision.vehicle]?.id!==decision.vehicle) {
+      throw new Error('Refresh the categories to confirm the saved rewards and promos.')
+    }
+    return {catalog}
+  }
   if(decision.action==='saveCategory') {
     if(!isCatalog(result?.catalog)||result.catalog.revision<=decision.revision||!result.catalog.categories[decision.category.id]) {
       throw new Error('Couldn’t confirm the update. Refresh the categories before trying again.')
