@@ -240,8 +240,9 @@ export async function withdrawDriverOffer(key,{id,expectedVersion}) {
 export async function busTrips(key,change={action:'adminBusTrips'}) {
   const result=await request({...change,key})
   if(!Number.isSafeInteger(result?.now)||!Array.isArray(result.drivers)||!Array.isArray(result.trips)||
+    (result.buses!==undefined && !Array.isArray(result.buses))||
     !result.trips.every(t=>Array.isArray(t.stops)&&t.stops.length>=2&&Array.isArray(t.tickets))) {
     throw new Error('Couldn’t verify the bus schedule. Refresh before trying again.')
   }
-  return result
+  return {...result,buses:result.buses??[]}
 }

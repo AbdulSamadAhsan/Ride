@@ -23,22 +23,39 @@ function Status({value}) {
   return <span className={'status s-'+(colors[value]??value)}>{statuses[value]??ticketStatus[value]}</span>
 }
 
-function initialTrip(now,trip,copy,driverId) {
+function vehicleFields(bus) {
+  return {
+    busId:bus?.id??'',busRevision:bus?.revision,plate:bus?.plate??'',capacity:bus?.capacity??'',
+    driverId:bus && !bus.driverUnavailable ? bus.driverId : '',
+  }
+}
+
+function initialTrip({now,buses},trip,copy,driverId,busId) {
   const nextDay=trip ? trip.departsAt+Math.max(1,Math.ceil((now+3600000-trip.departsAt)/day))*day :
     Math.ceil((now+3600000)/1800000)*1800000
   const dateTime=pickupFields(copy||!trip ? nextDay : trip.departsAt)
+  const assigned=driverId?buses.filter(b=>b.driverId===driverId && !b.driverUnavailable):[]
+  const bus=buses.find(b=>b.id===(trip?.busId??busId))??(assigned.length===1?assigned[0]:undefined)
+  const vehicle=vehicleFields(bus)
+  if(trip && (!copy || !bus)) {
+    // Editing an existing departure never silently replaces its driver.
+    Object.assign(vehicle,{plate:trip.plate,capacity:trip.capacity,driverId:trip.driverId})
+    if(trip.busId && (bus?.plate!==trip.plate || bus?.capacity!==trip.capacity)) {
+      vehicle.busId=trip.busId
+      vehicle.busRevision=trip.busRevision
+    }
+  } else if(driverId)vehicle.driverId=driverId
   return {
     id:!copy&&trip ? trip.id : crypto.randomUUID().replaceAll('-','').slice(0,24),
     revision:!copy&&trip ? trip.revision : 0,
-    name:trip?.name??'',city:trip?.city??'',plate:trip?.plate??'',driverId:trip?.driverId??driverId??'',
-    capacity:trip?.capacity??'',fare:trip ? trip.fareCents/100 : '',
+    name:trip?.name??'',city:trip?.city??'',...vehicle,fare:trip ? trip.fareCents/100 : '',
     date:dateTime.slice(0,10),time:dateTime.slice(11),
     stops:(trip?.stops??[{name:'',minutes:0},{name:'',minutes:15}]).map(s=>({...s,uid:crypto.randomUUID()})),
   }
 }
 
-function Editor({trip,copy,driverId,feed,submit,busy,close,register}) {
-  const [form,setForm]=useState(()=>initialTrip(feed.now,trip,copy,driverId))
+function Editor({trip,copy,driverId,busId,feed,submit,busy,close,register}) {
+  const [form,setForm]=useState(()=>initialTrip(feed,trip,copy,driverId,busId))
   const [error,setError]=useState('')
   const published=trip?.status==='scheduled'&&!copy
   const {stops}=form
@@ -49,9 +66,17 @@ function Editor({trip,copy,driverId,feed,submit,busy,close,register}) {
   const swap=(a,b)=>update({stops:stops.map((s,i)=>i===a||i===b ? {...stops[i===a?b:a],minutes:s.minutes} : s)})
   const assigned=feed.drivers.some(d=>d.id===form.driverId)
   const {busDrivers,rideDrivers}=busDriverGroups(feed.drivers)
+  const selected=feed.buses.find(b=>b.id===form.busId)
+  const changed=form.busId && (!selected || selected.revision!==form.busRevision)
+  function chooseBus(bus) {
+    const next=vehicleFields(bus)
+    if(!next.driverId && !selected?.driverId)next.driverId=form.driverId
+    update(next)
+  }
   async function save(e) {
     e.preventDefault()
     if(busy)return
+    if(changed)return setError('Review the updated bus before saving.')
     const draft=!published && e.nativeEvent.submitter?.value!=='publish'
     const invalid=stops.findIndex(s=>stopCoordinates(s)===null)
     if(invalid!==-1)return setError('Check the location of stop '+(invalid+1)+'. Enter both coordinates within Pakistan or clear its location.')
@@ -69,6 +94,7 @@ function Editor({trip,copy,driverId,feed,submit,busy,close,register}) {
     try {
       await submit({action:'saveBusTrip',trip:{
         id:form.id,revision:form.revision,status:draft?'draft':'scheduled',name:form.name.trim(),city:form.city.trim(),
+        ...(form.busId && {busId:form.busId,busRevision:form.busRevision}),
         plate:form.plate.trim(),driverId:assigned?form.driverId:'',capacity:Number(form.capacity),
         fareCents:Math.round(Number(form.fare)*100),departsAt:when,stops:route,
       }},draft?'Draft saved. Only admins can see this departure.':published?'Departure updated.':'Departure published. Riders can now book seats.')
@@ -82,7 +108,18 @@ function Editor({trip,copy,driverId,feed,submit,busy,close,register}) {
           <label>City<input {...field('city')} required minLength={2} maxLength={40} placeholder="e.g. Karachi"/></label>
           <label>Departure date<input type="date" {...field('date')} required/></label>
           <label>Departure time (PKT)<input type="time" {...field('time')} required/></label>
-          <label>Seats<input type="number" inputMode="numeric" {...field('capacity')} required min={1} max={80} placeholder="1–80"/></label>
+          <label className="bus-choice">Registered bus<select value={form.busId}
+            onChange={e=>chooseBus(feed.buses.find(b=>b.id===e.target.value))}>
+            <option value="">Enter plate and seats manually</option>
+            {form.busId&&!selected&&<option value={form.busId} disabled>Bus unavailable</option>}
+            {feed.buses.map(bus=><option key={bus.id} value={bus.id}>
+              {bus.plate} · {bus.capacity} {bus.capacity===1?'seat':'seats'}{bus.driverUnavailable?' · Driver unavailable':bus.driverName?' · '+bus.driverName:''}
+            </option>)}
+          </select></label>
+          {changed&&<div className="bus-choice bus-note" role="alert">
+            The registered bus changed. {selected?<button type="button" className="link" onClick={()=>chooseBus(selected)}>Use updated bus details</button>:'Select another bus.'}
+          </div>}
+          <label>Seats<input type="number" inputMode="numeric" readOnly={!!form.busId} {...field('capacity')} required min={1} max={80} placeholder="1–80"/></label>
           <label>Fare per seat (Rs)<input type="number" inputMode="decimal" {...field('fare')} required min={1} max={100000} step=".01" placeholder="Cash at boarding"/></label>
           <label>Assigned driver<select {...field('driverId')}>
             <option value="">Choose a driver</option>
@@ -94,8 +131,12 @@ function Editor({trip,copy,driverId,feed,submit,busy,close,register}) {
               {rideDrivers.map(d=><option key={d.id} value={d.id}>{d.name} · {d.plate}</option>)}
             </optgroup>}
           </select></label>
-          <label>Bus number plate<input {...field('plate')} minLength={2} maxLength={20} placeholder="e.g. ABC-123"/></label>
+          <label>Bus number plate<input readOnly={!!form.busId} {...field('plate')} minLength={2} maxLength={20} placeholder="e.g. ABC-123"/></label>
         </div>
+        {selected&&!changed&&<p className="bus-note">
+          {selected.driverUnavailable?'The default driver is unavailable. Choose an active driver.':
+            selected.driverId?'Changing the driver here applies to this departure only.':'Choose a driver for this departure.'}
+        </p>}
         <button type="button" className="link" aria-haspopup="dialog" onClick={()=>register(account=>update({driverId:account.id}))}><UserRoundPlus size={16}/>Add bus driver</button>
         {form.driverId&&!assigned&&<p className="bus-note" role="alert">This driver is unavailable. Choose an active driver or check their account in Bus drivers.</p>}
         {!feed.drivers.length && <p className="bus-note">Register a driver before publishing or save this departure as a draft.</p>}
@@ -215,12 +256,13 @@ function Confirm({initial,current,advance,checking,unavailable,busy,close,submit
   </Dialog>
 }
 
-function BusRoster({feed,showDrivers,schedule,register}) {
+function BusRoster({feed,showDrivers,showBuses,schedule,register}) {
   const {busDrivers:drivers}=busDriverGroups(feed.drivers)
   return <section className="panel bus-roster" aria-label="Active bus drivers">
     <header className="panel-title">
       <h2>Bus drivers <span>{drivers.length} active</span></h2>
       <div>
+        <button type="button" className="link" onClick={showBuses}><BusFront size={17}/>Manage buses</button>
         <button className="link" onClick={showDrivers}>View all drivers <ChevronRight size={16}/></button>
         <button type="button" className="secondary" onClick={()=>register()}><UserRoundPlus size={17}/>Add bus driver</button>
       </div>
@@ -237,7 +279,7 @@ function BusRoster({feed,showDrivers,schedule,register}) {
   </section>
 }
 
-export function BusRoutes({access,logout,initialDriverId,showDrivers}) {
+export function BusRoutes({access,logout,initialDriverId,initialBusId,showDrivers,showBuses}) {
   const [feed,setFeed]=useState()
   const [busy,setBusy]=useState(false)
   const [loading,setLoading]=useState(false)
@@ -245,7 +287,7 @@ export function BusRoutes({access,logout,initialDriverId,showDrivers}) {
   const [notice,setNotice]=useState('')
   const [filter,setFilter]=useState('all')
   const [query,setQuery]=useState('')
-  const [modal,setModal]=useState(()=>initialDriverId?{kind:'edit',driverId:initialDriverId}:undefined)
+  const [modal,setModal]=useState(()=>initialDriverId||initialBusId?{kind:'edit',driverId:initialDriverId,busId:initialBusId}:undefined)
   const [registering,setRegistering]=useState(false)
   const version=useRef(0)
   const writing=useRef(false)
@@ -345,7 +387,7 @@ export function BusRoutes({access,logout,initialDriverId,showDrivers}) {
     {!feed&&error&&<button className="secondary" onClick={showDrivers}>Open Bus drivers <ChevronRight size={16}/></button>}
     {!feed&&!error&&<div className="panel empty" role="status">Loading bus schedule…</div>}
     {feed&&!inlineRegistration&&<>
-    <BusRoster feed={feed} showDrivers={showDrivers} register={register} schedule={driverId=>setModal({kind:'edit',driverId})}/>
+    <BusRoster feed={feed} showDrivers={showDrivers} showBuses={showBuses} register={register} schedule={driverId=>setModal({kind:'edit',driverId})}/>
     <section className="panel" aria-label="Departures">
       {feed.trips.length>0?<div className="filters">
         <label className="search"><Search size={17}/><input type="search" aria-label="Search bus routes"

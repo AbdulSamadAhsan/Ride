@@ -107,7 +107,7 @@ function AccessDialog({account,access,logout,close,updated}) {
   </Dialog>
 }
 
-export function Accounts({access,logout,refreshKey,initialRole='',categories,onDriverAdded,onWalletChange,busDirectory=false,onSchedule}) {
+export function Accounts({access,logout,refreshKey,initialRole='',categories,onDriverAdded,onWalletChange,busDirectory=false,onSchedule,onAssignBus}) {
   const [accounts,setAccounts]=useState([])
   const [selected,setSelected]=useState()
   const [recipient,setRecipient]=useState()
@@ -231,8 +231,12 @@ export function Accounts({access,logout,refreshKey,initialRole='',categories,onD
               {a.suspended&&<small className="access-until">{a.suspendedUntil?'Restores '+stamp(a.suspendedUntil):'Until manually restored'}</small>}
             </div>
             <div className="account-buttons">
-              {busDirectory && !a.suspended && <button type="button" className="primary" disabled={!!error}
-                aria-label={'New departure for '+a.email} onClick={()=>onSchedule(a.id)}>New departure</button>}
+              {busDirectory && !a.suspended && <>
+                <button type="button" className="primary" disabled={!!error}
+                  aria-label={'Assign bus to '+a.email} onClick={()=>onAssignBus(a.id)}>Assign bus</button>
+                <button type="button" className="secondary" disabled={!!error}
+                  aria-label={'New departure for '+a.email} onClick={()=>onSchedule(a.id)}>New departure</button>
+              </>}
               {a.role==='rider' && !a.suspended && <button type="button" className="primary" disabled={!!error}
                 aria-haspopup="dialog" aria-label={'Top up wallet for '+a.email} onClick={()=>setRecipient(a)}>
                 <Wallet size={16} aria-hidden/>Top up wallet

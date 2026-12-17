@@ -10,7 +10,7 @@ import {pauseOffers} from './live-dispatch.mjs'
 import {reservedNext} from './next-ride.mjs'
 
 const minute=60000
-const admin=['adminBusTrips','saveBusTrip','cancelBusTrip','advanceBusTrip']
+const admin=['adminBusTrips','saveBus','saveBusTrip','cancelBusTrip','advanceBusTrip']
 const driver=['driverBusTrips','busLocation','startBusTrip','boardBus','nextBusStop']
 const rider=['busTickets','bookBus','cancelBusTicket']
 const reads=['busSchedule','busTickets','driverBusTrips','adminBusTrips']
@@ -61,19 +61,27 @@ function myTicket(trip,ticket,identity,time) {
 }
 function manifest(trip,owner,time,session) {
   return {...routeView(trip),plate:trip.plate,driverName:trip.driverName,...(owner
-    ? {driverId:trip.driverId}
+    ? {driverId:trip.driverId,busId:trip.busId,busRevision:trip.busRevision}
     : {locationVersion:trip.locationVersion??0,sharingLocation:freshFix(trip.busPosition,time),
       ...(trip.locationSession && trip.locationSession!==session && {locationOnOtherDevice:true})}),
     tickets:trip.tickets.map(manifestTicket),
     collectedCents:trip.tickets.reduce((sum,t)=>sum+(t.paidAt?t.totalCents:0),0)}
 }
-function overview(trips,role,identity,time) {
-  if(role==='admin')return {now:time,trips:trips.map(t=>manifest(t,true)).sort(order),
-    drivers:identity.map(({id,name,plate,busOnly})=>({id,name,plate,busOnly}))}
+function overview(trips,buses,role,identity,time) {
+  if(role==='admin') {
+    const active=new Set(identity.map(driver=>driver.id))
+    return {now:time,trips:trips.map(t=>manifest(t,true)).sort(order),
+      buses:buses.map(({id,revision,plate,capacity,driverId,driverName})=>({
+        id,revision,plate,capacity,driverId,driverName,
+        ...(driverId && !active.has(driverId) && {driverUnavailable:true}),
+      })),
+      drivers:identity.map(({id,name,plate,busOnly})=>({id,name,plate,busOnly}))}
+  }
   if(role==='driver') {
     const session=trackingSession(identity.sessionHash)
     return {now:time,trips:trips.filter(t=>t.status!=='draft' && t.driverHash===identity.owner)
-      .map(t=>manifest(t,false,time,session)).sort(order)}
+      .map(t=>manifest(t,false,time,session)).sort(order),
+      buses:buses.filter(b=>b.driverHash===identity.owner).map(({plate,capacity})=>({plate,capacity}))}
   }
   if(role==='rider')return {now:time,tickets:trips.flatMap(trip=>trip.tickets
     .filter(t=>t.profile===identity.profile).map(t=>myTicket(trip,t,identity,time))).sort((a,b)=>b.bookedAt-a.bookedAt)}
@@ -81,7 +89,37 @@ function overview(trips,role,identity,time) {
     .map(t=>({...routeView(t),taken:taken(t)})).sort(order)}
 }
 
-function save(trips,input,drivers,time) {
+// Default assignments belong to vehicles. Each departure retains its own
+// driver and seat inventory, including after reassignment or a later edit.
+function saveBus(buses,trips,input,drivers) {
+  if(!validId(input?.id) || !between(input.revision,0,Number.MAX_SAFE_INTEGER-1))
+    return invalid('Check the bus reference.')
+  const {id,revision,capacity}=input
+  const index=buses.findIndex(b=>b.id===id)
+  const old=buses[index]
+  if((old?.revision??0)!==revision)return conflict('This bus changed. Refresh Buses before editing it.')
+  const plate=clean(input.plate,20).toUpperCase()
+  const number=plateId(plate)
+  if(!plate || plate.length>20 || number.length<2 || !/^[\p{L}\p{N}]+$/u.test(number))
+    return invalid('Enter a bus plate of 2–20 characters using letters, numbers, spaces or hyphens.')
+  if(!between(capacity,1,80))return invalid('Enter a seating capacity from 1 to 80.')
+  if(buses.some(b=>b!==old && plateId(b.plate)===number))
+    return conflict('This bus plate is already registered.')
+  const driverId=input.driverId===undefined ? old?.driverId??'' : input.driverId
+  const driver=drivers.find(d=>d.busOnly && d.id===driverId)
+  if(driverId!=='' && !driver)return invalid('Select an active bus driver or leave the bus unassigned.')
+  if(old && (plate!==old.plate || capacity!==old.capacity) &&
+      trips.some(t=>published(t) && (t.busId===id || plateId(t.plate)===plateId(old.plate))))
+    return conflict('This bus is scheduled or boarding. Only its default driver can change right now.')
+  if(trips.some(t=>published(t) && plateId(t.plate)===number && t.capacity>capacity))
+    return conflict('A scheduled departure for this plate has more seats. Check the capacity.')
+  const next={id,revision:revision+1,plate,capacity,driverId,driverHash:driver?.owner,driverName:driver?.name??''}
+  if(old)buses[index]=next
+  else buses.push(next)
+  return {changed:true}
+}
+
+function save(trips,buses,input,drivers,time) {
   if(!validId(input?.id) || !between(input.revision,0,Number.MAX_SAFE_INTEGER) ||
     !['draft','scheduled'].includes(input.status))return invalid('Check the departure details.')
   const old=trips.find(t=>t.id===input.id)
@@ -110,10 +148,23 @@ function save(trips,input,drivers,time) {
   if((input.plate || status==='scheduled') && (!plate || !/^[\p{L}\p{N}]+$/u.test(plateId(plate))))
     return invalid('Enter the bus registration plate.')
   if((input.driverId || status==='scheduled') && !assigned)return invalid('Select an active, registered driver.')
-  const next={id,status,revision:input.revision+1,name,city,plate,capacity,fareCents,departsAt,stops,stopIndex:0,tickets:[],
+  // Preserve manual entry for unregistered vehicles. A manually typed
+  // registered plate must respect the same capacity and overlap checks.
+  const linked=input.busId!==undefined || input.busRevision!==undefined
+  const bus=linked ? buses.find(b=>b.id===input.busId) : buses.find(b=>plateId(b.plate)===plateId(plate))
+  if(linked && (!bus || input.busRevision!==bus.revision || plateId(bus.plate)!==plateId(plate)))
+    return conflict('The selected bus changed. Select it again to review the latest details.')
+  if(!linked && old?.busId && plateId(old.plate)===plateId(plate) &&
+      (!bus || old.busId!==bus.id || old.busRevision!==bus.revision))
+    return conflict('The bus assigned to this departure changed. Select the registered bus again.')
+  const unchangedLegacy=!linked && old && !old.busId && old.plate===plate && old.capacity===capacity
+  if(bus && capacity!==bus.capacity && !(unchangedLegacy && capacity<bus.capacity))
+    return conflict('The seat count must match the registered bus. Select it from Registered bus.')
+  const next={id,status,revision:input.revision+1,name,city,plate:unchangedLegacy?plate:bus?.plate??plate,capacity,fareCents,departsAt,stops,stopIndex:0,tickets:[],
+    ...(bus && !unchangedLegacy && {busId:bus.id,busRevision:bus.revision}),
     driverId:assigned?.id??'',driverName:assigned?.name??'',driverHash:assigned?.owner}
   if(status==='scheduled' && trips.some(t=>t!==old && published(t) &&
-    (assigned.owner===t.driverHash || plateId(plate)===plateId(t.plate)) && departsAt<end(t) && t.departsAt<end(next)))
+    (assigned.owner===t.driverHash || (bus && t.busId===bus.id) || plateId(plate)===plateId(t.plate)) && departsAt<end(t) && t.departsAt<end(next)))
     return conflict('The driver or bus is already scheduled at that time.')
   if(old)trips[trips.indexOf(old)]=next
   else trips.push(next)
@@ -196,9 +247,10 @@ function advance(trip,body,time) {
   return {changed:true}
 }
 
-function change(snapshot,trips,body,role,identity,time) {
+function change(snapshot,trips,buses,body,role,identity,time) {
   const {action,id}=body
-  if(action==='saveBusTrip')return save(trips,body.trip,identity,time)
+  if(action==='saveBus')return saveBus(buses,trips,body.bus,identity)
+  if(action==='saveBusTrip')return save(trips,buses,body.trip,identity,time)
   if(!validId(id))return invalid('Check the bus reference.')
   if(action==='cancelBusTicket') {
     for(const trip of trips) {
@@ -273,6 +325,7 @@ export async function handleBus({body,request,accounts,read,write,now,fail,reply
     const snapshot=await read(writing,{action:'list'})
     const time=now()
     const trips=snapshot.office?.busTrips??[]
+    const buses=snapshot.office?.buses??[]
     // Unstarted buses have a hard boarding cutoff. Project the same result
     // on reads, and persist it on the next successful bus write.
     for(const trip of trips) {
@@ -283,21 +336,22 @@ export async function handleBus({body,request,accounts,read,write,now,fail,reply
       trip.revision++
       for(const ticket of trip.tickets)if(ticket.status==='booked')cancel(ticket,trip.departsAt+120*minute)
     }
-    if(!writing)return reply(overview(trips,role,identity,time))
+    if(!writing)return reply(overview(trips,buses,role,identity,time))
     if(action==='bookBus') {
       const trip=trips.find(t=>t.id===body.id && published(t))
       if(trip && !await accounts.busDriverActive(trip.driverHash))return fail('This driver is unavailable. Choose another departure.',409)
     }
-    const result=change(snapshot,trips,body,role,identity,time)
+    const result=change(snapshot,trips,buses,body,role,identity,time)
     if(result.changed) {
       const office=snapshot.office??={cases:[],payments:[]}
       office.busTrips=trips
-      if(role==='admin')audit(office,{action,id:body.trip?.id??body.id},time)
+      if(action==='saveBus')office.buses=buses
+      if(role==='admin')audit(office,{action,id:action==='saveBus'?body.bus.id:body.trip?.id??body.id},time)
       if(!await write(snapshot.rides,snapshot.version,snapshot))continue
     }
     if(result.error)return fail(result.error,result.status)
     if(result.location)return reply(result.location)
-    return reply(result.ticket?{now:time,ticket:result.ticket}:overview(trips,role,identity,time))
+    return reply(result.ticket?{now:time,ticket:result.ticket}:overview(trips,buses,role,identity,time))
   }
   return fail('The departure changed. Refresh and try again.',409)
 }

@@ -115,6 +115,19 @@ dialog:has(.bd-panel) .modal-header h2{font-size:clamp(21px,5.2vw,26px)}
 .bd-desk{padding:24px;background:white;border:1px solid var(--line);border-radius:22px}
 .bd-desk h2{display:flex;align-items:center;gap:9px;font-size:22px}
 .bd-desk .bd-empty p{max-width:350px;margin-inline:auto}
+.bd-buses{display:grid;gap:7px;padding:12px;border-radius:14px;color:#163d50;background:#eff7fa}
+.bd-buses h3{font-size:15px;margin:0}
+.bd-buses ul{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr));
+  gap:6px;list-style:none;margin:0;padding:0;max-height:150px;overflow:auto
+}
+.bd-buses li{
+  display:flex;align-items:center;justify-content:space-between;gap:6px;
+  padding:7px 10px;border-radius:9px;background:white
+}
+.bd-buses bdi{font-weight:700}
+.bd-buses span,.bd-buses p{margin:0;font-size:13px;color:#425e6a}
+.bd-buses span{white-space:nowrap}
 @media(max-width:480px){
   .bd-desk{padding:16px;border-radius:18px}
   .bd-desk h2{font-size:19px}

@@ -3,7 +3,7 @@
 const url = 'https://roam-city-rides.vercel.app/api/dispatch'
 const headers = {'Content-Type':'application/json','Cache-Control':'private, no-store'}
 const fail=(error,status)=>Response.json({error},{status,headers})
-const busActions=['adminBusTrips','saveBusTrip','cancelBusTrip','advanceBusTrip']
+const busActions=['adminBusTrips','saveBus','saveBusTrip','cancelBusTrip','advanceBusTrip']
 const securityActions=['adminTeam','createStaff','revokeStaff','staffQueue','adminSecurity','startAdminTotp','confirmAdminTotp','disableAdminTotp','changeAdminPassword']
 const categoryFields=[
   'id','template','title','description','story','seats','airportEligible','riderCounterSeconds','driverOfferSeconds',
@@ -64,10 +64,14 @@ export function adminGateway(send) {
       if (action==='reviewPayout') Object.assign(payload,{id,decision,amountCents:body.amountCents,
         verified:body.verified,transferReference:body.transferReference})
       if (action==='reviewCashTopUp') Object.assign(payload,{id,decision,amountCents:body.amountCents,collector:body.collector})
+      if (action==='saveBus') {
+        const {id,revision,plate,capacity,driverId}=body.bus??{}
+        payload.bus={id,revision,plate,capacity,driverId}
+      }
       if (action==='saveBusTrip') {
-        const {id,revision,status,name,city,plate,driverId,capacity,fareCents,departsAt,stops}=body.trip??{}
+        const {id,revision,status,name,city,plate,driverId,busId,busRevision,capacity,fareCents,departsAt,stops}=body.trip??{}
         if(!Array.isArray(stops) || stops.length>20)return fail('Check the bus stops.',400)
-        payload.trip={id,revision,status,name,city,plate,driverId,capacity,fareCents,departsAt,
+        payload.trip={id,revision,status,name,city,plate,driverId,busId,busRevision,capacity,fareCents,departsAt,
           stops:stops.map(stop=>({name:stop?.name,minutes:stop?.minutes,lat:stop?.lat,lon:stop?.lon}))}
       }
       if (action==='cancelBusTrip'||action==='advanceBusTrip') payload.expectedTicketCount=body.expectedTicketCount
@@ -109,6 +113,7 @@ export function adminGateway(send) {
       if (action==='adminRegisterDriver') return fail('Couldn’t confirm registration. Refresh Accounts and check the email before trying again.',503)
       if (action==='adminWallet') return fail('Couldn’t load this wallet. Try again.',503)
       if (action==='adminCreditWallet') return fail('Couldn’t confirm the credit. Retry this same request or check Wallet top-ups before starting another.',503)
+      if (action==='saveBus') return fail('Couldn’t confirm the bus update. Refresh Buses and check the plate before retrying.',503)
       if (action==='saveCategory') return fail('Couldn’t confirm the update. Refresh the categories before trying again.',503)
       return fail(['adminOverview','loginAdmin','logoutAdmin'].includes(action)?'Unable to reach Roam. Try again.':'Unable to verify this decision. Refresh before retrying.',503)
     }

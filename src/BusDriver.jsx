@@ -15,6 +15,19 @@ const seats=ticket=>(ticket.seats.length===1 ? 'Seat ' : 'Seats ')+ticket.seats.
 const reference=ticket=>'#'+ticket.id.slice(0,8).toUpperCase()
 const ended=trip=>trip.status==='completed'||trip.status==='cancelled'
 
+function AssignedBuses({buses=[]}) {
+  return <section className="bd-buses" aria-label="Assigned buses">
+    <h3>Assigned buses</h3>
+    {buses.length>0 && <ul>
+      {buses.map(({plate,capacity})=><li key={plate}>
+        <bdi>{plate}</bdi>
+        <span>{capacity} {capacity===1?'seat':'seats'}</span>
+      </li>)}
+    </ul>}
+    <p>{buses.length ? 'These assignments apply to new trips.' : 'No default bus assigned.'} Use the bus listed on each departure.</p>
+  </section>
+}
+
 function Schedule({trips,history,setHistory,select}) {
   const items=trips.filter(trip=>ended(trip)===history)
     .sort((a,b)=>Number(b.status==='boarding')-Number(a.status==='boarding') ||
@@ -27,7 +40,7 @@ function Schedule({trips,history,setHistory,select}) {
     {!items.length && <div className="bd-empty">
       <BusFront size={30} aria-hidden/>
       <h3>{history?'No past departures':'No departures assigned'}</h3>
-      <p>{history?'Completed and cancelled bus trips will appear here.':'When an admin assigns you a bus, you’ll find the schedule and passenger list here.'}</p>
+      <p>{history?'Completed and cancelled bus trips will appear here.':'When an admin schedules a trip for you, you’ll find the route and passenger list here.'}</p>
     </div>}
     {items.map(trip=><button type="button" className="bd-departure" key={trip.id} onClick={()=>select(trip.id)}>
       <span className="bd-row">
@@ -292,6 +305,7 @@ function DriverSchedule({auth,close,onChange,location,dedicated,initialHistory=f
       {loadError && <p role="alert" className="bd-warning">{loadError} Refresh to check the latest schedule.</p>}
       {error && <p role="alert" className="bd-warning">{error}</p>}
       {message && <p role="status" className="bd-success">{message}</p>}
+      {dedicated && data && !selected && <AssignedBuses buses={data.buses}/>}
       {!data ? !loadError && !error && <p role="status">Loading departures…</p>
         : !selected ? <Schedule trips={data.trips} select={setSelected} history={history} setHistory={setHistory}/>
         : !trip || changed ? <>

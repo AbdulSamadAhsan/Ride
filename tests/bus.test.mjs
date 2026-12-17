@@ -730,3 +730,206 @@ test('the bus driver directory and driver choices work before any departures exi
   await checkDrivers([second.id,first.id])
   assert.equal((await f.publish({driverId:second.id})).driverId,second.id)
 })
+
+const vehicle=fields=>({id:token().slice(0,24),revision:0,plate:'KHI-803',capacity:32,driverId:'',...fields})
+const busFields=({id,revision,plate,capacity})=>({busId:id,busRevision:revision,plate,capacity})
+async function saveBus(f,bus) {
+  const result=await f.admin('saveBus',{bus})
+  return result.buses.find(b=>b.id===bus.id)
+}
+async function captain(f,name) {
+  const credentials={email:name.toLowerCase()+'@example.test',password:token()}
+  const {accounts}=await f.admin('adminRegisterDriver',{driver:{name,busOnly:true},...credentials})
+  const {id}=accounts.find(a=>a.email===credentials.email)
+  const session=await f.send({action:'loginDriver',...credentials})
+  return {name,id,auth:{token:session.token,key:session.key}}
+}
+
+test('only the owner can register a bus, and its plate, capacity and default assignment are validated',async()=>{
+  const f=await fixture()
+  const bus=vehicle()
+  const [driver]=f.crew
+  assert.deepEqual((await f.admin('adminBusTrips')).buses,[])
+  for(const key of [f.staffKey,driver.auth.key,f.riders[0].auth.riderKey]) {
+    await f.send({action:'saveBus',key,bus},[401,403])
+    await f.admin('saveBus',{key,bus},[401,403])
+  }
+  for(const change of [
+    {id:'wrong'},{revision:-1},{revision:'0'},{plate:''},{plate:'A'},{plate:'A-'},{plate:'---'},{plate:'KHI/803'},
+    {plate:'A'.repeat(21)},{capacity:0},{capacity:81},{capacity:2.5},{capacity:'8'},
+    {driverId:driver.id},{driverId:'f'.repeat(16)},
+  ])await f.admin('saveBus',{bus:{...bus,...change}},400)
+  assert.equal(f.version(),0)
+  const saved=await saveBus(f,{...bus,plate:' khi-803 ',driverName:'Forged',driverHash:token(),tickets:[{}]})
+  assert.deepEqual(saved,{...bus,revision:1,driverName:''})
+  const updated=await saveBus(f,{...saved,plate:'LHR 250',capacity:80})
+  assert.equal(updated.revision,2)
+  assert.equal(updated.plate,'LHR 250')
+  assert.equal(updated.capacity,80)
+  await f.admin('saveBus',{bus:{...saved,capacity:1}},409)
+  assert.deepEqual((await f.admin('adminBusTrips')).buses,[updated])
+  assert.deepEqual((await f.drive(driver,'driverBusTrips')).buses,[])
+})
+
+test('concurrent registry writes enforce normalized plate uniqueness and optimistic revision checks',async()=>{
+  const f=await fixture()
+  const create=plate=>f.admin('saveBus',{bus:vehicle({plate})},[200,409])
+  const results=await Promise.all([create('KHI-803'),create('khi 803')])
+  assert.equal(results.filter(r=>r.buses).length,1)
+  const [one]=(await f.admin('adminBusTrips')).buses
+  await f.admin('saveBus',{bus:vehicle({plate:'kHi803'})},409)
+  const other=await saveBus(f,vehicle({plate:'BUS-395',capacity:1}))
+  await f.admin('saveBus',{bus:{...other,plate:'Khi 803'}},409)
+  const edit=capacity=>f.admin('saveBus',{bus:{...one,capacity}},[200,409])
+  const edits=await Promise.all([edit(20),edit(30)])
+  assert.equal(edits.filter(e=>e.buses).length,1)
+  const {buses}=await f.admin('adminBusTrips')
+  assert.equal(buses.length,2)
+  assert.equal(buses.find(b=>b.id===one.id).revision,2)
+  assert.deepEqual(buses.find(b=>b.id===other.id),other)
+  assert.equal(f.version(),3)
+})
+
+test('registered departures require a current matching bus, while manual departures remain bookable',async()=>{
+  const f=await fixture()
+  const [first,second]=f.crew
+  const bus=await saveBus(f,vehicle())
+  const trip=route(first.id,busFields(bus))
+  for(const change of [
+    {busId:undefined},{busRevision:undefined},{busRevision:bus.revision+1},
+    {busId:token().slice(0,24)},{plate:'OTHER-123'},{capacity:bus.capacity-1},
+  ])await f.admin('saveBusTrip',{trip:{...trip,...change}},409)
+  const edited=await saveBus(f,{...bus,capacity:33})
+  await f.admin('saveBusTrip',{trip:{...trip,capacity:edited.capacity}},409)
+  const linked=await f.save({...trip,...busFields(edited),plate:'khi 803'})
+  assert.equal(linked.busId,bus.id)
+  assert.equal(linked.busRevision,edited.revision)
+  assert.equal(linked.plate,edited.plate)
+  assert.equal(linked.capacity,edited.capacity)
+  await f.admin('saveBusTrip',{trip:route(second.id,busFields(edited))},409)
+  const legacy=await f.publish({plate:'LHR-650',driverId:second.id})
+  const [a,b]=f.riders
+  const reserved=await f.book(a,linked,{seats:[edited.capacity]})
+  assert.equal(reserved.trip.driverName,first.name)
+  assert.equal((await f.book(b,legacy)).trip.plate,legacy.plate)
+  const timetable=await f.schedule()
+  assert.equal(timetable.trips.length,2)
+  for(const data of [timetable,reserved,await f.tickets(a),await f.tickets(b)]) {
+    const raw=JSON.stringify(data)
+    assert.doesNotMatch(raw,/"(?:buses|busId|busRevision|driverUnavailable)"\s*:/)
+    assert.ok(!raw.includes(bus.id))
+  }
+})
+
+test('registering a legacy plate preserves reservations and binds subsequent manual departures',async()=>{
+  const f=await fixture()
+  const legacy=await f.publish({plate:'KHI 803',capacity:8})
+  const ticket=await f.book(f.riders[0],legacy,{seats:[8]})
+  await f.admin('saveBus',{bus:vehicle({capacity:7})},409)
+  const bus=await saveBus(f,vehicle({capacity:10}))
+  assert.deepEqual((await f.admin('adminBusTrips')).trips[0].tickets[0].seats,[8])
+  assert.deepEqual((await f.tickets(f.riders[0]))[0],ticket)
+  await f.admin('saveBus',{bus:{...bus,plate:'NEW-478'}},409)
+  const manual=route(f.crew[1].id,{plate:'khi803',capacity:bus.capacity})
+  await f.admin('saveBusTrip',{trip:manual},409)
+  const later={...manual,departsAt:legacy.departsAt+60*minute}
+  for(const capacity of [8,11])await f.admin('saveBusTrip',{trip:{...later,capacity}},409)
+  const linked=await f.save(later)
+  assert.equal(linked.busId,bus.id)
+  assert.equal(linked.busRevision,bus.revision)
+  assert.equal(linked.plate,bus.plate)
+  assert.equal(linked.driverId,manual.driverId)
+  await f.book(f.riders[1],legacy,{seats:[9]},400)
+  assert.deepEqual((await f.book(f.riders[1],linked,{seats:[10]})).seats,[10])
+})
+
+test('a bus default can change independently of scheduled, boarded and paid tickets',async()=>{
+  const f=await fixture()
+  const first=await captain(f,'Ayesha')
+  const second=await captain(f,'Usman')
+  const duties=driver=>f.drive(driver,'driverBusTrips')
+  const bus=await saveBus(f,vehicle({driverId:first.id}))
+  assert.equal(bus.driverName,first.name)
+  const assigned=[{plate:bus.plate,capacity:bus.capacity}]
+  assert.deepEqual((await duties(first)).buses,assigned)
+  assert.deepEqual((await duties(second)).buses,[])
+  const trip=await f.publish({...busFields(bus),driverId:first.id})
+  const passenger=await f.book(f.riders[0],trip,{seats:[bus.capacity]})
+  const checkLocked=async current=>{
+    for(const fields of [{plate:'BUS-208'},{capacity:31}])
+      await f.admin('saveBus',{bus:{...current,...fields}},409)
+  }
+  await checkLocked(bus)
+  f.lose(1)
+  const reassigned=await saveBus(f,{...bus,driverId:second.id})
+  assert.equal(reassigned.driverName,second.name)
+  assert.equal(reassigned.revision,bus.revision+1)
+  assert.deepEqual((await f.admin('adminBusTrips')).buses,[reassigned])
+  assert.deepEqual((await duties(first)).buses,[])
+  assert.deepEqual((await duties(second)).buses,assigned)
+  assert.deepEqual((await duties(second)).trips,[])
+  assert.equal((await duties(first)).trips[0].id,trip.id)
+  assert.deepEqual((await f.tickets(f.riders[0]))[0],passenger)
+  await f.begin(trip,second,404)
+  await f.begin(trip,first)
+  await checkLocked(reassigned)
+  const cleared=await saveBus(f,{...reassigned,driverId:''})
+  assert.equal(cleared.driverName,'')
+  assert.deepEqual((await duties(second)).buses,[])
+  const checked=await f.drive(first,'boardBus',boarding(passenger))
+  assert.equal(checked.trips[0].collectedCents,passenger.totalCents)
+  f.advance(20)
+  await f.drive(first,'nextBusStop',{id:trip.id,stopIndex:0})
+  f.advance(10)
+  await f.drive(first,'nextBusStop',{id:trip.id,stopIndex:1})
+  const modified=await saveBus(f,{...cleared,plate:'BUS-222',capacity:8})
+  assert.equal(modified.plate,'BUS-222')
+  const [receipt]=await f.tickets(f.riders[0])
+  assert.equal(receipt.status,'completed')
+  assert.equal(receipt.trip.plate,bus.plate)
+  assert.equal(receipt.trip.driverName,first.name)
+  assert.equal(receipt.trip.capacity,bus.capacity)
+  assert.equal(receipt.totalCents,passenger.totalCents)
+})
+
+test('a suspended bus driver is flagged on the registry, and a different driver may cover one departure',async()=>{
+  const f=await fixture()
+  const regular=f.crew[0]
+  const assigned=await captain(f,'Fatima')
+  const bus=await saveBus(f,vehicle({driverId:assigned.id}))
+  const trip=await f.publish({...busFields(bus),driverId:regular.id})
+  assert.equal(trip.driverId,regular.id)
+  assert.equal((await f.admin('adminBusTrips')).buses[0].driverId,assigned.id)
+  assert.deepEqual((await f.drive(assigned,'driverBusTrips')).trips,[])
+  assert.deepEqual((await f.drive(regular,'driverBusTrips')).buses,[])
+  const access=suspended=>f.admin('setSuspension',{role:'driver',accountId:assigned.id,
+    suspended,reason:'Licence review'})
+  await access(true)
+  const feed=await f.admin('adminBusTrips')
+  assert.equal(feed.buses[0].driverUnavailable,true)
+  assert.equal(feed.buses[0].driverId,assigned.id)
+  assert.ok(!feed.drivers.some(d=>d.id===assigned.id))
+  await f.admin('saveBus',{bus:vehicle({plate:'ABC-479',driverId:assigned.id})},400)
+  await f.drive(assigned,'driverBusTrips',{},403)
+  const ticket=await f.book(f.riders[0],trip)
+  assert.equal(ticket.trip.driverName,regular.name)
+  await access(false)
+  assert.ok(!(await f.admin('adminBusTrips')).buses[0].driverUnavailable)
+})
+
+test('a linked draft cannot silently publish stale vehicle details after a plate or capacity change',async()=>{
+  const f=await fixture()
+  const original=await saveBus(f,vehicle())
+  const draft=await f.save(route(f.crew[0].id,{status:'draft',...busFields(original)}))
+  const changed=await saveBus(f,{...original,plate:'RWP-202',capacity:25})
+  const publish={...draft,status:'scheduled'}
+  await f.admin('saveBusTrip',{trip:publish},409)
+  await f.admin('saveBusTrip',{trip:{...publish,busId:undefined,busRevision:undefined}},409)
+  const [unchanged]=(await f.admin('adminBusTrips')).trips
+  assert.equal(unchanged.status,'draft')
+  assert.equal(unchanged.plate,original.plate)
+  const ready=await f.save({...publish,...busFields(changed)})
+  assert.equal(ready.plate,changed.plate)
+  assert.equal(ready.capacity,25)
+  assert.equal(ready.driverId,draft.driverId)
+})

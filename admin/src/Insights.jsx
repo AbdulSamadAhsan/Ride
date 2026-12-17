@@ -184,7 +184,7 @@ const eventNames={
   changeAdminPassword:'Changed admin password',confirmAdminTotp:'Enabled two-step sign-in',disableAdminTotp:'Disabled two-step sign-in',
   reviewDocument:'Reviewed document',reviewDriverReport:'Reviewed driver report',setSuspension:'Changed account access',
   adminCreditWallet:'Credited rider wallet',adminRefundRide:'Refunded ride',adminEndOtp:'Regenerated end OTP',
-  saveBusTrip:'Saved bus departure',cancelBusTrip:'Cancelled bus departure',advanceBusTrip:'Advanced bus stop',
+  saveBus:'Saved bus details or driver',saveBusTrip:'Saved bus departure',cancelBusTrip:'Cancelled bus departure',advanceBusTrip:'Advanced bus stop',
   adminAssignDriver:'Managed driver assignment',adminWithdrawOffer:'Withdrew driver offer',
   adminFinish:'Completed ride',reviewCase:'Reviewed dispute',reviewPayment:'Reviewed payment',
   reviewTopUp:'Reviewed transfer',reviewCashTopUp:'Reviewed cash top-up',reviewDriverPass:'Reviewed driver pass',

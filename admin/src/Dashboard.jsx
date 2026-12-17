@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ArrowUpRight, BusFront, CircleAlert, ContactRound, CreditCard, FileQuestion, Flag, IdCard, LayoutDashboard, LogOut, Menu, PackageSearch,
+  ArrowUpRight, Bus, BusFront, CircleAlert, ContactRound, CreditCard, FileQuestion, Flag, IdCard, LayoutDashboard, LogOut, Menu, PackageSearch,
   RefreshCw, Route, ShieldCheck, SquareCheck, Tags, Users, CarFront, Wallet, X, ChartColumn, Radio, Trophy,
 } from 'lucide-react'
 import { Brand } from './Brand.jsx'
@@ -14,6 +14,7 @@ import { AccessError, adminEndOtp, decide, overview } from './client.js'
 import { CompleteRide } from './CompleteRide.jsx'
 import { Overview } from './Overview.jsx'
 import { LiveRides } from './LiveRides.jsx'
+import { Buses } from './Buses.jsx'
 import { BusRoutes } from './BusRoutes.jsx'
 import { Leaderboard } from './Leaderboard.jsx'
 import { Insights } from './Insights.jsx'
@@ -26,8 +27,9 @@ import { TopUpAccountEditor, TopUpDestinations } from './TopUpAccounts.jsx'
 import { Accounts } from './Accounts.jsx'
 import { DriverDocuments, DriverReview } from './DriverReview.jsx'
 
-const icons=[LayoutDashboard,ChartColumn,Radio,Route,BusFront,ContactRound,CarFront,Trophy,Users,ShieldCheck,Tags,CreditCard,Wallet,IdCard,Flag,FileQuestion,PackageSearch]
-const busPages={'#bus-drivers':'Bus drivers','#bus-routes':'Bus routes'}
+const icons=[LayoutDashboard,ChartColumn,Radio,Route,BusFront,Bus,ContactRound,CarFront,Trophy,Users,ShieldCheck,Tags,CreditCard,Wallet,IdCard,Flag,FileQuestion,PackageSearch]
+const usesOwnFeed=page=>['Live rides','Bus routes','Buses'].includes(page)
+const busPages={'#buses':'Buses','#bus-drivers':'Bus drivers','#bus-routes':'Bus routes'}
 const info={
   'Bus drivers':'Register dedicated drivers, manage account access and schedule a departure.',
   Overview:'Monitor bookings, collected fares and outstanding reviews.',
@@ -60,13 +62,13 @@ export function Dashboard({access,initial,logout}) {
   const menu=useRef(null)
   const {page}=route
   const accountPage=page==='Accounts'||page==='Bus drivers'
-  const separateFeed=page==='Live rides'||page==='Bus routes'
+  const separateFeed=usesOwnFeed(page)
   const driverMap=useMemo(()=>new Map(data.drivers.map(d=>[d.id,d])),[data.drivers])
   const navigate=(page,filter,day,rider)=>{
     menu.current?.close()
     setSelected(undefined)
     setSuccess('')
-    if (separateFeed && page!=='Live rides' && page!=='Bus routes') void refresh()
+    if (separateFeed && !usesOwnFeed(page)) void refresh()
     setRoute({page,filter,day,rider})
     window.scrollTo(0,0)
   }
@@ -255,9 +257,13 @@ export function Dashboard({access,initial,logout}) {
       </>}
       {page==='Live rides'?
         <LiveRides key={route.filter} access={access} initialId={route.filter} logout={logout}/>:
+        page==='Buses'?
+        <Buses key={route.filter} access={access} logout={logout} initialDriverId={route.filter}
+          onSchedule={busId=>navigate('Bus routes',{busId})} showDrivers={()=>navigate('Bus drivers')}/>:
         page==='Bus routes'?
-        <BusRoutes key={route.filter} access={access} logout={logout} initialDriverId={route.filter}
-          showDrivers={()=>navigate('Bus drivers')}/>:
+        <BusRoutes key={route.filter?.busId??route.filter?.driverId} access={access} logout={logout}
+          initialBusId={route.filter?.busId} initialDriverId={route.filter?.driverId}
+          showBuses={()=>navigate('Buses')} showDrivers={()=>navigate('Bus drivers')}/>:
         page==='Leaderboard'?
         <Leaderboard data={data} drivers={driverMap} select={setSelected}/>:
         page==='Insights'?
@@ -267,7 +273,7 @@ export function Dashboard({access,initial,logout}) {
         accountPage?
         <Accounts key={page} access={access} logout={logout} refreshKey={accountRefresh}
           initialRole={page==='Bus drivers'?'bus':route.filter} busDirectory={page==='Bus drivers'}
-          onSchedule={id=>navigate('Bus routes',id)}
+          onSchedule={driverId=>navigate('Bus routes',{driverId})} onAssignBus={driverId=>navigate('Buses',driverId)}
           categories={data.catalog.categories} onDriverAdded={refresh} onWalletChange={walletChanged}/>:
         page==='Driver documents'?
         <DriverDocuments key={route.filter} access={access} logout={logout} data={data} refreshKey={documentRefresh}

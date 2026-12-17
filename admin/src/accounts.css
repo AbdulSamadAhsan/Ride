@@ -74,3 +74,6 @@
   .direct-credit .primary{width:100%}
 }
 .driver-registration .registration-bus{margin-top:12px;padding:12px 14px;background:#fff5d8;color:#684707;border-radius:11px}
+@media(min-width:1230px){
+  .bus-directory .access-grid{--columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,1.25fr) 336px}
+}

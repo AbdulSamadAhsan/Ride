@@ -1,0 +1,58 @@
+.bus-fleet{overflow-wrap:anywhere}
+.bus-fleet .filters button,.vehicle-actions button{min-height:44px}
+.vehicle-actions,.vehicle-identity,.vehicle-target,.vehicle-editor header{display:flex;align-items:center;gap:10px}
+.vehicle-actions{justify-content:flex-end;flex-wrap:wrap}
+.vehicle-target,.vehicle-editor header{justify-content:space-between}
+.vehicle-target{padding:18px 20px;margin-bottom:var(--gap)}
+.vehicle-target.panel{border-color:#f5da92;background:#fff8e6}
+.vehicle-target p,.vehicle-empty p,.vehicle-editor fieldset p{color:var(--muted);font-size:14px}
+.vehicle-target h2+p{margin-top:4px;color:#705523}
+.vehicle-empty{display:grid;gap:12px;padding:clamp(30px,6vw,86px) 18px;justify-items:center;text-align:center}
+.vehicle-empty p{max-width:410px;font-size:15px}
+.vehicle-empty h2{font-size:22px}
+.vehicle-empty .vehicle-actions{justify-content:center;margin-top:10px}
+.vehicle-empty i,.vehicle-identity i{display:grid;place-items:center;background:#fff3d0;color:#865500}
+.vehicle-empty i{width:64px;height:64px;border-radius:20px}
+.vehicle-identity i{width:41px;height:41px;border-radius:12px;flex-shrink:0}
+.vehicle-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.18fr) auto;align-items:center;gap:14px;
+  padding:18px 20px;border-top:1px solid var(--line);font-size:14px}
+.vehicle-row small{display:block;color:var(--muted);font-size:13px}
+.vehicle-row .vehicle-actions{gap:7px}
+.vehicle-row button{gap:7px;padding-inline:12px}
+.vehicle-row .primary{background:#fff3c9;color:#5f4109}
+.vehicle-row .primary:hover:enabled{background:#ffe28d}
+.vehicle-row .vehicle-warning,.vehicle-editor fieldset .vehicle-warning{color:#96501d}
+.vehicle-editor{padding:clamp(16px,3vw,28px);scroll-margin-top:18px}
+.vehicle-editor header,.vehicle-editor form{max-width:590px;margin-inline:auto}
+.vehicle-editor fieldset{padding:0;border:0;min-width:0;margin:18px 0}
+.vehicle-editor fieldset p{margin-top:8px}
+.vehicle-current{padding:13px 16px;background:var(--paper);border-radius:11px}
+.vehicle-fields{display:grid;grid-template-columns:minmax(0,2fr) minmax(90px,1fr);gap:12px}
+.vehicle-editor label{display:block;min-width:0;font-weight:700;font-size:14px}
+.vehicle-editor fieldset>label{margin-top:15px}
+.vehicle-editor input,.vehicle-editor select{margin-top:6px;display:block;width:100%;min-height:46px;padding:10px 12px;
+  border:1px solid #d6d9d6;border-radius:10px;background:white;font-size:16px;font-weight:450}
+.vehicle-editor input[readonly]{color:var(--muted);background:var(--paper)}
+.vehicle-fields input:not([type=number]){text-transform:uppercase}
+@media(max-width:1130px){
+  .vehicle-row{grid-template-columns:minmax(0,1fr) minmax(0,1.2fr)}
+  .vehicle-row .vehicle-actions{grid-column:1/-1;justify-content:flex-start}
+}
+@media(max-width:760px){
+  .vehicle-row,.vehicle-target{padding:16px}
+  .bus-fleet .filters button{flex:1 1 auto;padding-inline:10px;gap:7px}
+}
+@media(max-width:490px){
+  .vehicle-row{padding:14px;grid-template-columns:minmax(0,1fr);gap:11px}
+  .vehicle-row .vehicle-actions button,.vehicle-editor .vehicle-actions button{padding-inline:10px;flex:1 1 auto}
+  .vehicle-row .vehicle-actions .primary{flex-basis:100%}
+  .vehicle-empty .vehicle-actions button{width:100%}
+  .vehicle-empty .vehicle-actions{width:min(100%,245px)}
+  .vehicle-empty .vehicle-actions .primary{order:-1}
+  .vehicle-empty p{font-size:14px}
+  .vehicle-target{align-items:flex-start}
+}
+@media(max-width:390px){
+  .vehicle-fields{grid-template-columns:minmax(0,1fr)}
+  .bus-fleet .filters button{flex-basis:100%}
+}

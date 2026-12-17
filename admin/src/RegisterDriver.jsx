@@ -62,7 +62,7 @@ export function RegisterDriver({access,categories,logout,close,registered,dedica
             <option value="bus">Bus driver</option>
           </select>
         </label>}
-        {busOnly&&<p className="registration-bus">Bus drivers work on scheduled departures only. Assign the bus and plate under Bus routes.</p>}
+        {busOnly&&<p className="registration-bus">Bus drivers work on scheduled departures only. Assign a registered bus in Buses or choose a vehicle for each departure.</p>}
         <div className="registration-pair">
           <label>First name<input name="name" required maxLength={40} dir="auto"/></label>
           <label>Gender (optional)
