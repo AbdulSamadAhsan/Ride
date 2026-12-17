@@ -4,7 +4,7 @@ import {negotiationView,driverBidView,handleNegotiation} from '../shared/negotia
 import {reservedNext,nextEligible,queuedView,nextAction,resolveNext} from '../shared/next-ride.mjs'
 import {splitRiderActions,splitDriverActions,handleSplit,splitView,completeSplit,prepareSplit} from '../shared/split-payments.mjs'
 import {poolOffer,joinPool,poolView,poolMate,poolEligible,leavePool,advancePool,rejectPoolMate,poolPreview,findPools} from '../shared/pool.mjs'
-import {liveActions,manageDispatch,updateOnline,pendingOffer,canReceiveOffer,startAssignment,proposedRide} from '../shared/live-dispatch.mjs'
+import {liveActions,manageDispatch,updateOnline,driverShift,setAvailability,pendingOffer,canReceiveOffer,startAssignment,proposedRide} from '../shared/live-dispatch.mjs'
 import {scheduleRepeat,repeatView,cancelRepeat,dueRepeats,advanceRepeats} from '../shared/repeat-bookings.mjs'
 import { editRoute, clearRouteRequest, routeView, riderRouteActions } from '../shared/route-change.mjs'
 import { audit } from '../shared/audit.mjs'
@@ -40,7 +40,7 @@ const day = 24 * hour
 const pageSize = 50
 const hash = text => createHash('sha256').update(text).digest('hex')
 const ongoing = status => ['accepted', 'arrived', 'riding'].includes(status)
-const driverActions = [...splitDriverActions,'acceptNext','releaseNext','counterFare','driverOffline','decideRoute','presence','stopReached', 'location', 'list', 'accept', 'reject', 'rateRider', 'arrive', 'start', 'finish', 'cancelDriver', 'driverHistory', 'collect', 'messageDriver', 'callDriver', 'contactDriver', 'alertsDriver']
+const driverActions = [...splitDriverActions,'acceptNext','releaseNext','counterFare','driverOffline','setDriverAvailability','decideRoute','presence','stopReached', 'location', 'list', 'accept', 'reject', 'rateRider', 'arrive', 'start', 'finish', 'cancelDriver', 'driverHistory', 'collect', 'messageDriver', 'callDriver', 'contactDriver', 'alertsDriver']
 const readOnly = ['findPools','repeatBookings','quoteRoute','cashTopUpStatus','cancelQuote', 'list', 'status', 'wallet', 'riderHistory', 'driverHistory', 'followTrip', 'alertState']
 const riderProfileActions = [...splitRiderActions,'findPools','repeatBookings','cancelRepeat','cashTopUpStatus','requestCashTopUp','wallet','riderHistory','rate',...riderOfficeActions]
 const validToken = s => typeof s === 'string' && /^[a-f0-9]{64}$/.test(s)
@@ -655,6 +655,22 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, reviewEn
     ride.expiresAt=Math.max(ride.plan.when??time,time)+6*hour
   }
 
+  // Commit the shift change in the same queue as assignments. Recheck the
+  // session and other devices on every retry before the browser signs out.
+  async function closeDriverSession(body,request) {
+    for(let attempt=0;attempt<6;attempt++) {
+      const auth=await accounts.authorize('driver',body,request)
+      if(auth instanceof Response)return auth
+      const snapshot=await read(true,{action:'list'})
+      const time=now()
+      if(snapshot.rides.some(r=>r.driverHash===auth.owner && isLiveRide(r,time)))
+        return fail('Finish your current ride before signing out.',409)
+      if(!setAvailability(snapshot,auth,time,false,{signingOut:true}))return fail('Sign in again.',401)
+      if(await commit(snapshot.rides,snapshot.version,snapshot))return
+    }
+    return fail('Dispatch changed. Try signing out again.',409)
+  }
+
   return async function dispatch(request) {
     if (request.method !== 'POST') return fail('Use POST.',405)
     if (!request.headers.get('content-type')?.startsWith('application/json')) return fail('Expected JSON.',415)
@@ -735,8 +751,12 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, reviewEn
       if (management) return await accounts.manage(body,request,driverCatalog)
       if (walletAdmin) return await adminWallet(body,()=>accounts.walletRecipient(body,request),read,write,now)
       if (accountAction) {
+        if(action==='logoutDriver' && body.sessionAvailability===true) {
+          const error=await closeDriverSession(body,request)
+          if(error)return error
+        }
         const catalog=action==='registerDriver'||action==='addVehicle'||action==='updateDriver' ? await driverCatalog() : undefined
-        return await accounts.handle(body,ip,async owner=>{
+        const result=await accounts.handle(body,ip,async owner=>{
           const {rides}=await read(false,{action:'list'})
           return rides.some(r=>r.driverHash===owner && ongoing(r.status) && r.expiresAt>now())
         },async ({profile,owner})=>{
@@ -744,6 +764,13 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, reviewEn
           return rides.find(r=>isLiveRide(r,now())
             && (r.historyOwner ? r.historyOwner===profile : r.owner===owner))
         },request,catalog)
+        // A refused resume discards the local handle. Its old shift must
+        // not become assignable again when the suspension expires.
+        if(action==='resumeDriver' && result.status===403) {
+          const error=await closeDriverSession(body,request)
+          if(error)return error
+        }
+        return result
       }
       // The rider session and trip nonce are different credentials. Never
       // accept the public account ID alone as proof of wallet ownership.
@@ -778,7 +805,7 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, reviewEn
     const profile = riderAccount ? identity.profile : hash('history:' + token)
     const inRiderHistory = r => r.historyOwner ? r.historyOwner === profile : r.owner === owner
     const targetId = ['create','cancel','cancelQuote','status'].includes(action) ? hash('trip:' + (riderAccount?owner:token)).slice(0,24)
-      : ['findPools','driverOffline','list','wallet','riderHistory','driverHistory','followTrip','repeatBookings','cancelRepeat'].includes(action) ? undefined : id
+      : ['findPools','driverOffline','setDriverAvailability','list','wallet','riderHistory','driverHistory','followTrip','repeatBookings','cancelRepeat'].includes(action) ? undefined : id
     try {
       // Older clients may still offer a transfer on a receipt. A closed
       // trip is read-only for tipping, including retries from those clients.
@@ -796,6 +823,13 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, reviewEn
       let recordOffers = false, dispatchedBatch = false
       // A concurrent start can lose five writes before observing the PIN lock.
       for (let attempt=0; attempt < 6; attempt++) {
+        // A concurrent login can add another active shift between an
+        // offline decision and its retry. Include it in the confirmed stop.
+        if(attempt && action==='setDriverAvailability') {
+          identity=await accounts.authorize('driver',body,request)
+          if(identity instanceof Response)return identity
+          if(identity?.owner!==owner)return fail('Sign in again.',401)
+        }
         const queryAction = action === 'wallet' ? 'riderHistory' : action
         let delivery
         const snapshot = await read(recordOffers || (!readOnly.includes(action) && !(fromAlert && body.op === 'read')), {action:queryAction,id:targetId,owner,profile})
@@ -908,6 +942,19 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, reviewEn
         const assignedToMe=r=>r.driverHash===owner && ongoing(r.status)
         const current = (action==='list' && body.previousId && rides.find(r=>r.id===body.previousId && assignedToMe(r))) ||
           rides.find(assignedToMe)
+        const shift=isDriver && driverShift(snapshot,identity,time)
+        if (action==='setDriverAvailability') {
+          if(typeof body.online!=='boolean')return fail('Choose online or offline.')
+          if(identity.suspended && body.online)return restricted()
+          if(current)return fail('Finish your current ride before changing availability.',409)
+          if(body.online && body.expectedPlate!==undefined && body.expectedPlate!==driver?.plate)
+            return fail('Your vehicle changed. Refresh the driver dashboard.',409)
+          if(!setAvailability(snapshot,identity,time,body.online))return fail('Sign in again.',401)
+          if(await write(rides,snapshot.version,snapshot))return reply({online:body.online})
+          continue
+        }
+        if (shift?.online===false && !current && ['accept','reject','counterFare','presence'].includes(action))
+          return fail('You’re offline. Go online to receive requests.',409)
         if (action==='driverOffline') {
           if(!updateOnline(snapshot,identity,body.onlineInstance,time,false))return reply({ok:true})
           if(await write(rides,snapshot.version,snapshot))return reply({ok:true})
@@ -927,14 +974,18 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, reviewEn
             && r.driverHash===owner && r.status==='completed') : undefined
           const reassigned=!current && body.previousId && rides.some(r=>r.id===body.previousId &&
             r.previousDrivers?.some(d=>d.driverHash===owner && d.reassigned))
-          const heartbeat=!current && !body.tripOnly && !body.countOnly &&
+          // A background or rider-mode refresh does not end availability.
+          // A history-only login must never start it or reserve offer timers.
+          const offline=shift?.online===false
+          const heartbeat=!current && !body.tripOnly && !offline &&
             (body.expectedPlate===undefined || body.expectedPlate===driver?.plate) &&
-            updateOnline(snapshot,identity,body.onlineInstance,time,true)
+            (body.sessionAvailability===true ? setAvailability(snapshot,identity,time)
+              : !body.countOnly && updateOnline(snapshot,identity,body.onlineInstance,time,true))
           const queued=rides.find(r=>reservedNext(r,time)?.owner===owner)
           const peer=current && poolMate(snapshot,current)
           const browseNext=body.includeNext===true && !identity.suspended && current?.status==='riding' &&
             body.previousId===current.id && !queued && !body.countOnly && !body.tripOnly
-          const eligible = (current && !browseNext) || body.tripOnly===true ? [] : rides.filter(r=>{
+          const eligible = (current && !browseNext) || body.tripOnly===true || offline ? [] : rides.filter(r=>{
             if(reservedNext(r,time) || (browseNext && !nextEligible(current,r,time)))return false
             if(pendingOffer(r,time))return canReceiveOffer(snapshot,r,owner,driver,time)
             return r.status === 'searching' && r.plan.vehicle === vehicle && !r.rejectedBy?.includes(owner)
@@ -972,6 +1023,7 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, reviewEn
             }),
             ...(inbox.length && {now:sentAt}),
             ...(body.countOnly===true && {offerCount:eligible.length}),
+            ...(body.sessionAvailability===true && {online:!!current || (!offline && (!body.tripOnly || !!shift))}),
             ride: current && driverView(current,time),
             ...(peer && peer.driverHash===owner && ongoing(peer.status) && {poolRide:driverView(peer,time)}),
             ...(queued && {queuedRide:queuedView(queued,offer)}),

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Check, Clipboard, Coffee, Gauge, MapPin, Share2, Siren, Trash2, Wrench } from 'lucide-react'
+import { Check, Clipboard, Clock, Coffee, Gauge, MapPin, Share2, Siren, Trash2, Wrench } from 'lucide-react'
 import { parseCashCents } from '../shared/totals.mjs'
 import { Emergency } from './Emergency.jsx'
 import { money } from './Earnings.jsx'
@@ -23,7 +23,7 @@ export function useDriverTools(id,offline,tripId) {
   const [now,setNow]=useState(Date.now)
   const [started,setStarted]=useState(Date.now)
   const input=useRef(Date.now())
-  const idle=useRef(0)
+  const [lastInput,setLastInput]=useState(Date.now)
   const activityKey=toolsKey(id)+'.activity'
 
   useEffect(()=>{
@@ -32,36 +32,42 @@ export function useDriverTools(id,offline,tripId) {
     const sync=event=>{
       if (!event.key || event.key===toolsKey(id)) setStored(load(id))
     }
-    const timer=setInterval(()=>setNow(Date.now()),30_000)
+    const timer=setInterval(()=>{
+      setNow(Date.now())
+      setLastInput(input.current)
+    },30_000)
     window.addEventListener('storage',sync)
     return ()=>{clearInterval(timer);window.removeEventListener('storage',sync)}
   },[id])
   useEffect(()=>{setStarted(Date.now())},[id,offline])
   useEffect(()=>{
-    idle.current=data.idle
-    input.current=Date.now()
-    if (!id || offline || !data.idle) return
+    if (!id || offline || tripId || !data.idle) return
     let recorded=0
     const activity=()=>{
       input.current=Date.now()
       if (input.current-recorded<5000) return
       recorded=input.current
+      setLastInput(recorded)
       try {localStorage.setItem(activityKey,String(recorded))} catch { /* This tab still works. */ }
+    }
+    const sync=event=>{
+      if (event.key!==activityKey) return
+      const at=Number(event.newValue)
+      if (at>input.current && at<=Date.now()) {
+        input.current=at
+        setLastInput(at)
+      }
     }
     activity()
     const events=['pointerdown','keydown','wheel','touchstart']
+    window.addEventListener('storage',sync)
     events.forEach(event=>window.addEventListener(event,activity,{passive:true}))
-    return ()=>events.forEach(event=>window.removeEventListener(event,activity))
+    return ()=>{
+      window.removeEventListener('storage',sync)
+      events.forEach(event=>window.removeEventListener(event,activity))
+    }
   },[id,offline,tripId,data.idle,activityKey])
 
-  // Called only after dispatch confirms that this account has no assignment.
-  // The caller also discards poll responses predating a local button press.
-  function pauseDue() {
-    let lastInput=input.current
-    if (!idle.current) return false
-    try {lastInput=Math.max(lastInput,Number(localStorage.getItem(activityKey))||0)} catch {}
-    return shiftStatus({online:!offline,trip:tripId,lastInput,idle:idle.current,now:Date.now()}).pause
-  }
   function update(change) {
     const fresh=current.error ? current : load(id)
     const values=change(fresh.error ? data : fresh.data)
@@ -77,8 +83,8 @@ export function useDriverTools(id,offline,tripId) {
     update(old=>({...old,decisions:{...old.decisions,[rideId]:
       old.decisions[rideId]==='cancelDriver' ? 'cancelDriver' : action}}))
   }
-  return {data,now,error:current.error,record,update,pauseDue,
-    takeBreak:shiftStatus({online:!offline,rest:data.rest,started,now}).takeBreak,
+  return {data,now,error:current.error,record,update,
+    ...shiftStatus({online:!offline,trip:tripId,lastInput,idle:data.idle,rest:data.rest,started,now}),
     rested:()=>setStarted(Date.now())}
 }
 
@@ -246,10 +252,10 @@ function Preferences({tools:{data,update}}) {
       {breakMinutes.map(n=><option key={n} value={n}>{n?'After '+n+' minutes online':'Off'}</option>)}
     </select></label>
     <p>Rest reminders use time online in this tab. Park safely and take a break if you feel tired.</p>
-    <label>Automatically go offline<select name="idle" defaultValue={data.idle}>
+    <label>Inactivity reminder<select name="idle" defaultValue={data.idle}>
       {idleMinutes.map(n=><option key={n} value={n}>{n?'After '+n+' minutes idle':'Off'}</option>)}
     </select></label>
-    <p>When this site is open, Roam can pause requests after inactivity. Active rides are protected.</p>
+    <p>Get a reminder here after inactivity between rides. You stay online until you choose to go offline.</p>
     <button className="primary">Save preferences</button>
     {notice && <p role="status">{notice}</p>}
   </form>
@@ -282,7 +288,7 @@ const sections={Goals,Expenses,Service,Preferences}
 export function DriverTools({auth,trip,tools}) {
   const [view,setView]=useState('')
   const [section,setSection]=useState('Goals')
-  const {data,now,takeBreak,rested}=tools
+  const {data,now,takeBreak,rested,inactive}=tools
   const due=data.services.filter(e=>e.day<=localDay(now))
   const share=tripSummary(trip)
   const Panel=sections[section]
@@ -298,6 +304,7 @@ export function DriverTools({auth,trip,tools}) {
     {due.length>0 && <button className="dt-info dt-due" onClick={()=>open('Service')}><Wrench size={17}/>{due.length} due · {due[0].title}</button>}
     {takeBreak && <div className="dt-rest" role="status"><Coffee size={18}/>Time for a break. Park safely before resting.
       <button className="text-link" onClick={rested}>I’ve rested</button></div>}
+    {inactive && <div className="dt-rest" role="status"><Clock size={18}/>You’ve been inactive for {data.idle} minutes. You’re still online and can receive requests.</div>}
     {view==='tools' && <Modal title="Driver tools" close={close}>
       <div className="dt-panel">
         <div role="group" aria-label="Driver tools view" className="dt-switch">

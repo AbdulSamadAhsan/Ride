@@ -128,7 +128,7 @@ export function DriverSignIn({onConnect,suggested,initialError}) {
           <p className="dr-note">Driven with Roam before? Register in your original browser with the same number plate to keep your ride history.</p>
           <LegacyDriverKey onChange={setFileToken}/>
         </>}
-        <p className="dr-note">{tr('You’ll stay signed in on this browser. Sign out if you’re using a shared device.')}</p>
+        <p className="dr-note">{tr('While online, you can receive assignments even if you close this tab. Go offline when you finish work. Sign out on shared devices.')}</p>
         {error && <p className="error" role="alert">{tr(error)}</p>}
         <button className="primary" type="submit" disabled={!!pending}>
           {pending==='online'?'Connecting…':<>{tr(register?'Create account & go online':'Sign in & go online')} <ArrowRight size={19}/></>}

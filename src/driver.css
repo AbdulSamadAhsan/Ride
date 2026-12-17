@@ -82,6 +82,7 @@
 .dr-empty.dr-offline>span{background:#f0f2f3;color:#555b61}
 .dr-empty p{font-size:15px;margin-top:10px;max-width:320px}
 .dr-warning,.dr-message{border-radius:16px;background:#fff0c9;padding:18px;font-size:15px;color:var(--ink)}
+.dr-shift-error{margin:0 0 18px}
 .dr-warning .text-link{font-weight:650;white-space:nowrap}
 .dr-message{background:#fff;border:1px solid var(--line)}
 @media(max-width:760px) {

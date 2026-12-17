@@ -357,6 +357,26 @@ test('invalid, duplicate, declined and expired offers never change the original 
   assert.equal((await f.status()).counterOffers.length,1)
 })
 
+test('a background driver stays available through the rider deadline unless they go offline or sign out',async()=>{
+  for(const action of ['background','setDriverAvailability','logoutDriver']) {
+    const f=await fixture()
+    const [a]=f.drivers
+    await f.book()
+    const [request]=(await f.drive(a,'list',{sessionAvailability:true,expectedPlate:a.plate})).rides
+    await f.counter(a,request)
+    const pending=await f.status()
+    f.advance(59000)
+    if(action==='background') {
+      const result=await f.decide(pending,pending.counterOffers[0])
+      assert.equal(result.ride.driver.plate,a.plate)
+    } else {
+      await f.drive(a,action,{online:false,sessionAvailability:true})
+      assert.deepEqual((await f.status()).counterOffers,[])
+      await f.decide(pending,pending.counterOffers[0],'takeCounter',{},409)
+    }
+  }
+})
+
 test('counter acceptance rechecks driver session, vehicle, suspension, block and availability',async()=>{
   for(const mode of ['logout','offline','vehicle','suspended','block','reject']) {
     const f=await fixture()

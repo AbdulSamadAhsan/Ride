@@ -3,7 +3,7 @@ import {riderCounterSeconds} from './rules.mjs'
 import {bidFare,validBid} from './bids.mjs'
 import {customerFare,isLiveRide,withBookingTip} from './customer.mjs'
 import {label} from './driver-safety.mjs'
-import {canAssign,pendingOffer} from './live-dispatch.mjs'
+import {canAssign,onlineFor,pendingOffer} from './live-dispatch.mjs'
 import {earningsWithBonus} from './rewards.mjs'
 
 const open=(r,t)=>r.status==='searching' && validBid(r.fare?.bidPercent) &&
@@ -39,8 +39,6 @@ export function driverBidView(ride,owner,time) {
 
 function eligible(snapshot,ride,owner,driver,time) {
   return !!driver && canAssign(snapshot,ride,owner,driver,time) &&
-    snapshot.office?.onlineDrivers?.some(d=>d.owner===owner && d.at<=time && time-d.at<45000 &&
-      d.vehicle===driver.vehicle && d.plate===driver.plate) &&
     !snapshot.rides.some(r=>(r.driverHash===owner && isLiveRide(r,time)) || pendingOffer(r,time)?.owner===owner)
 }
 
@@ -69,7 +67,8 @@ export async function handleNegotiation({snapshot,ride,body,owner,identity,time,
     if(!validBid(bidPercent) || bidPercent===ride.fare.bidPercent)
       return fail('Choose a different offer between 80% and 120%.')
     if(current || !driver || expectedPlate!==driver.plate || !currentOffer(ride,owner,body,time) ||
-        !eligible(snapshot,ride,owner,driver,time))return unavailable()
+        !eligible(snapshot,ride,owner,driver,time) ||
+        !onlineFor(snapshot,owner,driver,identity.sessions,time))return unavailable()
     if(counters.some(c=>c.owner===owner))return fail('Wait for your previous offer to expire.',409)
     if(counters.length>=20)return fail('The rider is reviewing other offers. Try again shortly.',409)
     const {fare,netCents}=counterQuote(ride,bidPercent,owner,snapshot.office,time,bookedEarnings,withPass)
@@ -88,7 +87,8 @@ export async function handleNegotiation({snapshot,ride,body,owner,identity,time,
     return
   }
   if(action!=='takeCounter')return unavailable()
-  const driver=await accounts.activeDriver(choice.owner)
+  const driver=await accounts.activeDriver(choice.owner,(sessions,profile)=>
+    onlineFor(snapshot,choice.owner,profile,sessions,time))
   if(driver?.plate!==choice.plate || !eligible(snapshot,ride,choice.owner,driver,time))return unavailable()
   const {fare,earnings,netCents}=counterQuote(ride,choice.bidPercent,choice.owner,snapshot.office,time,bookedEarnings,withPass)
   if(fare.totalCents!==choice.totalCents || netCents!==choice.netCents)return unavailable()

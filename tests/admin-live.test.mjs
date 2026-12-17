@@ -226,6 +226,192 @@ test('only an open inbox marks a driver online and closing the last tab releases
   assert.equal((await f.list(b)).rides[0].id,id)
 })
 
+const sessionList=(f,d,extra={})=>f.drive(d,'list',{sessionAvailability:true,expectedPlate:d.plate,...extra})
+
+test('signed-in background drivers remain eligible for offers and reassignment without open tabs or fresh GPS',async()=>{
+  const f=await fixture()
+  const [a,b]=f.drivers
+  const {id}=await f.book()
+  await sessionList(f,a,{tripOnly:true})
+  assert.deepEqual((await f.live()).drivers,[])
+  await sessionList(f,a)
+  const badge=await sessionList(f,b,{countOnly:true})
+  assert.deepEqual(badge.rides,[])
+  assert.equal(badge.offerCount,1)
+  f.advance(2*3600000)
+  const {drivers,rides:[searching]}=await f.live()
+  assert.deepEqual(drivers.filter(d=>d.online).map(d=>d.driverId).sort(),[a.id,b.id].sort())
+  assert.deepEqual([...searching.eligible].sort(),[a.id,b.id].sort())
+  await f.assign(searching,a,'offer')
+  const [offer]=(await sessionList(f,a)).rides
+  assert.ok(offer.manualOfferId)
+  assert.equal(offer.acceptBy,f.time()+30000)
+  await f.drive(a,'accept',answer(offer))
+  const accepted=await f.first()
+  assert.equal(accepted.driver.driverId,a.id)
+  assert.deepEqual(accepted.eligible,[b.id])
+  await f.assign(accepted,b)
+  assert.equal((await f.status()).driver.plate,b.plate)
+  assert.equal((await sessionList(f,b)).ride.id,id)
+})
+
+test('going offline releases an exclusive offer and stale inbox or badge polls cannot opt back in',async()=>{
+  const f=await fixture()
+  const [a,b]=f.drivers
+  const {id}=await f.book()
+  await sessionList(f,a)
+  await sessionList(f,b)
+  const initial=await f.first()
+  await f.assign(initial,a,'offer')
+  const pending=await f.first()
+  const [offer]=(await sessionList(f,a)).rides
+  assert.ok(offer.manualOfferId)
+  await f.drive(a,'setDriverAvailability',{online:false})
+  assert.equal((await f.first()).manualOffer,undefined)
+  await f.withdraw(pending,denied)
+  await f.drive(a,'accept',answer(offer),denied)
+  assert.equal((await sessionList(f,b)).rides[0].id,id)
+  f.advance(3600000)
+  for(const extra of [{countOnly:true},{}]) {
+    const result=await sessionList(f,a,extra)
+    assert.equal(result.online,false)
+    assert.deepEqual(result.rides,[])
+  }
+  const offline=await f.first()
+  assert.deepEqual(offline.eligible,[b.id])
+  await f.assign(offline,a,'direct',denied)
+  await f.drive(a,'setDriverAvailability',{online:true})
+  assert.equal((await sessionList(f,a)).rides[0].id,id)
+  assert.ok((await f.first()).eligible.includes(a.id))
+  await f.assign(initial,a,'direct',denied)
+  assert.equal((await f.status()).status,'searching')
+})
+
+test('background availability never bypasses session, suspension, category or busy checks',async()=>{
+  const f=await fixture()
+  const [a,b,c,wrong]=f.drivers
+  const {id}=await f.book()
+  for(const driver of f.drivers)await sessionList(f,driver)
+  f.advance(90000)
+  const initial=await f.first()
+  assert.deepEqual([...initial.eligible].sort(),[a.id,b.id,c.id].sort())
+  await f.drive(a,'logoutDriver')
+  await f.drive(a,'setDriverAvailability',{online:true},401)
+  await f.admin('setSuspension',{accountId:b.id,role:'driver',suspended:true,reason:'Checking registration'})
+  const other=await post(f.dispatch,{action:'create',plan,token:random()})
+  const otherRow=(await f.live()).rides.find(r=>r.id===other.ride.id)
+  await f.assign(otherRow,c)
+  for(const driver of [a,b,c,wrong])await f.assign(initial,driver,'offer',denied)
+  const current=(await f.live()).rides.find(r=>r.id===id)
+  assert.deepEqual(current.eligible,[])
+  assert.equal(current.status,'searching')
+})
+
+test('an explicit offline decision wins a simultaneous assignment retry',async()=>{
+  const f=await fixture()
+  const [a]=f.drivers
+  await f.book()
+  await sessionList(f,a)
+  f.advance(60000)
+  const initial=await f.first()
+  assert.deepEqual(initial.eligible,[a.id])
+  f.intercept(()=>f.drive(a,'setDriverAvailability',{online:false}))
+  await f.assign(initial,a,'direct',denied)
+  assert.deepEqual((await f.first()).eligible,[])
+  assert.equal((await f.status()).status,'searching')
+})
+
+test('logout ends one driver session while going offline applies to every open session',async()=>{
+  const f=await fixture()
+  const credentials={email:'multisession@example.test',password:random()}
+  const driver={name:'Sam',plate:'TEST-SAM',car:'Silver car',vehicle:0}
+  const login=async action=>({...await post(f.dispatch,{action,...credentials,
+    ...(action==='registerDriver' && {driver})}),plate:driver.plate})
+  const first=await login('registerDriver')
+  const second=await login('loginDriver')
+  await f.book()
+  await sessionList(f,first)
+  await sessionList(f,second)
+  assert.equal((await f.live()).drivers.length,1)
+  await f.drive(first,'logoutDriver',{sessionAvailability:true})
+  f.advance(60000)
+  assert.equal((await f.first()).eligible.length,1)
+  const third=await login('loginDriver')
+  await sessionList(f,third)
+  await f.drive(second,'setDriverAvailability',{online:false})
+  assert.equal((await sessionList(f,third)).online,false)
+  assert.deepEqual((await f.first()).eligible,[])
+  await f.drive(third,'setDriverAvailability',{online:true})
+  await f.drive(third,'driverOffline',{onlineInstance:random().slice(0,32)})
+  assert.equal((await sessionList(f,second)).online,false)
+  assert.equal((await f.first()).eligible.length,1)
+  await f.drive(third,'logoutDriver',{sessionAvailability:true})
+  assert.deepEqual((await f.first()).eligible,[])
+})
+
+test('sign-out releases pending offers and a concurrent admin decision cannot assign a signed-out session',async()=>{
+  const f=await fixture()
+  const [a,b]=f.drivers
+  await f.book()
+  await sessionList(f,a)
+  await sessionList(f,b)
+  await f.assign(await f.first(),a,'offer')
+  const logout=d=>f.drive(d,'logoutDriver',{sessionAvailability:true})
+  await logout(a)
+  const after=await f.first()
+  assert.equal(after.manualOffer,undefined)
+  assert.deepEqual(after.eligible,[b.id])
+  f.intercept(()=>logout(b))
+  await f.assign(after,b,'direct',409)
+  assert.deepEqual((await f.live()).drivers,[])
+})
+
+test('offline and logout cannot drop a new assignment before the background driver sees it',async()=>{
+  const f=await fixture()
+  const [a]=f.drivers
+  const {id}=await f.book()
+  await sessionList(f,a)
+  f.advance(120000)
+  const ride=await f.first()
+  f.intercept(()=>f.assign(ride,a))
+  await f.drive(a,'setDriverAvailability',{online:false},409)
+  await f.drive(a,'logoutDriver',{sessionAvailability:true},409)
+  assert.equal((await sessionList(f,a)).ride.id,id)
+  assert.equal((await f.status()).driver.plate,a.plate)
+})
+
+test('a refused driver resume does not leave an assignable shift after reinstatement',async()=>{
+  const f=await fixture()
+  const [a]=f.drivers
+  await f.book()
+  await sessionList(f,a)
+  const suspend=suspended=>f.admin('setSuspension',{accountId:a.id,role:'driver',suspended,reason:'Verification'})
+  await suspend(true)
+  await f.drive(a,'resumeDriver',{},403)
+  f.advance(200000)
+  await suspend(false)
+  const row=await f.first()
+  assert.deepEqual(row.eligible,[])
+  await f.assign(row,a,'direct',409)
+})
+
+test('going offline includes a second session that started work during the first write',async()=>{
+  const f=await fixture()
+  const credentials={email:'race@example.test',password:random()}
+  const driver={name:'Ali',plate:'XY-100',car:'Blue car',vehicle:0}
+  const first={...await post(f.dispatch,{action:'registerDriver',driver,...credentials}),plate:driver.plate}
+  await f.book()
+  await sessionList(f,first)
+  let second
+  f.intercept(async()=>{
+    second={...await post(f.dispatch,{action:'loginDriver',...credentials}),plate:driver.plate}
+    await sessionList(f,second)
+  })
+  await f.drive(first,'setDriverAvailability',{online:false})
+  assert.equal((await sessionList(f,second)).online,false)
+  assert.deepEqual((await f.first()).eligible,[])
+})
+
 test('replacing an arrived driver retains payment and clears private contact, GPS, sharing and PIN before the new pickup',async()=>{
   const f=await fixture()
   const [a,b,c]=f.drivers
@@ -432,4 +618,50 @@ test('exclusive offers use the booking’s driver timer even after the owner cha
   await f.drive(a,'accept',answer(offer),denied)
   assert.equal((await f.first()).manualOffer,undefined)
   assert.equal((await f.list(b)).rides[0].acceptBy,f.time()+55000)
+})
+
+test('a driver returning from the background can complete a rider booking and both histories show the paid receipt',async()=>{
+  const f=await fixture()
+  const [d]=f.drivers
+  await sessionList(f,d)
+  f.advance(3600000)
+  const {id,quoteCents,walletReservedCents}=await f.book()
+  assert.equal(walletReservedCents,1900)
+  assert.deepEqual((await f.first()).eligible,[d.id])
+  const badge=await sessionList(f,d,{countOnly:true})
+  assert.equal(badge.offerCount,1)
+  assert.deepEqual(badge.rides,[])
+  f.advance(90000)
+  const [offer]=(await sessionList(f,d)).rides
+  assert.equal(offer.id,id)
+  assert.equal(offer.acceptBy,f.time()+30000)
+  await f.drive(d,'accept',answer(offer))
+  assert.equal((await f.status()).driver.plate,d.plate)
+  await f.drive(d,'arrive',{id})
+  const arrival=await f.status()
+  assert.equal(arrival.status,'arrived')
+  await f.drive(d,'start',{id,pin:arrival.startPin})
+  f.advance(120000)
+  assert.equal((await sessionList(f,d,{tripOnly:true})).ride.status,'riding')
+  await f.drive(d,'stopReached',{id,stopNumber:1})
+  const {otp}=await f.ride('endOtp',{id})
+  await f.drive(d,'finish',{id,otp})
+  const cashReceivedCents=quoteCents-walletReservedCents
+  await f.drive(d,'collect',{id,method:'cash',cashReceivedCents})
+  assert.deepEqual((await f.live()).rides,[])
+  f.advance(90000)
+  const riderHistory=await f.ride('riderHistory',{token:(await seed).rider.token})
+  const driverHistory=await f.drive(d,'driverHistory')
+  for(const {rides} of [riderHistory,driverHistory]) {
+    assert.equal(rides.length,1)
+    const [receipt]=rides
+    assert.equal(receipt.id,id)
+    assert.equal(receipt.status,'completed')
+    assert.equal(receipt.fare.method,'cash')
+    assert.equal(receipt.fare.walletPaidCents,walletReservedCents)
+    assert.equal(receipt.fare.totalCents,quoteCents)
+    assert.ok(receipt.fare.paidAt)
+  }
+  assert.equal(riderHistory.walletBalanceCents,0)
+  assert.equal((await f.live()).drivers[0].driverId,d.id)
 })

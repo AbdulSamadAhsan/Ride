@@ -14,7 +14,15 @@ const clock=new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit',sec
 const age=(at,now)=>Math.max(0,Math.floor((now-at)/1000))+'s ago'
 const inWindow=(at,now,ms)=>Number.isFinite(at)&&at<=now&&now-at<ms
 const hasGPS=(ride,now)=>inWindow(ride.position?.at,now,60000)
-const available=(ride,drivers,now)=>drivers.filter(d=>ride.eligible.includes(d.driverId)&&inWindow(d.lastSeen,now,45000))
+const available=(ride,drivers,now)=>drivers.filter(d=>ride.eligible.includes(d.driverId) &&
+  (d.online===true || inWindow(d.lastSeen,now,45000)))
+function checkIn(driver,now) {
+  const minutes=Math.max(0,Math.floor((now-driver.lastSeen)/60000))
+  if(!minutes)return 'Checked in '+age(driver.lastSeen,now)
+  if(minutes<60)return 'Last check-in '+minutes+' min ago'
+  if(minutes<1440)return 'Last check-in '+Math.floor(minutes/60)+'h ago'
+  return 'Last check-in '+Math.floor(minutes/1440)+'d ago'
+}
 const secondsLeft=(offer,now)=>Math.max(0,Math.ceil((offer.expiresAt-now)/1000))
 const stages={searching:labels.searching,accepted:labels.accepted,arrived:labels.arrived,riding:labels.riding,scheduled:'Scheduled'}
 const stage=(ride,now)=>ride.status==='searching'&&ride.dispatchAt>now?'scheduled':ride.status
@@ -157,11 +165,11 @@ function Assignment({initial,ride,drivers,now,stale,loading,saving,refresh,submi
             placeholder="Name, plate or vehicle" onChange={e=>setQuery(e.target.value)}/></label>
           <div className="dispatch-drivers">
             {filtered.map(d=><button type="button" key={d.driverId} onClick={()=>{setChosen(d);setError('')}}>
-              <CarFront size={19} aria-hidden/><span><b>{driverLabel(d)}</b><small><bdi>{d.car}</bdi> · Seen {age(d.lastSeen,now)}</small></span><ChevronRight size={18}/>
+              <CarFront size={19} aria-hidden/><span><b>{driverLabel(d)}</b><small><bdi>{d.car}</bdi> · {checkIn(d,now)}</small></span><ChevronRight size={18}/>
             </button>)}
             {!filtered.length&&<p>{candidates.length?'No matching driver. Try another name or plate.':'No eligible online drivers right now. This list updates automatically.'}</p>}
           </div>
-          <p className="footnote">Only available drivers in this ride category who meet the rider’s matching requirements appear here.</p>
+          <p className="footnote">Drivers stay online in the background. The last check-in shows when Roam last heard from their device. Only available drivers who match this category and the rider’s preferences appear here.</p>
         </>:<>
           <div className="vehicle"><CarFront size={22}/><div><b>{driverLabel(chosen)}</b><small dir="auto">{chosen.car}</small></div></div>
           {!valid?<p className="form-error" role="alert">This driver is no longer available. Choose another driver.</p>:<>

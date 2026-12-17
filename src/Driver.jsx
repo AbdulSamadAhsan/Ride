@@ -10,7 +10,7 @@ import { DriverDemand } from './DriverDemand.jsx'
 import { sortedOffers } from './DriverTools.mjs'
 import { callSounds } from './callSounds.js'
 import { useDriverBell } from './DriverBell.jsx'
-import { useDriverOnline } from './driver-online.js'
+import { isOffline, offlineKey, rememberAvailability, setDriverAvailability } from './driver-online.js'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRight, Check, Clock3, History, LogOut, MapPinned, Navigation, Pencil, Power, RefreshCw, ShieldCheck, UserRound } from 'lucide-react'
 import { Car, Logo, Modal, Help, HelpButton, RideRates } from './Shared.jsx'
@@ -44,17 +44,7 @@ function message(error) {
   return error instanceof Error ? error.message : 'Could not reach Roam. Check your connection and try again.'
 }
 
-const offlineKey=(token)=>'roam.driver.offline.1.'+token
 const offerKey=ride=>ride.id+'.'+(ride.matchRound ?? 0)+'.'+(ride.offerRound ?? 0)+'.'+(ride.manualOfferId??'')+'.'+(ride.pool?.revision??'')
-function isOffline(token) {
-  try {return localStorage.getItem(offlineKey(token))==='1'} catch {return false}
-}
-function rememberAvailability(token,offline) {
-  try {
-    if (offline) localStorage.setItem(offlineKey(token),'1')
-    else localStorage.removeItem(offlineKey(token))
-  } catch { /* Keep the choice in this tab when storage is disabled. */ }
-}
 
 const steps = {
   searching: { title: 'Ride request', label: 'Accept ride', command: 'accept' },
@@ -222,6 +212,7 @@ export function useDriver(driverMode, riderRide, onChange) {
   const [connectionError, setConnectionError] = useState('')
   const [pending, setPending] = useState(false)
   const [signingOut,setSigningOut]=useState(false)
+  const [availabilityError,setAvailabilityError]=useState('')
   const [loading, setLoading] = useState(!!session)
   const [attempt, setAttempt] = useState(0)
   const [chatOpen,setChatOpen] = useState(false)
@@ -235,7 +226,6 @@ export function useDriver(driverMode, riderRide, onChange) {
     setLoading(open)
     setAttempt(a=>a+1)
   }
-  const online=useDriverOnline(session,driverMode && !offline && !tripId && !signingOut)
   const callDelay = trip?.call ? trip.call.answered ? 3000 : 1300 : 0
   const riderOffer = riderRide?.status === 'searching' ? offerKey(riderRide) : null
   const profile = session && {...session.driver,...trip?.driver}
@@ -267,6 +257,7 @@ export function useDriver(driverMode, riderRide, onChange) {
   },[offers])
 
   function clearSession(reason='') {
+    setAvailabilityError('')
     ++sequence.current
     try {signOut(session?.key)} catch { /* A private browser may disable storage. */ }
     setOffers([])
@@ -286,6 +277,7 @@ export function useDriver(driverMode, riderRide, onChange) {
   }
 
   function changeAvailability(nextOffline) {
+    setAvailabilityError('')
     ++sequence.current
     setOffline(nextOffline)
     setCheckAssignment(false)
@@ -336,17 +328,17 @@ export function useDriver(driverMode, riderRide, onChange) {
       if (!event && Date.now()<resumeAt) return
       if (fetching || (!offline && document.hidden && !driverMode && !tripId && event?.type !== 'roam-call-wake')) return
       fetching = true
-      const presence=online.current
-      if (presence) presence.sent=true
       try {
         const result = await dispatch({ action: 'list', key, token, vehicle: driver.vehicle, previousId: tripId,
           includeNext:nextOpen && driverMode && !document.hidden || undefined,
-          tripOnly:offline || undefined, countOnly:!driverMode || undefined, ...presence?.fields })
+          tripOnly:offline || undefined, countOnly:!driverMode || undefined,
+          sessionAvailability:true,expectedPlate:driver.plate })
         if (version !== sequence.current) return
-        if (!offline && !tripId && !result.ride && tools.pauseDue()) {
-          rememberAvailability(token,true)
-          changeAvailability(true)
-          setNotice('Requests paused after inactivity. Go online when you’re ready.')
+        const serverOffline=result.online===false
+        if (!result.ride && !tripId && result.online!=null && offline!==serverOffline) {
+          // Another device can stop the shift while this browser is asleep.
+          rememberAvailability(token,serverOffline)
+          changeAvailability(serverOffline)
           return
         }
         failures=0
@@ -361,7 +353,7 @@ export function useDriver(driverMode, riderRide, onChange) {
             setSession(latest)
           }
         }
-        if (result.ride && result.ride.id!==tripId) setNotice('')
+        if (result.ride && result.ride.id!==tripId) {setNotice('');setAvailabilityError('')}
         if (offline && result.ride) {
           rememberAvailability(token,false)
           setOffline(false)
@@ -397,8 +389,6 @@ export function useDriver(driverMode, riderRide, onChange) {
           setConnectionError(message(reason))
         }
       } finally {
-        // A final list write can cross the departure request in flight.
-        if (presence && presence!==online.current) presence.close()
         fetching = false
         if (version === sequence.current) {
           setLoading(false)
@@ -525,24 +515,39 @@ export function useDriver(driverMode, riderRide, onChange) {
     }
   }
 
-  function toggleAvailability() {
+  async function toggleAvailability() {
     if (pending || loading || trip || !session) return
-    rememberAvailability(session.token,!offline)
-    changeAvailability(!offline)
+    ++sequence.current
+    setPending(true)
+    setNotice('')
+    setAvailabilityError('')
+    try {
+      await setDriverAvailability(session,offline)
+      changeAvailability(!offline)
+    } catch (error) {
+      setAvailabilityError('Couldn’t confirm your change. '+message(error))
+      setCheckAssignment(true)
+    } finally {
+      setPending(false)
+    }
   }
 
   async function logout() {
     if (pending || loading || trip || !session) return
     ++sequence.current
     setPending(true)
+    setAvailabilityError('')
     setSigningOut(true)
     setOffers([])
     try {
-      await dispatch({action:'logoutDriver',token:session.token,key:session.key})
-    } catch {
-      // Local sign-out must also work when the network is unavailable.
-    } finally {
+      await dispatch({action:'logoutDriver',token:session.token,key:session.key,sessionAvailability:true})
       clearSession()
+    } catch (error) {
+      // A failed request can leave a driver eligible on the server. Keep the
+      // controls available so they can reconnect and actually end the shift.
+      if (error.status===401) clearSession()
+      else setAvailabilityError(error.status===409 ? message(error) : 'Couldn’t confirm sign-out. Check your connection and try signing out again.')
+    } finally {
       setPending(false)
       setSigningOut(false)
     }
@@ -621,7 +626,7 @@ export function useDriver(driverMode, riderRide, onChange) {
     onChange(ride)
   }
   return {profile,trip,otherBooking,selectCompanion,queuedRide,nextOpen,toggleNext,tools,offers:sortedOffers(offers,tools.data.destination),badgeCount:session && !offline ? badgeCount : 0,rideBell,loading,pending,notice,connectionError,signInError,email:session?.email,act,offline,toggleAvailability,logout,signingOut,connect,changeCategory,updateProfile,refresh,signal,share,chat:{send,onOpenChange:setChatOpen},
-    auth:session && {token:session.token,key:session.key},checkout,dismiss:()=>setCheckout(undefined),onPaid,vehicleRequest}
+    auth:session && {token:session.token,key:session.key},availabilityError,checkout,dismiss:()=>setCheckout(undefined),onPaid,vehicleRequest}
 }
 
 export function Driver({account, riding, suggested}) {
@@ -664,6 +669,7 @@ export function Driver({account, riding, suggested}) {
           <LogOut size={17}/>{tr(signingOut?'Signing out…':'Sign out')}
         </button>
       </div>
+      {account.availabilityError && <p className="dr-warning dr-shift-error" role="alert">{account.availabilityError}</p>}
       <div className="dr-grid">
         <aside className="dr-profile">
           <div className="dr-preview" style={{background:vehicle.color}}><Car index={profile.vehicle} template={vehicle.template}/></div>
@@ -737,7 +743,7 @@ export function Driver({account, riding, suggested}) {
             : <div className="dr-empty">
               <span><MapPinned size={32}/></span>
               <h3>{suspended ? 'Requests paused' : loading || connectionError ? 'Connecting to Roam' : tr('Waiting for requests')}</h3>
-              {!suspended && (currentLanguage()==='ur' ? <p lang="ur" dir="rtl"><bdi>{vehicle.title}</bdi> کی درخواستوں کے لیے ڈیش بورڈ کھلا رکھیں۔ ہر درخواست پر باقی وقت دکھایا جاتا ہے۔ عام درخواستیں اس وقت تک دوبارہ آتی ہیں جب تک آپ انہیں رد نہ کریں یا تلاش ختم نہ ہو۔ روم کے منتظمین آپ کو براہ راست سواری دے سکتے ہیں یا محدود وقت کی پیشکش بھیج سکتے ہیں۔</p> : <p>Keep this dashboard open for {vehicle.title} requests. Each offer shows its own countdown. Regular requests repeat until you reject them or the search ends. Roam admins can assign a pickup directly or send you a timed offer.</p>)}
+              {!suspended && (currentLanguage()==='ur' ? <p lang="ur" dir="rtl"><bdi>{vehicle.title}</bdi> کی سواریوں کے لیے ٹیب بدلنے پر بھی آپ آن لائن رہتے ہیں۔ منتظمین آپ کو سواری دے سکتے ہیں یا محدود وقت کی پیشکش بھیج سکتے ہیں۔ ہر پیشکش کا باقی وقت دکھایا جاتا ہے۔ کام ختم کرنے سے پہلے آف لائن ہو جائیں۔</p> : <p>You stay online for {vehicle.title} rides when you switch tabs. Admins can assign pickups or send timed offers. Each offer shows its own countdown. Choose Go offline before you stop taking rides.</p>)}
             </div>}
           </div>
         </section>

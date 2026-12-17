@@ -15,7 +15,56 @@ const digest=value=>createHash('sha256').update(value).digest('hex')
 const sessionId=hash=>digest('roam:online:'+hash)
 const recent=(item,now)=>item.at<=now && now-item.at<45000
 const validId=value=>typeof value==='string' && /^[a-f0-9]{32}$/.test(value)
-const available=(snapshot,now)=>snapshot.office?.onlineDrivers?.filter(item=>recent(item,now))??[]
+const legacyTabs=(snapshot,now)=>snapshot.office?.onlineDrivers?.filter(item=>recent(item,now))??[]
+const shifts=(snapshot,now)=>(snapshot.office?.driverShifts??[]).filter(row=>row.until>now)
+const available=(snapshot,now)=>[...legacyTabs(snapshot,now),...shifts(snapshot,now).filter(row=>row.online)]
+
+export function driverShift(snapshot,identity,time) {
+  if(!identity?.sessionHash)return
+  const session=sessionId(identity.sessionHash)
+  return shifts(snapshot,time).find(row=>row.session===session && row.owner===identity.owner)
+}
+
+// Persist the choice against a one-way reference to the authenticated session.
+// Offline markers prevent a delayed poll in another tab from restarting work.
+// An ordinary check-in can update the vehicle and last contact, never the choice.
+export function setAvailability(snapshot,identity,time,online,{signingOut=false}={}) {
+  const {owner,driver,sessions,sessionHash}=identity
+  const current=sessions?.find(s=>s.hash===sessionHash)
+  if(!driver || !current || current.until<=time)return false
+  const session=sessionId(sessionHash)
+  const previous=driverShift(snapshot,identity,time)
+  const checkingIn=online===undefined
+  if(checkingIn) {
+    if(previous && (!previous.online || (previous.plate===driver.plate && previous.vehicle===driver.vehicle &&
+      previous.until===current.until && time-previous.at<60000)))return false
+    online=true
+  }
+  const book=snapshot.office??={cases:[],payments:[]}
+  const valid=new Set(sessions.map(s=>sessionId(s.hash)))
+  // A passive poll can overlap a login on another device. It may update
+  // only its own session, never erase a newer sibling or its offline marker.
+  const keep=row=>row.owner!==owner || (row.session!==session && (checkingIn || ((online || signingOut) && valid.has(row.session))))
+  book.driverShifts=shifts(snapshot,time).filter(keep)
+  if(book.onlineDrivers)book.onlineDrivers=legacyTabs(snapshot,time).filter(keep)
+  if(online) {
+    book.driverShifts.push({owner,session,until:current.until,online,at:time,plate:driver.plate,vehicle:driver.vehicle})
+  } else {
+    for(const {hash,until} of signingOut?[current]:sessions)
+      book.driverShifts.push({owner,session:sessionId(hash),until,online:false})
+    if(!available(snapshot,time).some(d=>d.owner===owner)) {
+      if(book.available)book.available=book.available.filter(d=>d.driverHash!==owner)
+      withdrawProposals(snapshot,owner)
+    }
+  }
+  return true
+}
+
+export function onlineFor(snapshot,owner,driver,sessions,time) {
+  const valid=new Set(sessions.map(s=>sessionId(s.hash)))
+  return available(snapshot,time).some(d=>d.owner===owner && valid.has(d.session) &&
+    d.vehicle===driver.vehicle && d.plate===driver.plate)
+}
 
 // Stale counteroffers cannot become actionable again when a driver
 // reopens their dashboard or quickly cancels a different assignment.
@@ -26,13 +75,13 @@ function withdrawProposals(snapshot,owner) {
   }
 }
 
-// Online and sharing GPS are independent choices. A visible driver inbox
-// renews its short lease without logging the session handle or any GPS.
+// Older tabs only understand short check-ins. Ignore their visibility
+// changes once a session has adopted explicit availability.
 export function updateOnline(snapshot,identity,instance,now,online) {
-  if(!validId(instance) || !identity.sessionHash || !identity.driver)return false
+  if(!validId(instance) || !identity.sessionHash || !identity.driver || driverShift(snapshot,identity,now))return false
   const session=sessionId(identity.sessionHash)
   const {owner,driver:{plate,vehicle}}=identity
-  const all=available(snapshot,now)
+  const all=legacyTabs(snapshot,now)
   const same=row=>row.session===session && row.instance===instance && row.owner===owner
   const previous=all.find(same)
   if(!online && !previous)return false
@@ -46,7 +95,7 @@ export function updateOnline(snapshot,identity,instance,now,online) {
   }
   const book=snapshot.office??={cases:[],payments:[]}
   book.onlineDrivers=rest
-  if(!online && !rest.some(row=>row.owner===owner)) {
+  if(!online && !available(snapshot,now).some(row=>row.owner===owner)) {
     withdrawProposals(snapshot,owner)
   }
   return true
@@ -108,9 +157,10 @@ function inventory(snapshot,accounts,time) {
   for(const {owner,driverId,driver,sessions} of accounts) {
     if(busy.has(owner))continue
     const valid=new Set(sessions.map(sessionId))
-    const latest=leases.reduce((at,row)=>row.owner===owner && valid.has(row.session) &&
-      row.plate===driver.plate && row.vehicle===driver.vehicle ? Math.max(at,row.at) : at,-1)
-    if(latest>=0)drivers.push({owner,driverId,driver,lastSeen:latest})
+    const matches=leases.filter(row=>row.owner===owner && valid.has(row.session) &&
+      row.plate===driver.plate && row.vehicle===driver.vehicle)
+    if(matches.length)drivers.push({owner,driverId,driver,lastSeen:Math.max(...matches.map(d=>d.at)),
+      online:matches.some(d=>d.online)})
   }
   return drivers
 }
@@ -143,8 +193,8 @@ function liveView(snapshot,drivers,time) {
       ...(status==='accepted' && ['manual','live'].includes(arrivalState(arrival,time)) && {arrivalAt:arrival.at}),
       ...(offer && {manualOffer:{name:label(offer.name,'Driver'),plate:offer.plate,expiresAt:offer.expiresAt}})}
   })
-  return {now:time,rides,drivers:drivers.map(({driverId,driver,lastSeen})=>({
-    driverId,...descriptor(driver),vehicle:driver.vehicle,lastSeen}))}
+  return {now:time,rides,drivers:drivers.map(({driverId,driver,lastSeen,online})=>({
+    driverId,...descriptor(driver),vehicle:driver.vehicle,lastSeen,...(online && {online})}))}
 }
 
 // Only the active ledger is needed. Both owner privileges and driver

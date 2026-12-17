@@ -218,11 +218,17 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
   // key, never a field in a dashboard response.
   // Recheck the account when another participant confirms a pending
   // arrangement. Never rely on a vehicle supplied by the booking rider.
-  async function activeDriver(owner) {
+  function driverSessions(data,user,time) {
+    return data.sessions.filter(s=>s.id===user.id && s.role==='driver' && s.until>time && identifier(s.hash))
+      .map(({hash,until})=>({hash,until}))
+  }
+  async function activeDriver(owner,checkSessions) {
     const {data}=await storage.read(false)
     const time=now()
     const user=data.users.find(u=>u.owner===owner)
-    if(!user || isSuspended(user,time) || !data.sessions.some(s=>s.id===user.id && s.role==='driver' && s.until>time))return
+    if(!user || isSuspended(user,time))return
+    const sessions=driverSessions(data,user,time)
+    if(!sessions.length || (checkSessions && !checkSessions(sessions,user.driver)))return
     const {name,car,plate,vehicle}=user.driver
     return {name,car,plate,vehicle}
   }
@@ -376,7 +382,8 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
     if(role==='admin' && body.action==='adminOverview')return {pendingDocuments:pendingDocuments(data),accountActivity:data.audit}
     const restriction=isSuspended(auth.user,now()) ? {suspended:true} : {}
     if(role==='rider') return {...restriction,owner:auth.user.owner,profile:auth.user.profile,name:auth.user.name}
-    return auth.user ? {...restriction,owner:auth.user.owner,driver:auth.user.driver,sessionHash:auth.hash} : {}
+    return auth.user ? {...restriction,owner:auth.user.owner,driver:auth.user.driver,sessionHash:auth.hash,
+      sessions:driverSessions(data,auth.user,now())} : {}
   }
   // A linked guest token no longer authorizes direct access to the account's
   // history. The raw token is never needed after registration.

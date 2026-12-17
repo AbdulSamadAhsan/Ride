@@ -83,7 +83,7 @@ export function progress(rides,expenses,now) {
 
 export function shiftStatus({online,trip,busy,lastInput,started,idle,rest,now}) {
   return {
-    pause:!!(online && !trip && !busy && idle && now-lastInput>=idle*60_000),
+    inactive:!!(online && !trip && !busy && idle && now-lastInput>=idle*60_000),
     takeBreak:!!(online && rest && now-started>=rest*60_000),
   }
 }

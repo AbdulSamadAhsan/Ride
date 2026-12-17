@@ -241,6 +241,7 @@ const ur = {
   'Sign in & go online':'لاگ اِن کر کے آن لائن ہوں','Create account & go online':'اکاؤنٹ بنائیں اور آن لائن ہوں',
   'Vehicle colour, make and model':'گاڑی کا رنگ، کمپنی اور ماڈل','Number plate':'نمبر پلیٹ','Ride type':'سواری کی قسم',
   'View ride history offline':'آف لائن رہ کر پچھلے سفر دیکھیں',
+  'While online, you can receive assignments even if you close this tab. Go offline when you finish work. Sign out on shared devices.':'آن لائن ہونے پر ٹیب بند کرنے کے بعد بھی آپ کو سواری مل سکتی ہے۔ کام ختم ہونے پر آف لائن ہو جائیں۔ مشترکہ آلے پر لاگ آؤٹ کریں۔',
   'You’ll stay signed in on this browser. Sign out if you’re using a shared device.':'اس براؤزر میں آپ لاگ اِن رہیں گے۔ مشترکہ آلے پر استعمال کے بعد لاگ آؤٹ کریں۔',
   'Create a driver account for your vehicle.':'اپنی گاڑی کے لیے ڈرائیور اکاؤنٹ بنائیں۔',
   'Sign in to receive ride requests or view past trips.':'سواری کی درخواستیں اور پچھلے سفر دیکھنے کے لیے لاگ اِن کریں۔',

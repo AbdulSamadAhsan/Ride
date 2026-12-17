@@ -55,12 +55,24 @@ test('destination preferences only reorder matching drop-offs and preserve every
   assert.deepEqual(offers.map(r=>r.acceptBy),[123,124,125,126])
 })
 
-test('idle pauses are opt-in and never interrupt an assignment or pending action',()=>{
+test('existing idle settings opt into reminders only and stay independent of break reminders',()=>{
+  const driver='a'.repeat(64)
+  const settings={getItem:key=>key===toolsKey(driver)?'{"idle":15,"rest":30}':null}
+  const {idle,rest}=readTools(driver,settings)
+  assert.deepEqual({idle,rest},{idle:15,rest:30})
+  const shift={online:true,lastInput:0,started:0,idle,rest}
+  assert.deepEqual(shiftStatus({...shift,now:15*60_000-1}),{takeBreak:false,inactive:false})
+  assert.deepEqual(shiftStatus({...shift,now:15*60_000}),{takeBreak:false,inactive:true})
+  assert.deepEqual(shiftStatus({...shift,now:30*60_000,lastInput:25*60_000}),{takeBreak:true,inactive:false})
+  assert.deepEqual(shiftStatus({...shift,idle:preferences().idle,now:60*60_000}),{takeBreak:true,inactive:false})
+})
+
+test('inactivity reminders never interrupt an assignment or pending action',()=>{
   const online={online:true,now:30*60_000,lastInput:0,started:0,rest:30,idle:15}
-  assert.deepEqual(shiftStatus(online),{takeBreak:true,pause:true})
+  assert.deepEqual(shiftStatus(online),{takeBreak:true,inactive:true})
   for (const change of [{trip:'ride'},{busy:true},{lastInput:online.now-100},{idle:0}])
-    assert.equal(shiftStatus({...online,...change}).pause,false)
-  assert.deepEqual(shiftStatus({...online,online:false}),{takeBreak:false,pause:false})
+    assert.equal(shiftStatus({...online,...change}).inactive,false)
+  assert.deepEqual(shiftStatus({...online,online:false}),{takeBreak:false,inactive:false})
 })
 
 test('driver sharing previews only the active route, car, plate and abbreviated reference',()=>{
