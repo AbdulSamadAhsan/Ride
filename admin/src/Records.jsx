@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { ArrowRight, CarFront, ChevronLeft, ChevronRight, Inbox, LoaderCircle, Search, Star, X, ShieldCheck, Radio } from 'lucide-react'
+import { ArrowRight, CarFront, ChevronLeft, ChevronRight, Inbox, LoaderCircle, Search, Star, X, ShieldCheck, Radio, Trophy } from 'lucide-react'
 import { Dialog } from './Dialog.jsx'
 import {
   active,caseTitle,cashCollectors,dayStart,documentKinds,labels,matches,money,paid,ref,reportTopics,ridersFor,shortDay,stamp,sum,time,
@@ -159,6 +159,9 @@ export function Records({page,data,drivers,select,filter,day,rider,navigate,docu
   const visible=rows.slice(first,first+pageSize)
   const filtered=!!(query||status||date||category||riderId)
   return <section className="panel table-panel" aria-busy={loading}>
+    {isDriver&&<div className="live-handoff">
+      <button className="link" onClick={()=>navigate('Leaderboard')}><Trophy size={17} aria-hidden/>Driver leaderboard <ArrowRight size={15} aria-hidden/></button>
+    </div>}
     {isRide&&<div className="live-handoff">
       <button className="link" onClick={()=>navigate('Live rides')}><Radio size={17} aria-hidden/>Live rides and driver assignments <ArrowRight size={15} aria-hidden/></button>
     </div>}

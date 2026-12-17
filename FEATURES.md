@@ -50,6 +50,7 @@ Choose the service under **Where to?** or change it when reviewing a fare. Each 
 
 ## Admins
 
+- **Leaderboard** ranks drivers by completed bookings, average rider rating or net earnings. Filter by ride category and choose today, this week, this month or all time. Weeks start on Monday in Pakistan. Equal scores share a place. Search preserves each driver's rank. Select a driver to see their all-time details.
 - **Live rides** shows all active bookings on a searchable map and list. It refreshes every eight seconds while open and labels pickup markers separately from live driver locations.
 - The owner can assign an eligible online driver immediately or send a 30-second offer. A replacement can take over through arrival, before the trip starts. Until the replacement accepts an offer, the original driver keeps the booking. Reassignment resets the start PIN if enabled and revokes the old sharing link.
 - **Accounts → Suspend** supports fixed durations, custom expiry in Pakistan time and manual restoration for both riders and drivers. The server checks the deadline even when the admin panel is closed.

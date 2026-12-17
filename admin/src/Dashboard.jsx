@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowUpRight, CircleAlert, CreditCard, FileQuestion, Flag, IdCard, LayoutDashboard, LogOut, Menu, PackageSearch,
-  RefreshCw, Route, ShieldCheck, SquareCheck, Tags, Users, CarFront, Wallet, X, ChartColumn, Radio,
+  RefreshCw, Route, ShieldCheck, SquareCheck, Tags, Users, CarFront, Wallet, X, ChartColumn, Radio, Trophy,
 } from 'lucide-react'
 import { Brand } from './Brand.jsx'
 import { Team } from './Team.jsx'
@@ -14,6 +14,7 @@ import { AccessError, adminEndOtp, decide, overview } from './client.js'
 import { CompleteRide } from './CompleteRide.jsx'
 import { Overview } from './Overview.jsx'
 import { LiveRides } from './LiveRides.jsx'
+import { Leaderboard } from './Leaderboard.jsx'
 import { Insights } from './Insights.jsx'
 import { Records, Details } from './Records.jsx'
 import { RideRefund } from './RideRefund.jsx'
@@ -24,12 +25,13 @@ import { TopUpAccountEditor, TopUpDestinations } from './TopUpAccounts.jsx'
 import { Accounts } from './Accounts.jsx'
 import { DriverDocuments, DriverReview } from './DriverReview.jsx'
 
-const icons=[LayoutDashboard,ChartColumn,Radio,Route,CarFront,Users,ShieldCheck,Tags,CreditCard,Wallet,IdCard,Flag,FileQuestion,PackageSearch]
+const icons=[LayoutDashboard,ChartColumn,Radio,Route,CarFront,Trophy,Users,ShieldCheck,Tags,CreditCard,Wallet,IdCard,Flag,FileQuestion,PackageSearch]
 const info={
   Overview:'Monitor bookings, collected fares and outstanding reviews.',
   Insights:'Track revenue, demand and driver activity across Pakistan.',
   Rides:'Open an in-progress ride to complete it with an admin OTP, or look up a past journey.',
   Drivers:'View drivers with ride assignments, their vehicles and balances.',
+  Leaderboard:'Select a card to rank drivers by performance. Dates use Pakistan time.',
   Riders:'Bookings are grouped by rider history on each device. Select a rider to see their trips.',
   Accounts:'Register drivers, top up rider wallets and manage account access.',
   'Ride categories':'Set fares, rewards, driver bonuses and promo discounts for each ride category.',
@@ -234,6 +236,8 @@ export function Dashboard({access,initial,logout}) {
       </>}
       {page==='Live rides'?
         <LiveRides key={route.filter} access={access} initialId={route.filter} logout={logout}/>:
+        page==='Leaderboard'?
+        <Leaderboard data={data} drivers={driverMap} select={setSelected}/>:
         page==='Insights'?
         <Insights data={data} receivedAt={receivedAt} drivers={driverMap} select={setSelected} navigate={navigate}/>:
         page==='Overview'?
