@@ -20,9 +20,9 @@ export function routeView(ride,rider,change=ride.routeChange) {
     ...(!rider && {netCents:earningsWithBonus({earnings,rewards:ride.rewards}).netCents})}
 }
 
-function reprice(ride,plan,bookedEarnings) {
+// Both route edits and early round trips use the original pricing terms.
+export function reprice(ride,plan,bookedEarnings,base=serviceFare(plan,ride.category,ride.service)) {
   const old=ride.fare
-  const base=serviceFare(plan,ride.category,ride.service)
   // Pre-upgrade promo bookings have only a saved discount. Preserve that
   // credit up to the new fare instead of guessing a rate from today's rules.
   const offer=ride.routeOffer ?? (old.promoCode && {code:old.promoCode,percent:100,cap:old.discountCents})

@@ -273,5 +273,6 @@ test('round-trip help distinguishes booking from driving the return',async()=>{
   const customer=await send({...rider,question:'Can I schedule a return time?'})
   const captain=await send({...driver,question:'How do I finish a round-trip?'})
   assert.match(customer.data.answer,/Round trip.*per-minute rate.*nine hours/)
-  assert.match(captain.data.answer,/Start return trip.*end OTP/)
+  assert.match(customer.data.answer,/return early.*reserved minutes.*shorter driving time.*unused wallet credit/)
+  assert.match(captain.data.answer,/Start return trip.*end OTP.*final balance/)
 })

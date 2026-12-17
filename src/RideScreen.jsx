@@ -1,4 +1,4 @@
-import {beforeReturn,isRoundTrip,outboundRoute,roundTripRoute} from '../shared/round-trip.mjs'
+import {beforeReturn,isRoundTrip,outboundRoute,reservedWaitMinutes,roundTripRoute} from '../shared/round-trip.mjs'
 import {ReturnTime} from './RoundTrip.jsx'
 import {BookingKind} from './BookingKind.jsx'
 import {BookingServices,ServiceDetails} from './BookingServices.jsx'
@@ -147,7 +147,9 @@ export function RideScreen({kind='ride',changeKind,invitation,signIn,plan:outbou
   const submit = () => {
     if (!canSubmit) return
     callSounds.prime()
-    confirm({...payment.choice,...match,...(service&&{service}),...(pooling&&{pool}),...(bidding&&{bidPercent}),...(repeat && {repeat:{...repeat,expectedCents:estimate.totalCents}}),
+    confirm({...payment.choice,...match,...(service&&{service}),
+      ...(roundBooking && {expectedWaitMinutes:reservedWaitMinutes(outbound,returnAt,now)}),
+      ...(pooling&&{pool}),...(bidding&&{bidPercent}),...(repeat && {repeat:{...repeat,expectedCents:estimate.totalCents}}),
       priority:match.priority==='favourite'&&!payment.favourites?'all':match.priority})
   }
   const { km, minutes } = estimate ?? estimateTrip(routePoints(plan))
@@ -274,7 +276,7 @@ export function RideScreen({kind='ride',changeKind,invitation,signIn,plan:outbou
         {!needsChoice && status !== 'completed' && <div className="fare review" style={{backgroundColor:vehicle.color}}>
           <Car index={plan.vehicle} template={vehicle.template}/>
           <span>{vehicle.title}<small>{minutes} min · {km} km</small></span>
-          <div className="rs-price" aria-live="polite"><b>{money(reviewedFare?.totalCents ?? ride?.quoteCents ?? calculateFare(plan,ride?.category).totalCents)}</b><small>{roundBooking ? 'Travel fare' : canRetry ? 'New fare' : beforeReturn(ride?.service) ? 'Fare so far' : status==='arrived' && vehicle.waitPerMinuteCents ? 'Fare so far' : 'Trip fare'}</small></div>
+          <div className="rs-price" aria-live="polite"><b>{money(reviewedFare?.totalCents ?? ride?.quoteCents ?? calculateFare(plan,ride?.category).totalCents)}</b><small>{roundBooking ? 'Travel fare' : canRetry ? 'New fare' : isRoundTrip(ride?.service) ? 'Estimate' : status==='arrived' && vehicle.waitPerMinuteCents ? 'Fare so far' : 'Trip fare'}</small></div>
           {estimate && <RideRates category={ratesFor(plan)}/>}
         </div>}
         {!needsChoice && charges.subtotalCents !== undefined && <dl className="customer-tax">
@@ -302,7 +304,7 @@ export function RideScreen({kind='ride',changeKind,invitation,signIn,plan:outbou
         {ride && <WalletHold ride={ride}/>}
         {request.error && <div className="error" role="alert">{tr(request.error)} {tracking && request.active &&
           <button className="text-link" onClick={request.retry}>{tr('Reconnect')}</button>}</div>}
-        {roundBooking && !request.active && <p className="rs-note">{issue ?? 'Your fare covers both legs. The route and return time are fixed. Pay the actual wait in cash to your driver.'}</p>}
+        {roundBooking && !request.active && <p className="rs-note">{issue ?? 'You can return early. We’ll adjust the fare when the ride ends. Pay any waiting charge in cash.'}</p>}
         {estimate && !request.active && <CancellationTerms category={vehicle} parcel={sending}/>}
         {!!reviewedFare?.bookingTipCents && <div className="tip-total" aria-live="polite"
           lang={currentLanguage()} dir={currentLanguage()==='ur'?'rtl':'ltr'}>

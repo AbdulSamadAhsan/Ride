@@ -100,6 +100,7 @@ export function GuestTrip({ride}) {
     {activeRide(ride) && <>
       {due !== undefined && <small><Banknote size={15} aria-hidden/>
         <span>{beforeReturn(ride.service) ? <>Passenger balance so far · {money(due)}. Pay any additional waiting charge in cash at drop-off.</>
+          : ride.service?.reservedWaitMinutes!=null ? <>Estimated passenger balance · {money(due)}. Check the final fare after the ride ends.</>
           : due ? <>Passenger pays {money(due)} {ride.walletReservedCents ? 'in cash' : 'in cash or by transfer'} at drop-off.</>
           : 'Your wallet covers the fare. No payment due at drop-off.'}</span>
       </small>}

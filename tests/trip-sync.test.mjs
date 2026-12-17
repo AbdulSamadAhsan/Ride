@@ -38,8 +38,8 @@ test('offline progress is account-scoped, whitelisted and survives a reload with
   assert.equal(data.size,0)
 })
 
-test('offline start cannot bypass a PIN, a metered wait, hourly rental, carpool or pending route review',()=>{
-  for(const change of [{pinRequired:true},{category:{waitPerMinuteCents:100}},{service:{type:'rental'}},{pool:{}},{routeChange:{}}]) {
+test('offline start cannot bypass a PIN, a metered wait, hourly rental, timed round trip, carpool or pending route review',()=>{
+  for(const change of [{pinRequired:true},{category:{waitPerMinuteCents:100}},{service:{type:'rental'}},{service:{type:'roundTrip'}},{pool:{}},{routeChange:{}}]) {
     const pickup={...ride,...change,status:'arrived'}
     assert.equal(nextProgress(pickup),undefined)
     assert.equal(appendProgress(pickup,undefined,'start'),undefined)

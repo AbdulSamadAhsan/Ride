@@ -4,6 +4,8 @@ import test from 'node:test'
 import {makeDispatch} from './dispatch-fixture.mjs'
 import {paidTotals} from '../shared/totals.mjs'
 import {defaultCatalog} from '../shared/catalog.mjs'
+import {calculateFare,earningsFor} from '../shared/fare.mjs'
+import {roundTripRoute,returnWindow} from '../shared/round-trip.mjs'
 
 const minute=60_000
 const secret=()=>randomBytes(32).toString('hex')
@@ -294,4 +296,71 @@ test('admin completion respects the return leg, rate snapshot, upper waiting lim
   assert.equal((await f.customer('wallet')).walletBalanceCents,credit-hold)
   const {rides}=await r.drive('driverHistory')
   assert.equal(paidTotals(rides).returnWaitCents,5*415)
+})
+
+test('shorter round trips release excess wallet holds, keep both waits in cash and preserve the booked minimum',async()=>{
+  const terms={...rules,perMinuteCents:415,riderCommissionPercent:3,driverCommissionPercent:12,minimumCents:26990}
+  const category={...defaultCatalog.categories[0],...terms}
+  const loop=roundTripRoute(route)
+  const original=calculateFare(loop,category)
+  const adjusted=calculateFare(loop,category,{bookedMinutes:4})
+  assert.ok(adjusted.minimumCents>0 && original.minimumCents===0)
+  const travel=adjusted.totalCents
+  // Cover a full reservation, a partial hold above the final fare, and
+  // a partial hold that still leaves some travel payable in cash.
+  for(const [credit,admin] of [[original.totalCents+5000,true],[travel+100,false],[2000,false]]) {
+    const f=fixture()
+    const seed=await f.book()
+    for(const action of ['accept','arrive','start'])await seed.drive(action)
+    await seed.finish()
+    await seed.drive('collect',{method:'cash',cashReceivedCents:seed.ride.quoteCents+credit})
+    await f.configure(terms)
+    const service={type:'roundTrip',returnAt:returnWindow(route,f.now()).earliest+15*minute}
+    const hold=Math.min(credit,original.totalCents)
+    const r=await f.book({service,useWallet:credit>=original.totalCents,expectedWalletCents:hold})
+    assert.equal(r.ride.walletReservedCents,hold)
+    await f.configure({perMinuteCents:900,driverCommissionPercent:60,riderCommissionPercent:7,minimumCents:100})
+    await r.drive('accept')
+    await r.drive('arrive')
+    if(admin)f.advance(4*minute)
+    await r.drive('start')
+    f.advance(2*minute)
+    await r.drive('stopReached',{stopNumber:1})
+    if(admin)f.advance(2*minute)
+    await r.drive('startReturn')
+    f.advance(2*minute)
+    assert.equal((await f.customer('wallet')).walletReservedCents,hold)
+    if(admin) {
+      const {otp}=await f.company('adminEndOtp',{id:r.id})
+      await f.company('adminFinish',{id:r.id,otp})
+    } else await r.finish()
+    const {fare}=await r.status()
+    const wallet=Math.min(hold,travel)
+    const waiting=admin?rules.waitPerMinuteCents+2*terms.perMinuteCents:0
+    const cash=travel-wallet+waiting
+    assert.equal(fare.minutes,4)
+    assert.equal(fare.minimumCents,adjusted.minimumCents)
+    assert.equal(fare.commissionCents,adjusted.commissionCents)
+    assert.equal(fare.walletPaidCents,wallet)
+    assert.equal(fare.returnWaitMinutes,admin?2:0)
+    assert.equal(fare.totalCents,travel+waiting)
+    assert.equal(fare.roundTripAdjustment.walletReleasedCents,hold-wallet)
+    assert.equal(fare.roundTripAdjustment.travelSavingsCents,original.totalCents-travel)
+    assert.equal(fare.roundTripAdjustment.waitSavingsCents,(admin?13:15)*terms.perMinuteCents)
+    const balance=await f.customer('wallet')
+    assert.equal(balance.walletReservedCents,0)
+    assert.equal(balance.walletBalanceCents,credit-wallet)
+    if(cash) {
+      assert.equal(fare.paidAt,undefined)
+      await r.drive('collect',{method:'cash',cashReceivedCents:cash-1},400)
+      await r.drive('collect',{method:'cash',cashReceivedCents:cash})
+    } else {
+      assert.ok(fare.paidAt)
+      assert.equal(fare.method,'wallet')
+    }
+    assert.equal((await f.customer('wallet')).walletBalanceCents,credit-wallet)
+    const record=(await f.company('adminOverview')).rides.find(item=>item.id===r.id)
+    assert.equal(record.totalCents,fare.totalCents)
+    assert.equal(record.netCents,earningsFor(0,adjusted.subtotalCents,false,category).netCents+waiting)
+  }
 })

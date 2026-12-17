@@ -1,4 +1,4 @@
-import {isRoundTrip,returnTimeError} from './round-trip.mjs'
+import {isRoundTrip,reservedWaitMinutes,returnSchedule,returnTimeError} from './round-trip.mjs'
 import {calculateFare,estimateTrip,routePoints} from './fare.mjs'
 import {phoneInput} from './phone.mjs'
 
@@ -36,7 +36,8 @@ export function normalizeService(service,plan,now) {
   const error=serviceError(service,plan,now)
   if(error)throw new RangeError(error)
   if(!service)return
-  if(isRoundTrip(service))return {type:service.type,returnAt:service.returnAt}
+  if(isRoundTrip(service))return {type:service.type,returnAt:service.returnAt,
+    reservedWaitMinutes:reservedWaitMinutes(plan,service.returnAt,now)}
   if(service.type==='rental')return {type:'rental',hours:service.hours}
   return {type:'parcel',size:service.size??'box',description:service.description.trim(),
     recipient:service.recipient.trim(),phone:phoneInput(service.phone),confirmed:true}
@@ -51,8 +52,7 @@ export function serviceFare(plan,category,service) {
 export function serviceView(ride,role,now) {
   const {service,status}=ride
   if(isRoundTrip(service)) {
-    const {type,returnAt,waitingSince,returnStartedAt}=service
-    return {type,returnAt,waitingSince,returnStartedAt,...(status==='riding' && {serverNow:now})}
+    return {type:service.type,...returnSchedule(service),...(status==='riding' && {serverNow:now})}
   }
   if(service?.type==='rental') {
     const {hours,startedAt}=service

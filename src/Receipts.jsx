@@ -44,6 +44,27 @@ function Total({fare,driver=false,split}) {
   </div>
 }
 
+function RoundTripSummary({fare,driver=false}) {
+  const adjustment=fare.roundTripAdjustment
+  if(!adjustment)return null
+  const {estimatedMinutes,reservedWaitMinutes,travelSavingsCents,waitSavingsCents,walletReleasedCents}=adjustment
+  const saved=travelSavingsCents+waitSavingsCents
+  return <section className="return-summary" aria-label="Round-trip fare adjustment">
+    <strong>{saved>0 ? (driver?'Rider saved ':'You saved ')+money(saved) : 'Round-trip time billed'}</strong>
+    <div><span>Driving · {fare.minutes} of {estimatedMinutes} min</span>
+      {travelSavingsCents>0 && <b>{money(travelSavingsCents)} less</b>}</div>
+    <div><span>Waiting · {fare.returnWaitMinutes} of {reservedWaitMinutes} min</span>
+      {waitSavingsCents>0 && <b>{money(waitSavingsCents)} less</b>}</div>
+    {!driver && walletReleasedCents>0 && <p>Wallet hold released · <b>{money(walletReleasedCents)}</b></p>}
+  </section>
+}
+
+function FareBasis({fare}) {
+  return <p className="payment-note">{fare.roundTripAdjustment
+    ? 'Driving time combines both legs, rounded up once and capped at the estimate. Base fare and distance stay the same. The minimum fare applies.'
+    : 'Based on the estimated distance and time for the agreed route.'}</p>
+}
+
 export function RiderCharges({fare,driver=false,print=false}) {
   if (fare.subtotalCents === undefined) return null
   return <>
@@ -58,7 +79,7 @@ export function RiderCharges({fare,driver=false,print=false}) {
       <div><dt>{driver ? 'Rider insurance' : 'Insurance'} · {fare.insurancePercent}%</dt><dd>{money(fare.insuranceCents)}</dd></div>}
     {fare.airportCents !== undefined &&
       <div><dt>{driver ? 'Rider airport fee' : 'Airport fee'} · {fare.airportPercent}%</dt><dd>{money(fare.airportCents)}</dd></div>}
-    {!!fare.returnWaitCents && <div><dt>Return wait · {fare.returnWaitMinutes} min</dt><dd>{money(fare.returnWaitCents)}</dd></div>}
+    {(fare.returnWaitCents>0 || !!fare.roundTripAdjustment) && <div><dt>Return wait · {fare.returnWaitMinutes} min</dt><dd>{money(fare.returnWaitCents)}</dd></div>}
     {!!fare.waitingCents && <div><dt>Pickup waiting · {fare.waitingMinutes} min</dt><dd>{money(fare.waitingCents)}</dd></div>}
     {!!fare.discountCents &&
       <div className="receipt-discount"><dt>{print ? 'Discount' : 'Promo · '+fare.promoCode}</dt><dd>−{money(fare.discountCents)}</dd></div>}
@@ -113,6 +134,7 @@ function ReceiptPaper({ride,driver}) {
       {!!ride.driver && <div><dt>{tr('Driver')}</dt><dd>{ride.driver.name} · {ride.driver.car} · {ride.driver.plate}</dd></div>}
     </dl>
     <h2>Fare breakdown · PKR</h2>
+    <RoundTripSummary fare={fare} driver={driver}/>
     <Breakdown fare={fare} driver={driver} print/>
     <dl className="rp-totals">
       <div><dt>{tr(fare.bookingTipCents?'Total including tip':'Total fare')}</dt><dd>{money(fare.totalCents)}</dd></div>
@@ -178,6 +200,7 @@ function PaymentNote({fare,forGuest}) {
 export function RiderFare({fare,forGuest,ride}) {
   return <section className="rider-receipt">
     <Total fare={fare} split={ride?.splitFare}/>
+    <RoundTripSummary fare={fare}/>
     {ride?.split && <SplitReceipt ride={ride}/>}
     <WalletPayment fare={fare}/>
     {(!ride?.split || fare.paidAt) && <PaymentNote fare={fare} forGuest={forGuest}/>}
@@ -188,7 +211,7 @@ export function RiderFare({fare,forGuest,ride}) {
     <details>
       <summary><ReceiptText size={17}/>{tr('Fare breakdown')}<ChevronRight size={17}/></summary>
       <Breakdown fare={fare}/>
-      <p className="payment-note">Based on the estimated distance and time for the agreed route.</p>
+      <FareBasis fare={fare}/>
     </details>
   </section>
 }
@@ -268,6 +291,7 @@ export function ReceiptDialog({ride,driver,close,back,onUpdate,rebook,riderAcces
       {fare ? <Total fare={fare} driver={!!driver} split={ride.splitFare}/> : !driver && ride.cancellation ? <CancellationSummary ride={ride}/>
         : <b>{ride.noShow ? 'Passenger no-show reported' : ride.status === 'expired' ? 'Expired' : ride.status === 'cancelled' ? 'Cancelled' : 'Completed'}</b>}
       {ride.split && <SplitReceipt ride={ride} driver={driver} onUpdate={updateSplit}/>}
+      {fare && <RoundTripSummary fare={fare} driver={!!driver}/>}
       {ride.service && <ServiceDetails ride={ride} driver={!!driver}/>}
       {!driver && <WalletTip ride={ride}/>}
       {fare && <WalletPayment fare={fare}/>}
@@ -304,7 +328,7 @@ export function ReceiptDialog({ride,driver,close,back,onUpdate,rebook,riderAcces
           <PassengerChangeReceipt fare={fare}/>
           <CashTopUp ride={ride} driver={driver} access={riderAccess} onUpdate={onUpdate}/>
           <Breakdown fare={fare} driver={!!driver}/>
-          {!driver && <p className="payment-note">Based on the estimated distance and time for the agreed route.</p>}
+          {!driver && <FareBasis fare={fare}/>}
         </>}
         <TripDetails ride={ride} driver={!!driver} score={ride.status==='completed'
           ? counterpartScore ?? displayRating(driver ? ride.riderScore : ride.driverScore) : undefined}/>
@@ -343,7 +367,7 @@ function HistoryItem({ride,select,walletOnly,driver}) {
       {outgoing && <span className="score-chip" title="Rating you gave" aria-label={'You gave '+outgoing+' out of 5'}><Star size={13} fill="currentColor"/>{outgoing}</span>}
     </span>
     {fare && <strong>{money(fare.totalCents)}</strong>}
-    {isRoundTrip(ride.service) && <span className="history-credit">Round trip · Return at {stamp(ride.service.returnAt)}</span>}
+    {isRoundTrip(ride.service) && <span className="history-credit">Round trip · {ride.service.returnStartedAt?'Return started':'Scheduled return'} {stamp(ride.service.returnStartedAt??ride.service.returnAt)}</span>}
     {ride.guest && <span className="history-credit">Passenger · {ride.guest.name}</span>}
     {ride.cases?.filter(c=>walletOnly || driver || c.type==='lost').map(c=><span key={c.id} className="history-credit">
       {c.type==='lost' ? 'Lost item' : 'Dispute'} · {c.status==='open' ? c.driverReply ? 'Driver replied' : 'Submitted' :

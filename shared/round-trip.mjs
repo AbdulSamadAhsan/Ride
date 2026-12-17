@@ -40,28 +40,27 @@ export function returnTimeError(outbound, returnAt, now) {
   if(returnAt>latest)return 'Choose an earlier return. Both legs and the wait must fit within 9 hours.'
 }
 
-export function returnCharge(service, category, now) {
-  const end=Math.min(service.returnStartedAt ?? now,service.returnAt)
-  const minutes=service.waitingSince==null ? 0 : Math.max(0,Math.ceil((end-service.waitingSince)/minute))
-  return {returnWaitMinutes:minutes,returnWaitCents:minutes*category.perMinuteCents}
+// The reservation starts at the same rounded arrival shown at checkout.
+// Early arrival cannot add paid minutes to this window.
+export function reservedWaitMinutes(outbound,returnAt,now) {
+  return (returnAt-returnWindow(outbound,now).earliest)/minute
 }
 
-// Only the assigned driver marking the turnaround starts the clock. Starting
-// the return settles the actual wait once. The booked time caps the charge,
-// including after a lost connection. The wallet hold covers travel only.
-export function startReturn(ride, time) {
-  if (!beforeReturn(ride.service) || ride.service.waitingSince==null) return
-  ride.service.returnStartedAt=time
-  const charge=returnCharge(ride.service,ride.category,time)
-  const {returnWaitCents}=charge
-  const totalCents=ride.fare.totalCents+returnWaitCents
-  ride.fare={...ride.fare,...charge,totalCents,price:'Rs '+(totalCents/100).toFixed(2)}
-  ride.earnings={...ride.earnings,returnWaitCents,netCents:ride.earnings.netCents+returnWaitCents}
+export function returnWaitEnd({waitingSince,returnAt,reservedWaitMinutes}) {
+  if(waitingSince==null || reservedWaitMinutes==null)return returnAt
+  return Math.min(returnAt,waitingSince+reservedWaitMinutes*minute)
+}
+
+export function returnCharge(service,category,now) {
+  const end=Math.min(service.returnStartedAt ?? now,returnWaitEnd(service))
+  const minutes=service.waitingSince==null ? 0 : Math.max(0,Math.ceil((end-service.waitingSince)/minute))
+  return {returnWaitMinutes:minutes,returnWaitCents:minutes*category.perMinuteCents}
 }
 
 // Keep the owner views limited to the timestamps needed for dispatch.
 export function returnSchedule(service) {
   if(!isRoundTrip(service))return
-  const {returnAt,waitingSince,returnStartedAt}=service
-  return {returnAt,waitingSince,returnStartedAt}
+  const {returnAt,waitingSince,returnStartedAt,reservedWaitMinutes,startedAt}=service
+  return {returnAt,waitingSince,returnStartedAt,
+    ...(reservedWaitMinutes!=null && {reservedWaitMinutes}),...(startedAt!=null && {startedAt})}
 }

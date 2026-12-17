@@ -15,6 +15,8 @@ function trip(ride, driverId, now) {
   const closed = ['expired','cancelled','completed'].includes(ride.status)
   const status = !closed && !isLiveRide(ride,now) ? 'expired' : ride.status
   const totalCents = fare?.totalCents ?? 0
+  const roundTrip=returnSchedule(ride.service)
+  const adjustment=status==='completed' && roundTrip && fare?.roundTripAdjustment
   // Group by booking history, not by first name. A session credential or
   // owner hash must never be needed in the admin browser.
   const riderId = createHash('sha256').update('roam:admin:rider:'+(ride.historyOwner || ride.owner || id)).digest('hex').slice(0,16)
@@ -32,8 +34,13 @@ function trip(ride, driverId, now) {
     ...(fare?.tipCents && {tipCents:fare.tipCents}),
     ...(fare?.driverTipCents!==undefined && {driverTipCents:fare.driverTipCents,driverTipPercent:fare.driverTipPercent}),
     ...(fare?.discountCents && {discountCents:fare.discountCents}),
-    roundTrip:returnSchedule(ride.service),
-    ...(fare?.returnWaitCents && {returnWaitCents:fare.returnWaitCents,returnWaitMinutes:fare.returnWaitMinutes}),
+    roundTrip,
+    ...(fare?.returnWaitCents!=null && {returnWaitCents:fare.returnWaitCents,returnWaitMinutes:fare.returnWaitMinutes}),
+    ...(adjustment && {minutes:fare.minutes,roundTripAdjustment:{
+      estimatedMinutes:adjustment.estimatedMinutes,reservedWaitMinutes:adjustment.reservedWaitMinutes,
+      travelSavingsCents:adjustment.travelSavingsCents,waitSavingsCents:adjustment.waitSavingsCents,
+      walletReleasedCents:adjustment.walletReleasedCents,
+    }}),
     ...(fare?.waitingCents && {waitingCents:fare.waitingCents,waitingMinutes:fare.waitingMinutes}),
     totalCents,netCents:earnings?.netCents ?? fare?.subtotalCents ?? totalCents,
     commissionCents:earnings?.feeCents ?? 0,km:fare?.km,

@@ -1,4 +1,4 @@
-import {beforeReturn,returnCharge} from '../shared/round-trip.mjs'
+import {beforeReturn,returnCharge,returnWaitEnd} from '../shared/round-trip.mjs'
 import { useEffect, useMemo, useReducer, useState } from 'react'
 import { Timer } from 'lucide-react'
 import { waitingCharge } from '../shared/waiting.mjs'
@@ -42,8 +42,7 @@ function Countdown({deadline}) {
   return <span role="timer" aria-live="off">{label}</span>
 }
 
-// Never send a preview to dispatch. The server determines the final charge
-// when the trip starts. Later screens and receipts use that frozen quote.
+// Dispatch freezes each wait when the driver starts the corresponding leg.
 export function usePickupWaiting(ride,driver=false) {
   const category = ride?.category
   const turning=ride?.status==='riding' && beforeReturn(ride.service) && ride.service.waitingSince!=null
@@ -57,8 +56,10 @@ export function usePickupWaiting(ride,driver=false) {
   const early = now<start
   const end = early ? start : start + ((category?.waitFreeMinutes ?? 0) + waitingMinutes)*minute
   const returning = turning && sample!==undefined ? returnCharge(ride.service,category,now) : undefined
-  const deadline = returning && now<ride.service.returnAt
-    ? Math.min(ride.service.waitingSince+returning.returnWaitMinutes*minute,ride.service.returnAt)-offset : live ? Math.min(end,ride.expiresAt)-offset : undefined
+  const cutoff=turning ? returnWaitEnd(ride.service) : undefined
+  const deadline = returning && now<cutoff
+    ? Math.min(ride.service.waitingSince+returning.returnWaitMinutes*minute,cutoff)-offset
+    : live ? Math.min(end,ride.expiresAt)-offset : undefined
   useEffect(()=>{
     if (deadline===undefined) return
     // Scheduled trips can be 30 days away, beyond the browser timer limit.
@@ -82,8 +83,8 @@ export function usePickupWaiting(ride,driver=false) {
       earnings:ride.earnings && {...ride.earnings,returnWaitCents,netCents:ride.earnings.netCents+returnWaitCents}}
     return {ride:preview,notice:<section className="pickup-wait billing" aria-label="Return wait">
       <div><span><Timer size={17} aria-hidden/>Return wait · {returnWaitMinutes} min</span><strong>+{money(returnWaitCents)}</strong></div>
-      {now<ride.service.returnAt ? <div><span>Until booked return</span><Countdown deadline={ride.service.returnAt-offset}/></div>
-        : <p>Booked return time reached. No more waiting charges.</p>}
+      {now<cutoff ? <div><span>Until waiting charges stop</span><Countdown deadline={cutoff-offset}/></div>
+        : <p>Waiting is capped. No further waiting charges.</p>}
     </section>}
   }
   if (!category?.waitPerMinuteCents || !ride) return {ride}

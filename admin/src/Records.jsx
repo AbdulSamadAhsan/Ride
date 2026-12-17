@@ -231,6 +231,12 @@ export function Details({selection,data,drivers,close,select,track}) {
   }
   const r=selection.item
   const driver=driverFor(drivers,r)
+  const adjustment=r.roundTripAdjustment
+  const saved=adjustment && adjustment.travelSavingsCents+adjustment.waitSavingsCents
+  const waitMinutes=adjustment?r.returnWaitMinutes+' of '+adjustment.reservedWaitMinutes:r.returnWaitMinutes
+  const beforeWaiting=adjustment?'Fare before waiting':r.bookingTipCents?'Booked total including tip':'Booked fare'
+  const adjustable=r.status==='riding' && r.roundTrip?.startedAt!=null &&
+    r.roundTrip.reservedWaitMinutes!=null && r.roundTrip.returnStartedAt!=null
   const refund=data.topUps?.find(t=>t.method==='refund'&&t.rideId===r.id)
   const cashTopUp=data.topUps?.find(t=>t.method==='cashTopUp'&&t.rideId===r.id)
   const reports=data.cases.filter(c=>c.rideId===r.id)
@@ -251,11 +257,14 @@ export function Details({selection,data,drivers,close,select,track}) {
         ...(r.roundTrip.returnStartedAt?[['Return started',stamp(r.roundTrip.returnStartedAt)]]:[]),
       ]:[]),
       ...(r.km!=null?[['Trip distance',r.km+' km']]:[]),
-      [r.bookingTipCents?'Booked total including tip':'Booked fare',money(r.totalCents-(r.waitingCents??0)-(r.returnWaitCents??0))],
+      ...(adjustment?[['Driving time billed',r.minutes+' of '+adjustment.estimatedMinutes+' min']]:[]),
+      [beforeWaiting,money(r.totalCents-(r.waitingCents??0)-(r.returnWaitCents??0))],
       ...(r.bookingTipCents?[['Tip included',money(r.bookingTipCents)],['Driver share · '+r.driverTipPercent+'%',money(r.driverTipCents)]]:[]),
       ...(r.waitingCents?[['Pickup wait · '+r.waitingMinutes+' min',money(r.waitingCents)]]:[]),
-      ...(r.returnWaitCents?[['Return wait · '+r.returnWaitMinutes+' min',money(r.returnWaitCents)]]:[]),
-      ...(r.waitingCents||r.returnWaitCents?[['Total fare',money(r.totalCents)]]:[]),
+      ...(r.returnWaitCents!=null?[['Return wait · '+waitMinutes+' min',money(r.returnWaitCents)]]:[]),
+      ...(r.waitingCents||r.returnWaitCents!=null?[[adjustable?'Maximum fare':'Total fare',money(r.totalCents)]]:[]),
+      ...(saved>0?[['Travel and wait savings',money(saved)]]:[]),
+      ...(adjustment?.walletReleasedCents?[['Wallet hold released',money(adjustment.walletReleasedCents)]]:[]),
       ['Payment',paid(r)?(labels[r.method||'']||'Collected'):r.status==='completed'?'Awaiting collection':'No fare collected'],
     ]}/>
     {track&&active(r)&&<button className="secondary complete-trigger" onClick={()=>track(r.id)}>

@@ -183,3 +183,28 @@ test('round-trip admin records distinguish the booked fare from both waits and e
   assert.equal(view.returnWaitMinutes,2)
   assert.equal(view.totalCents-view.returnWaitCents-view.waitingCents,12500)
 })
+
+test('admin reports the saved round-trip fare, zero waiting and released credit without repricing older receipts',async()=>{
+  const service={type:'roundTrip',returnAt:now+600000,startedAt:now-600000,reservedWaitMinutes:10,
+    waitingSince:now-300000,returnStartedAt:now-300000}
+  const adjustment={estimatedMinutes:15,reservedWaitMinutes:10,
+    travelSavingsCents:2500,waitSavingsCents:4000,walletReleasedCents:2500}
+  const current=ride({status:'completed',expiresAt:now-1,service,
+    fare:{minutes:10,totalCents:10000,returnWaitMinutes:0,returnWaitCents:0,method:'wallet',
+      walletPaidCents:10000,paidAt:now,roundTripAdjustment:{...adjustment,notes:privateValue}}})
+  const older=ride({status:'completed',expiresAt:now-1,service:{type:'roundTrip',returnAt:now},
+    fare:{minutes:15,totalCents:12500,method:'cash',paidAt:now}})
+  const {rides}=await fixture({archived:[current,older]}).send()
+  const record=rides.find(r=>r.id===current.id)
+  assert.equal(record.roundTrip.startedAt,service.startedAt)
+  assert.equal(record.roundTrip.reservedWaitMinutes,10)
+  assert.deepEqual(record.roundTripAdjustment,adjustment)
+  assert.equal(record.minutes,10)
+  assert.equal(record.totalCents,10000)
+  assert.equal(record.walletPaidCents,10000)
+  assert.equal(record.returnWaitMinutes,0)
+  assert.equal(record.returnWaitCents,0)
+  const legacy=rides.find(r=>r.id===older.id)
+  assert.equal(legacy.totalCents,12500)
+  assert.equal(legacy.roundTripAdjustment,undefined)
+})

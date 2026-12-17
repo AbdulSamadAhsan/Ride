@@ -7,6 +7,8 @@ import {createServer} from 'vite'
 import {makeDispatch} from '../api/dispatch.mjs'
 import {defaultCatalog} from '../shared/catalog.mjs'
 import {calculateFare,earningsFor} from '../shared/fare.mjs'
+import {outboundRoute,roundTripRoute,returnWindow} from '../shared/round-trip.mjs'
+import {nextProgress} from '../src/trip-sync.mjs'
 import {minimumRentalHours,normalizeService,serviceError,serviceFare,serviceView} from '../shared/services.mjs'
 
 const plan={pickup:{name:'F-7 Markaz',lat:33.7214,lon:73.0558},
@@ -196,7 +198,6 @@ test('service controls show matching handover instructions and protect recipient
 })
 
 test('round trips validate a PKT return time against the whole route, accept scheduled guests and reject mixed services',async()=>{
-  const {outboundRoute,roundTripRoute,returnWindow}=await import('../shared/round-trip.mjs')
   const f=fixture()
   const when=f.now()+24*3600000
   const outbound={...plan,when,stops:[farther]}
@@ -213,9 +214,11 @@ test('round trips validate a PKT return time against the whole route, accept sch
     {plan:{...outbound,dropoff:{name:'Lahore',lat:31.52,lon:74.35}}}])
     await f.rider('create',{plan:outbound,service,...extra},400)
   await f.rider('create',{plan:outbound,service,expectedTotalCents:calculateFare(outbound).totalCents},409)
-  const {ride}=await f.rider('create',{plan:outbound,service:{...service,waitingSince:1,returnStartedAt:2,returnWaitCents:10},
+  await f.rider('create',{plan:outbound,service,expectedWaitMinutes:29},409)
+  const {ride}=await f.rider('create',{plan:outbound,expectedWaitMinutes:30,
+    service:{...service,startedAt:1,reservedWaitMinutes:0,waitingSince:1,returnStartedAt:2,returnWaitCents:10},
     expectedTotalCents:calculateFare(loop).totalCents,guest:{name:'Aisha'},autoDispatch:true})
-  assert.deepEqual(ride.service,service)
+  assert.deepEqual(ride.service,{...service,reservedWaitMinutes:30})
   assert.equal(ride.plan.when,when)
   assert.equal(ride.guest.name,'Aisha')
   assert.equal(ride.dispatchAt,when-15*60000)
@@ -228,12 +231,12 @@ test('round trips validate a PKT return time against the whole route, accept sch
 })
 
 test('the driver waits once at the last stop and the return leg unlocks completion for the same ride',async()=>{
-  const {nextProgress}=await import('../src/trip-sync.mjs')
   const f=fixture()
   const service={type:'roundTrip',returnAt:f.now()+90*60000}
   const {ride:booking}=await f.rider('create',{service,plan:{...plan,stops:[farther]},promoCode:'ROAM10',requirePin:true})
   const {rides:[offer]}=await f.driver('list')
-  assert.deepEqual(offer.service,service)
+  const {earliest}=returnWindow({...plan,stops:[farther]},f.now())
+  assert.deepEqual(offer.service,{...service,reservedWaitMinutes:(service.returnAt-earliest)/60000})
   assert.ok(booking.quoteDiscountCents)
   assert.equal(offer.quoteCents,booking.quoteCents)
   await f.driver('accept')
@@ -282,4 +285,124 @@ test('the driver waits once at the last stop and the return leg unlocks completi
     assert.equal(history.rides[0].fare.totalCents,back.quoteCents)
     assert.equal(history.rides[0].service.returnAt,service.returnAt)
   }
+})
+
+test('early completion reprices combined driving time once, with the original promotion and driver tip',async()=>{
+  const f=fixture()
+  const minute=60_000
+  f.state().catalog={...defaultCatalog,rules:{tipLimitCents:30000,driverTipPercent:75}}
+  const service={type:'roundTrip',returnAt:returnWindow(plan,f.now()).earliest+30*minute}
+  const route=roundTripRoute(plan)
+  const original=calculateFare(route,category)
+  const tip=10002,share=7502
+  const quoted=original.totalCents-Math.round(original.totalCents/10)+tip
+  const {ride}=await f.rider('create',{service,plan,promoCode:'ROAM10',tipCents:tip,
+    expectedDriverTipPercent:75,expectedTotalCents:quoted,expectedWalletCents:0})
+  assert.equal(ride.quoteCents,quoted)
+  await f.driver('accept')
+  const {ride:arrived}=await f.driver('arrive')
+  assert.equal(nextProgress(arrived),undefined)
+  await f.driver('start',{syncTrip:true,matchRound:0,routeVersion:0},409)
+  f.advance(7*minute)
+  const {ride:started}=await f.driver('start',{startedAt:1})
+  assert.equal(started.service.startedAt,f.now())
+  // Round both legs together. Rounding each leg would bill four minutes.
+  f.advance(62000)
+  await f.driver('stopReached',{stopNumber:1})
+  f.advance(2*minute+1)
+  await f.driver('startReturn')
+  f.advance(64000)
+  const {otp}=await f.rider('endOtp')
+  await f.driver('finish',{otp:otp==='111111'?'222222':'111111'},403)
+  assert.equal((await f.rider('status')).ride.status,'riding')
+  const finish=()=>f.driver('finish',{otp,minutes:0,returnWaitCents:0,roundTripAdjustment:{travelSavingsCents:quoted}})
+  const [{ride:{fare,earnings}},retry]=await Promise.all([finish(),finish()])
+  assert.deepEqual(retry.ride.fare,fare)
+  const expected=calculateFare(route,category,{bookedMinutes:3})
+  const discount=Math.round(expected.totalCents/10)
+  const travel=expected.totalCents-discount+tip
+  const wait=3*category.perMinuteCents
+  assert.ok(travel<quoted)
+  assert.equal(fare.minutes,3)
+  assert.equal(fare.baseCents,original.baseCents)
+  assert.equal(fare.distanceCents,original.distanceCents)
+  for(const field of ['timeCents','subtotalCents','gstCents','insuranceCents'])assert.equal(fare[field],expected[field],field)
+  assert.equal(fare.returnWaitMinutes,3)
+  assert.equal(fare.returnWaitCents,wait)
+  assert.equal(fare.discountCents,discount)
+  assert.equal(fare.bookingTipCents,tip)
+  assert.equal(fare.driverTipCents,share)
+  assert.equal(fare.totalCents,travel+wait)
+  assert.deepEqual(fare.roundTripAdjustment,{estimatedMinutes:original.minutes,reservedWaitMinutes:30,
+    travelSavingsCents:quoted-travel,waitSavingsCents:27*category.perMinuteCents,walletReleasedCents:0})
+  assert.equal(earnings.netCents,earningsFor(0,expected.subtotalCents).netCents+share+wait)
+  f.advance(90*minute)
+  assert.deepEqual((await finish()).ride.fare,fare)
+  const {ride:paid}=await f.driver('collect',{method:'cash',cashReceivedCents:fare.totalCents})
+  for (const history of [await f.driver('driverHistory'),await f.rider('riderHistory')]) {
+    assert.deepEqual(history.rides[0].fare,paid.fare)
+  }
+})
+
+test('return waiting cannot exceed the reserved duration even on early arrival, and longer travel stays capped',async()=>{
+  const minute=60_000
+  const original=calculateFare(roundTripRoute(plan))
+  for (const [reserved,wait,charged,late] of [[0,2,0,false],[2,5,2,false],[30,10,1,true]]) {
+    const f=fixture()
+    const service={type:'roundTrip',returnAt:returnWindow(plan,f.now()).earliest+reserved*minute}
+    const arrival=late ? service.returnAt-minute : f.now()+minute
+    await f.rider('create',{plan,service})
+    for(const action of ['accept','arrive','start'])await f.driver(action)
+    f.advance(arrival-f.now())
+    await f.driver('stopReached',{stopNumber:1})
+    f.advance(wait*minute)
+    const {ride}=await f.driver('startReturn')
+    assert.equal(ride.returnWaitMinutes,charged)
+    const cost=charged*category.perMinuteCents
+    assert.equal(ride.quoteCents,original.totalCents+cost)
+    f.advance(20*minute)
+    const {otp}=await f.rider('endOtp')
+    const {ride:{fare}}=await f.driver('finish',{otp})
+    assert.equal(fare.minutes,original.minutes)
+    assert.equal(fare.totalCents,original.totalCents+cost)
+    assert.equal(fare.roundTripAdjustment.travelSavingsCents,0)
+    assert.equal(fare.roundTripAdjustment.waitSavingsCents,(reserved-charged)*category.perMinuteCents)
+  }
+})
+
+test('time at the destination after waiting stops is excluded from both travel legs',async()=>{
+  const f=fixture()
+  const service={type:'roundTrip',returnAt:returnWindow(plan,f.now()).earliest}
+  await f.rider('create',{plan,service})
+  for(const action of ['accept','arrive','start'])await f.driver(action)
+  f.advance(20000)
+  await f.driver('stopReached',{stopNumber:1})
+  f.advance(30*60000)
+  await f.driver('startReturn')
+  f.advance(40000)
+  const {otp}=await f.rider('endOtp')
+  const {ride:{fare}}=await f.driver('finish',{otp})
+  assert.equal(fare.minutes,1)
+  assert.equal(fare.returnWaitMinutes,0)
+  assert.equal(fare.totalCents,calculateFare(roundTripRoute(plan),category,{bookedMinutes:1}).totalCents)
+})
+
+test('in-progress round trips without a recorded start keep their travel quote on completion',async()=>{
+  const f=fixture()
+  const service={type:'roundTrip',returnAt:f.now()+60*60000}
+  const {ride}=await f.rider('create',{plan,service})
+  for(const action of ['accept','arrive','start'])await f.driver(action)
+  const stored=f.state().rides[0]
+  delete stored.service.startedAt
+  delete stored.service.reservedWaitMinutes
+  f.advance(60000)
+  await f.driver('stopReached',{stopNumber:1})
+  f.advance(60000)
+  await f.driver('startReturn')
+  f.advance(60000)
+  const {otp}=await f.rider('endOtp')
+  const {ride:{fare}}=await f.driver('finish',{otp})
+  assert.equal(fare.totalCents,ride.quoteCents+category.perMinuteCents)
+  assert.equal(fare.minutes,calculateFare(roundTripRoute(plan)).minutes)
+  assert.equal(fare.roundTripAdjustment,undefined)
 })

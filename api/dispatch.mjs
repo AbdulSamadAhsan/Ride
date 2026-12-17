@@ -1,4 +1,5 @@
-import {beforeReturn,isRoundTrip,roundTripRoute,startReturn} from '../shared/round-trip.mjs'
+import {beforeReturn,isRoundTrip,roundTripRoute} from '../shared/round-trip.mjs'
+import {settleRoundTrip,startReturn} from '../shared/round-trip-settlement.mjs'
 import {serviceError,normalizeService,serviceFare,serviceView} from '../shared/services.mjs'
 import {validBid,bidFare} from '../shared/bids.mjs'
 import {negotiationView,driverBidView,handleNegotiation} from '../shared/negotiation.mjs'
@@ -217,6 +218,7 @@ function reopenSearch(ride,time,reassigned=false) {
 // Both completion paths settle only the amount reserved at checkout.
 // Cash is a separate, driver-confirmed transaction.
 async function completeRide(ride, time, snapshot, accounts) {
+  if(isRoundTrip(ride.service))settleRoundTrip(ride,time,bookedEarnings)
   ride.status = 'completed'
   ride.expiresAt = time
   ride.fare ??= calculateLegacyFare(ride.plan)
@@ -1141,6 +1143,9 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, incident
           const invalidService=serviceError(body.service,outbound,time)
           if(invalidService)return fail(invalidService)
           const service=normalizeService(body.service,outbound,time)
+          if(isRoundTrip(service) && body.expectedWaitMinutes!==undefined &&
+              (!Number.isSafeInteger(body.expectedWaitMinutes) || service.reservedWaitMinutes>body.expectedWaitMinutes))
+            return fail('Your return wait changed. Check your return time and confirm again.',409)
           const plan=isRoundTrip(service) ? roundTripRoute(outbound) : outbound
           if (!routePoints(plan).every(isPakistanPoint)) return fail('Choose a pickup, stops and destination in Pakistan.')
           if(!served(plan.pickup,catalog.rules))return fail('Choose a pickup within a supported service area.')
@@ -1249,7 +1254,7 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, incident
             if (body.matchRound!==(ride.previousDrivers?.length??0) ||
                 body.routeVersion!==(ride.routeVersion??0) || ride.routeChange || ride.pool ||
                 (action==='stopReached' && isRoundTrip(ride.service) && body.stopNumber===ride.plan.stops.length) ||
-                (action==='start' && (ride.pinRequired || ride.category?.waitPerMinuteCents>0 || ride.service?.type==='rental'))) {
+                (action==='start' && (ride.pinRequired || ride.category?.waitPerMinuteCents>0 || ride.service?.type==='rental' || isRoundTrip(ride.service)))) {
               return fail('The trip changed or requires an online check. Review your current ride.',409)
             }
           }
@@ -1598,7 +1603,7 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, incident
             else ride.status = next
             if (next === 'riding') {
               ride.expiresAt = time + 10*hour
-              if(ride.service?.type==='rental')ride.service.startedAt=time
+              if(ride.service?.type==='rental' || isRoundTrip(ride.service))ride.service.startedAt=time
             }
             if(ride.pool && (next==='arrived'||next==='riding'))advancePool(snapshot,ride,time,clearCoordination)
             if (next==='arrived') {

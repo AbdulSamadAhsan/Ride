@@ -215,7 +215,8 @@ function PaymentDetails({plan,total,disabled,waitingEnabled,returnWaiting}) {
         <p>{useWallet ? 'We’ll reserve the fare and pay it from your wallet when the ride ends.'
           : 'We’ll use your wallet balance first. Pay the rest in cash at the end of the ride.'}</p>
       </> : <p>Pay {money(total)} in cash or by transfer after the ride. Your wallet balance stays available.</p>}
-      {(waitingEnabled || returnWaiting) && expectedWalletCents>0 && <p>Any {returnWaiting ? 'waiting charge' : 'pickup waiting charge'} is payable in cash at drop-off, separately from this wallet hold.</p>}
+      {returnWaiting && expectedWalletCents>0 ? <p>When your ride ends, we’ll release any unused wallet credit. Pay waiting charges separately in cash.</p>
+        : waitingEnabled && expectedWalletCents>0 && <p>Any pickup waiting charge is payable in cash at drop-off, separately from this wallet hold.</p>}
     </div>
   </section>
 }
@@ -235,7 +236,7 @@ export function WalletHold({ride,driver=false}) {
   const due = ride.quoteCents - ride.walletReservedCents
   return <div className="wallet-hold">
     <div className="wallet-line"><span><Wallet size={16}/>Wallet reserved</span><strong>{money(ride.walletReservedCents)}</strong></div>
-    <div className="wallet-line cash-due">{ride.splitFare?'All shares remaining':driver ? 'Cash to collect' : 'Cash due at drop-off'}<strong>{money(due)}</strong></div>
+    <div className="wallet-line cash-due">{ride.splitFare?'All shares remaining':ride.service?.reservedWaitMinutes!=null?'Estimated cash':driver ? 'Cash to collect' : 'Cash due at drop-off'}<strong>{money(due)}</strong></div>
   </div>
 }
 

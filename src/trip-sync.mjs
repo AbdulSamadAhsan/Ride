@@ -36,7 +36,7 @@ function checkStep(ride,step) {
   if(step==='arrive')return rank(ride.status)>=1?'done':'send'
   if(step==='start') {
     if(ride.status==='riding')return 'done'
-    if(ride.status==='arrived'&&!ride.pinRequired&&!ride.category?.waitPerMinuteCents&&ride.service?.type!=='rental')return 'send'
+    if(ride.status==='arrived'&&!ride.pinRequired&&!ride.category?.waitPerMinuteCents&&!['rental','roundTrip'].includes(ride.service?.type))return 'send'
     return 'conflict'
   }
   const reached=ride.reachedStops??0
