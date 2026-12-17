@@ -42,6 +42,7 @@ function checkStep(ride,step) {
   const reached=ride.reachedStops??0
   if(ride.status!=='riding'||!Number.isSafeInteger(step)||step<1||step>(ride.plan.stops?.length??0))return 'conflict'
   if(step<=reached)return 'done'
+  if(ride.service?.type==='roundTrip' && step===ride.plan.stops.length)return 'conflict'
   return step===reached+1?'send':'conflict'
 }
 

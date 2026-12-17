@@ -32,7 +32,9 @@ async function post(handler,body,expected=200) {
   assert.ok([].concat(expected).includes(response.status),body.action+' HTTP '+response.status+' '+(data.error??''))
   assert.match(response.headers.get('cache-control'),/no-store/)
   if(!/^(register|login|resumeDriver|createStaff|adminAccounts|adminRegisterDriver|setSuspension|adminCreditWallet)/.test(body.action)) {
-    assert.doesNotMatch(raw,/"(?:owner|historyOwner|driverHash|sessionHash|locationSession|profile|riderId|riderKey|token|key|requestId|email|password)"\s*:/)
+    // The admin top-up list carries the fleet's short directory reference.
+    const checked=body.action==='adminOverview'?raw.replace(/"riderId":"[0-9a-f]{16}"/g,''):raw
+    assert.doesNotMatch(checked,/"(?:owner|historyOwner|driverHash|sessionHash|locationSession|profile|riderId|riderKey|token|key|requestId|email|password)"\s*:/)
     if(!['bookBus','busTickets'].includes(body.action))assert.doesNotMatch(raw,/"code"\s*:/)
   }
   if(!response.ok)assert.equal(typeof data.error,'string')
@@ -86,7 +88,7 @@ async function fixture() {
   const gateway=adminGateway((url,init)=>dispatch(new Request(url,init)))
   const send=(body,expected)=>post(dispatch,body,expected)
   const admin=(action,fields={},expected)=>post(gateway,{action,key,...fields},expected)
-  const drive=(driver,action,fields={},expected)=>send({action,...driver.auth,...fields},expected)
+  const drive=(driver,action,fields={},expected)=>send({action,...driver.auth,walletTickets:true,...fields},expected)
   const rider=(user,action,fields={},expected)=>send({action,...user.auth,...fields},expected)
   const schedule=()=>send({action:'busSchedule'})
   const book=async(user,trip,fields={},expected)=>(await rider(user,'bookBus',request(trip,fields),expected)).ticket
@@ -932,4 +934,152 @@ test('a linked draft cannot silently publish stale vehicle details after a plate
   assert.equal(ready.plate,changed.plate)
   assert.equal(ready.capacity,25)
   assert.equal(ready.driverId,draft.driverId)
+})
+
+async function fund(f,rider,amountCents) {
+  const account=(await f.admin('adminAccounts')).accounts.find(a=>a.role==='rider' && a.name===rider.name)
+  await f.admin('adminCreditWallet',{id:token().slice(0,32),accountId:account.id,expectedBalanceCents:0,amountCents})
+}
+const payWallet=expectedWalletCents=>({useWallet:true,expectedWalletCents})
+const balance=async(f,rider)=>(await f.rider(rider,'wallet')).walletBalanceCents
+const busEntries=async(f,rider)=>(await f.rider(rider,'riderHistory',{walletOnly:true})).topUps
+  .filter(t=>['bus','busRefund'].includes(t.method))
+
+test('bus checkout verifies wallet splits and commits seats and payment once, even on retry',async()=>{
+  const f=await fixture()
+  const trip=await f.publish({segmentCents:[5050,13500]})
+  const [rider,other]=f.riders
+  await fund(f,rider,8901)
+  await fund(f,other,20000)
+  const payment={requestId:token(),seats:[1,2],to:1,expectedTotalCents:10100,...payWallet(8901)}
+  await f.book(rider,trip,{...payment,useWallet:false},400)
+  await f.book(rider,trip,{...payment,expectedWalletCents:999999},400)
+  await f.book(rider,trip,{...payment,expectedWalletCents:8900},409)
+  await f.book(rider,trip,{...payment,expectedWalletCents:0},400)
+  assert.equal(await balance(f,rider),8901)
+  f.lose(2)
+  const ticket=await f.book(rider,trip,payment)
+  assert.equal(ticket.walletPaidCents,8901)
+  assert.equal(ticket.totalCents,10100)
+  assert.equal(ticket.paidAt,undefined)
+  assert.deepEqual(await f.book(rider,trip,payment),ticket)
+  await f.book(rider,trip,{...payment,expectedWalletCents:0,useWallet:false},409)
+  await f.book(other,trip,payment,409)
+  assert.equal(await balance(f,rider),0)
+  assert.equal(await balance(f,other),20000)
+  assert.deepEqual((await busEntries(f,rider)).map(t=>t.amountCents),[-8901])
+  const paid=await f.book(other,trip,{seats:[3],...payWallet(18550)})
+  assert.equal(await balance(f,other),1450)
+  const [oldTab]=(await f.drive(f.crew[0],'startBusTrip',{id:trip.id,revision:trip.revision,walletTickets:undefined})).trips
+  assert.equal(oldTab.collectedCents,0)
+  assert.deepEqual(oldTab.tickets.map(t=>t.totalCents),[1199,0])
+  await f.board(ticket,{},400)
+  await f.board(paid,{cashCents:1},400)
+  await f.board(ticket,{cashCents:1199})
+  const tripView=(await f.board(paid,{cashCents:0})).trips[0]
+  assert.equal(tripView.collectedCents,28650)
+  assert.equal(tripView.walletCollectedCents,27451)
+  assert.deepEqual(tripView.tickets.map(t=>t.walletPaidCents),[8901,18550])
+  const [legacy]=(await f.drive(f.crew[0],'driverBusTrips',{walletTickets:undefined})).trips
+  assert.equal(legacy.collectedCents,1199)
+  assert.deepEqual(legacy.tickets.map(t=>t.totalCents),[1199,0])
+  const [admin]=(await f.admin('adminBusTrips')).trips
+  assert.equal(admin.collectedCents,28650)
+  assert.equal(admin.walletCollectedCents,27451)
+  await f.board(paid,{cashCents:0},409)
+  await f.rider(rider,'cancelBusTicket',{id:ticket.id},409)
+  await f.admin('cancelBusTrip',{id:trip.id,revision:trip.revision},409)
+  f.advance(141)
+  assert.equal(await balance(f,rider),0)
+  assert.equal(await balance(f,other),1450)
+  assert.equal((await busEntries(f,other)).length,1)
+})
+
+test('a rider cancellation and fleet cancellation refund only unused wallet amounts exactly once',async()=>{
+  const f=await fixture()
+  const [rider,other]=f.riders
+  const trip=await f.publish()
+  await fund(f,rider,20000)
+  await fund(f,other,10000)
+  const first=await f.book(rider,trip,payWallet(18550))
+  const second=await f.book(other,trip,{seats:[2],...payWallet(10000)})
+  await f.rider(other,'cancelBusTicket',{id:first.id},404)
+  f.tick(1)
+  f.lose(2)
+  const {ticket}=await f.rider(rider,'cancelBusTicket',{id:first.id})
+  assert.equal(ticket.walletRefundedAt,f.now())
+  assert.equal(ticket.code,undefined)
+  await f.rider(rider,'cancelBusTicket',{id:first.id})
+  assert.equal(await balance(f,rider),20000)
+  assert.equal(await balance(f,other),0)
+  await f.admin('cancelBusTrip',{id:trip.id,revision:trip.revision})
+  assert.equal((await f.tickets(other))[0].id,second.id)
+  assert.equal((await f.tickets(other))[0].walletRefundedAt,f.now())
+  f.advance(141)
+  for(const [user,amount] of [[rider,18550],[other,10000]]) {
+    const items=await busEntries(f,user)
+    assert.deepEqual(items.map(t=>t.amountCents),[amount,-amount])
+    assert.doesNotMatch(JSON.stringify(items),/ticketId|autoRefundAt/)
+  }
+  assert.equal(await balance(f,other),10000)
+  assert.equal(await balance(f,rider),20000)
+  const overview=await f.admin('adminOverview')
+  assert.ok(!overview.topUps.some(t=>t.method.startsWith('bus')))
+})
+
+test('missed pickup refunds only that stop, including a ticket purchased after boarding opened',async()=>{
+  const f=await fixture()
+  const [first,later]=f.riders
+  const trip=await f.publish()
+  for(const r of [first,later])await fund(f,r,5500)
+  await f.book(first,trip,{to:1,...payWallet(5500)})
+  await f.begin(trip)
+  await f.book(later,trip,{from:1,...payWallet(5500)})
+  f.advance(20)
+  await f.next(trip,0)
+  assert.equal(await balance(f,first),5500)
+  assert.equal(await balance(f,later),0)
+  const [ticket]=await f.tickets(first)
+  assert.equal(ticket.status,'missed')
+  assert.equal(ticket.walletRefundedAt,f.now())
+  f.advance(121)
+  assert.equal(await balance(f,later),0)
+  await f.admin('advanceBusTrip',{id:trip.id,stopIndex:1})
+  assert.equal(await balance(f,later),5500)
+  assert.equal((await busEntries(f,later)).length,2)
+})
+
+test('an unstarted departure refunds at expiry even if the wallet is read before the next bus write',async()=>{
+  const f=await fixture()
+  const [rider]=f.riders
+  const trip=await f.publish()
+  await fund(f,rider,6000)
+  await f.book(rider,trip,payWallet(6000))
+  f.advance(140)
+  assert.equal(await balance(f,rider),0)
+  f.tick(1)
+  assert.equal(await balance(f,rider),6000)
+  const projected=await busEntries(f,rider)
+  assert.deepEqual(projected.map(t=>t.amountCents),[6000,-6000])
+  assert.equal((await f.tickets(rider))[0].walletRefundedAt,trip.departsAt+120*minute)
+  await f.begin(trip,undefined,409)
+  await f.publish({departsAt:f.now()+minute})
+  assert.deepEqual(await busEntries(f,rider),projected)
+  assert.equal(await balance(f,rider),6000)
+})
+
+test('a bus ticket cannot spend credit held by a regular ride or a concurrent booking',async()=>{
+  const f=await fixture()
+  const [rider]=f.riders
+  await fund(f,rider,1505)
+  const first=await f.publish()
+  const later=await f.publish({departsAt:start+60*minute})
+  const booking={...rider.auth,...ride(),historyToken:rider.auth.token,expectedWalletCents:1505}
+  await f.send(booking)
+  await f.book(rider,first,payWallet(1505),409)
+  await f.send({...booking,action:'cancel'})
+  const results=await Promise.all([first,later].map(t=>f.book(rider,t,payWallet(1505),[200,409])))
+  assert.equal(results.filter(Boolean).length,1)
+  assert.equal(await balance(f,rider),0)
+  assert.equal((await busEntries(f,rider)).length,1)
 })

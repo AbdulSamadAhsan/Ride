@@ -1,3 +1,4 @@
+import {isRoundTrip,returnTimeError} from './round-trip.mjs'
 import {calculateFare,estimateTrip,routePoints} from './fare.mjs'
 import {phoneInput} from './phone.mjs'
 
@@ -11,8 +12,9 @@ function shortText(value,limit) {
     !/[\u0000-\u001f\u007f-\u009f\u2028-\u202e\u2066-\u2069]/.test(value)
 }
 
-export function serviceError(service,plan) {
+export function serviceError(service,plan,now) {
   if(service===undefined)return
+  if(isRoundTrip(service))return returnTimeError(plan,service.returnAt,now)
   if(service?.type==='rental') {
     const min=minimumRentalHours(plan)
     if(!Number.isInteger(service.hours) || service.hours<min || service.hours>maxRentalHours)
@@ -30,10 +32,11 @@ export function serviceError(service,plan) {
 }
 
 // Copy only the reviewed terms. A client cannot set the clock or the fare.
-export function normalizeService(service,plan) {
-  const error=serviceError(service,plan)
+export function normalizeService(service,plan,now) {
+  const error=serviceError(service,plan,now)
   if(error)throw new RangeError(error)
   if(!service)return
+  if(isRoundTrip(service))return {type:service.type,returnAt:service.returnAt}
   if(service.type==='rental')return {type:'rental',hours:service.hours}
   return {type:'parcel',size:service.size??'box',description:service.description.trim(),
     recipient:service.recipient.trim(),phone:phoneInput(service.phone),confirmed:true}
@@ -47,6 +50,10 @@ export function serviceFare(plan,category,service) {
 
 export function serviceView(ride,role,now) {
   const {service,status}=ride
+  if(isRoundTrip(service)) {
+    const {type,returnAt,waitingSince,returnStartedAt}=service
+    return {type,returnAt,waitingSince,returnStartedAt,...(status==='riding' && {serverNow:now})}
+  }
   if(service?.type==='rental') {
     const {hours,startedAt}=service
     return {type:'rental',hours,...(status==='riding' && Number.isSafeInteger(startedAt) &&

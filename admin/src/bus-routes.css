@@ -149,3 +149,23 @@
 .bus-choice{grid-column:1/-1}
 .bus-editor .bus-choice.bus-note{margin:0}
 .bus-editor .bus-choice .link{min-height:24px;margin:0;text-decoration:underline}
+
+.bus-series{background:#eff7f3;color:#215745;padding:10px 14px;border-radius:12px;font-size:14px}
+.bus-series summary{font-weight:700}
+.bus-series summary span{display:block;font-size:13px;font-weight:500;margin-top:3px}
+.bus-series ol{padding-left:24px;display:grid;gap:5px 24px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin:12px 0 2px;font-size:13px}
+.bus-entry .bus-series-tag,.bus-leg-price{color:var(--green);font-size:13px;font-weight:660}
+.bus-segments{padding:16px;background:var(--paper);border-radius:14px;margin-top:10px}
+.bus-segments h3{margin-top:0}
+.bus-segments label,.bus-segments>div{display:flex;gap:10px;align-items:center;justify-content:space-between;border-top:1px solid #dfe4e1;padding:9px 0;font-size:14px;font-weight:650}
+.bus-segments label span+span{display:flex;align-items:center;gap:8px;font-weight:500;color:var(--muted);white-space:nowrap;flex-shrink:0}
+.bus-segments input{width:120px;min-width:0;text-align:right}
+.bus-segments>div{padding:12px 0 0}
+.bus-segments>div strong{white-space:nowrap;color:var(--green)}
+.bus-editor input,.bus-editor select{scroll-margin-top:80px}
+@media(max-width:460px){
+  .bus-segments{padding:13px}
+  .bus-segments label{display:grid;grid-template-columns:minmax(0,1fr);gap:5px}
+  .bus-segments input{flex:1;width:100%}
+  .bus-segments>div{flex-wrap:wrap}
+}

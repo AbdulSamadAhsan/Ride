@@ -47,8 +47,11 @@
 .rb-selects select{width:100%;display:block;font-weight:500;margin-top:4px}
 .rb-times{margin-top:4px}
 .rb-times summary{font-weight:650;cursor:pointer;padding:12px 0}
+.rb-times summary small{display:block;margin-top:3px;color:var(--muted);font-weight:500;font-size:13px}
 .rb-times ol{list-style:none;margin:0 0 12px;padding:0}
 .rb-times li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px;border-bottom:1px solid var(--line)}
+.rb-times p,.rb-times span small{font-size:13px;color:var(--muted)}
+.rb-times span small{display:block;color:var(--rb-green);font-weight:650}
 .rb-times li[aria-current=step]{background:#fff3cf;border-radius:8px;font-weight:700}
 .rb-key{margin:9px 0;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:12px}
 .rb-key span{gap:4px}
@@ -62,8 +65,18 @@
 .rb-coach button:hover:enabled{border-color:#272521}
 .rb-coach button:disabled:not(.rb-taken){opacity:.5}
 .rb-checkout{position:sticky;bottom:0;background:white;padding:12px 0;margin-top:5px}
+.rb-checkout[data-review=true]{position:static;padding:0}
 .rb-pass{padding:0;overflow:hidden}
 .rb-pass .rb-journey{border:0}
+.rb-booking .rb-payment{margin-top:12px}
+.rb-booking .rb-payment button{min-height:44px}
+.rb-booking .rb-payment .wallet-balance{margin-bottom:0}
+.rb-payment .wallet-balance .text-link{font-size:14px;color:var(--rb-green)}
+.rb-wallet-note,.rb-paid,.rb-refund{font-size:13px;font-weight:600;color:var(--rb-green);margin-top:10px}
+.rb-refund svg{flex-shrink:0}
+.rb-wallet-note{display:block;margin-bottom:10px}
+.rb-wallet-note span{display:block}
+.rb-paid{display:grid;gap:4px}
 .rb-bus{font-size:13px;margin:0 0 12px}
 .rb-ticket-heading{margin-top:-4px;min-height:35px}
 .rb-ticket-heading b{color:var(--ink)}
@@ -77,6 +90,7 @@
 .rb-cancel{width:100%;min-height:44px;color:#a6332b;font-weight:650}
 .rb-confirm p{margin-top:5px}
 @media(max-width:395px){
+  .rb-bar button:last-child{margin-right:0}
   .rb-tabs button{font-size:13px;gap:5px}
   .rb-card,.rb-journey{padding:12px}
   .rb-key{gap:8px}

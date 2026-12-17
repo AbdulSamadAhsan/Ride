@@ -1,3 +1,4 @@
+import {returnSchedule} from './round-trip.mjs'
 import {revokeLocation,trackingSession} from './bus-tracking.mjs'
 import {reservedNext} from './next-ride.mjs'
 import {poolEligible,poolLock} from './pool.mjs'
@@ -207,6 +208,7 @@ function liveView(snapshot,drivers,time) {
       categoryTitle:ride.category?.title??defaultCatalog.categories[plan.vehicle]?.title??'Ride',
       totalCents:ride.fare?.totalCents??0,matchRound:ride.previousDrivers?.length??0,
       pickup:waypoint(plan.pickup),dropoff:waypoint(plan.dropoff),stops:(plan.stops??[]).map(waypoint),
+      roundTrip:returnSchedule(ride.service),
       reachedStops:ride.reachedStops??0,assignmentAllowed:!reason,lockReason:reason,
       version:versionOf(ride,time),eligible,
       ...(driver && {driver:{driverId:fleetDriverId(ride.driverHash),...descriptor(driver)}}),

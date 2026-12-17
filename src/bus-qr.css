@@ -1,0 +1,26 @@
+.bqr-ticket{
+  display:grid;place-items:center;margin:8px auto 3px;background:white;
+  width:min(205px,100%);aspect-ratio:1;border-radius:12px;overflow:hidden
+}
+.bqr-ticket svg{width:100%;height:auto;display:block}
+.bqr-scanner{
+  display:grid;grid-template-columns:minmax(0,1fr);gap:6px;text-align:center
+}
+.bd-current .bqr-scanner{margin-top:12px}
+.bqr-scanner video{
+  display:block;width:100%;max-height:260px;aspect-ratio:4/3;object-fit:contain;
+  background:#16191c;border-radius:12px
+}
+.bqr-camera,.bqr-photo{
+  display:flex;gap:7px;align-items:center;justify-content:center;border-radius:12px;
+  font-size:14px;font-weight:700;min-height:44px;padding:8px
+}
+.bqr-camera{color:white;background:#171819}
+.bqr-camera:hover{background:#313437}
+.bqr-photo{color:#174559;background:#fff;border:1px solid var(--line)}
+.bqr-photo:hover{background:#eff7fa}
+.modal-wrap .bqr-scanner p{font-size:13px}
+@media(min-width:500px){
+  .bqr-scanner:has(.bqr-photo){grid-template-columns:repeat(2,minmax(0,1fr))}
+  .bqr-scanner .bd-warning{grid-column:1/-1}
+}

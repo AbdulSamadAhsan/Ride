@@ -168,7 +168,7 @@ export function PaymentPlan(props) {
   </>
 }
 
-function PaymentDetails({plan,total,disabled,waitingEnabled}) {
+function PaymentDetails({plan,total,disabled,waitingEnabled,returnWaiting}) {
   const {balance,forGuest,choice:{useWallet,expectedWalletCents}} = plan
   const due = total-expectedWalletCents
   if (plan.failed) return <div className="error" role="alert">{tr('Couldn’t check your wallet.')} <button className="text-link" onClick={plan.retry}>{tr('Retry')}</button></div>
@@ -207,7 +207,7 @@ function PaymentDetails({plan,total,disabled,waitingEnabled}) {
         <div className="wallet-line cash-due">{tr('Passenger pays')} <strong>{money(due)}</strong></div>
         <p>{!useWallet ? 'Your passenger pays the driver in cash or by transfer. We won’t use your wallet for this fare.'
           : due ? 'We’ll reserve your wallet balance now. Your passenger pays the rest in cash at drop-off.'
-          : waitingEnabled ? 'We’ll reserve the booked fare now and charge your wallet when the ride ends.'
+          : waitingEnabled || returnWaiting ? 'We’ll reserve the booked fare now and charge your wallet when the ride ends.'
           : 'We’ll reserve the fare now and charge your wallet when the ride ends. Your passenger pays nothing.'}</p>
       </> : expectedWalletCents > 0 ? <>
         <div className="wallet-line">{tr('From wallet')} <strong>{money(expectedWalletCents)}</strong></div>
@@ -215,7 +215,7 @@ function PaymentDetails({plan,total,disabled,waitingEnabled}) {
         <p>{useWallet ? 'We’ll reserve the fare and pay it from your wallet when the ride ends.'
           : 'We’ll use your wallet balance first. Pay the rest in cash at the end of the ride.'}</p>
       </> : <p>Pay {money(total)} in cash or by transfer after the ride. Your wallet balance stays available.</p>}
-      {waitingEnabled && expectedWalletCents>0 && <p>Any pickup waiting charge is payable in cash at drop-off, separately from this wallet hold.</p>}
+      {(waitingEnabled || returnWaiting) && expectedWalletCents>0 && <p>Any {returnWaiting ? 'waiting charge' : 'pickup waiting charge'} is payable in cash at drop-off, separately from this wallet hold.</p>}
     </div>
   </section>
 }

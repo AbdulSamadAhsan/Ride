@@ -85,6 +85,9 @@ export function withTips(rides,office) {
 export function walletState(rides, now, transfers=[], profile) {
   let balance = 0
   for (const t of transfers) {
+    // Unstarted departures automatically cancel at their boarding cutoff.
+    // The next bus write replaces this expiry with a matching refund entry.
+    if (t.method==='bus' && now>t.autoRefundAt) continue
     if (profile && t.profile===profile && t.status==='confirmed') balance += t.amountCents-(t.distributedCents??0)
   }
   let reserved = 0
@@ -125,6 +128,7 @@ export function paidTotals(history) {
     const fareCents = fare.subtotalCents ?? fare.totalCents
     result.fareCents += fareCents
     result.grossCents += fare.totalCents
+    if (fare.returnWaitCents) result.returnWaitCents=(result.returnWaitCents ?? 0)+fare.returnWaitCents
     if (fare.waitingCents) result.waitingCents = (result.waitingCents ?? 0) + fare.waitingCents
     if (earnings?.tipCents) result.tipCents = (result.tipCents ?? 0) + earnings.tipCents
     result.riderGstCents += fare.gstCents ?? 0

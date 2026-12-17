@@ -29,7 +29,7 @@ export function RideList({rides,drivers,select,empty}) {
   return <Rows layout="rides" columns={['Ride','Route','Driver','Fare','Status']}>
     {rides.map(r=><button key={r.id} className="row" onClick={()=>select({kind:'ride',item:r})}>
       <span><b>{ref(r.id)}</b><small>{shortDay(r.createdAt)} · {time(r.createdAt)}</small></span>
-      <span className="route"><b dir="auto">{r.pickup}</b><small dir="auto">{r.dropoff}</small></span>
+      <span className="route"><b dir="auto">{r.pickup}</b><small dir="auto">{r.roundTrip?'Round trip via '+r.stops.at(-1):r.dropoff}</small></span>
       <Identity driver={driverFor(drivers,r)}/><b>{money(r.totalCents)}</b><Status value={r.noShow?'noShow':r.status}/><ChevronRight size={16}/>
     </button>)}
   </Rows>
@@ -245,21 +245,27 @@ export function Details({selection,data,drivers,close,select,track}) {
         ['No-show reported',stamp(r.noShow.reportedAt)],['Cancellation fee',money(r.noShowChargeCents)],
         ['Paid from wallet',money(r.noShowWalletCents)],['Carried forward',money(r.noShowDeferredCents)],
       ]:[]),
-      ...(r.km!=null?[['Trip distance',r.km+' km']]:[]),
-      [r.bookingTipCents?'Booked total including tip':'Booked fare',money(r.totalCents-(r.waitingCents??0))],
-      ...(r.bookingTipCents?[['Tip included',money(r.bookingTipCents)],['Driver share · '+r.driverTipPercent+'%',money(r.driverTipCents)]]:[]),
-      ...(r.waitingCents?[
-        ['Waiting · '+r.waitingMinutes+' min',money(r.waitingCents)],
-        ['Total fare',money(r.totalCents)],
+      ...(r.roundTrip?[
+        ['Scheduled return',stamp(r.roundTrip.returnAt)],
+        ...(r.roundTrip.waitingSince?[['At turnaround',stamp(r.roundTrip.waitingSince)]]:[]),
+        ...(r.roundTrip.returnStartedAt?[['Return started',stamp(r.roundTrip.returnStartedAt)]]:[]),
       ]:[]),
+      ...(r.km!=null?[['Trip distance',r.km+' km']]:[]),
+      [r.bookingTipCents?'Booked total including tip':'Booked fare',money(r.totalCents-(r.waitingCents??0)-(r.returnWaitCents??0))],
+      ...(r.bookingTipCents?[['Tip included',money(r.bookingTipCents)],['Driver share · '+r.driverTipPercent+'%',money(r.driverTipCents)]]:[]),
+      ...(r.waitingCents?[['Pickup wait · '+r.waitingMinutes+' min',money(r.waitingCents)]]:[]),
+      ...(r.returnWaitCents?[['Return wait · '+r.returnWaitMinutes+' min',money(r.returnWaitCents)]]:[]),
+      ...(r.waitingCents||r.returnWaitCents?[['Total fare',money(r.totalCents)]]:[]),
       ['Payment',paid(r)?(labels[r.method||'']||'Collected'):r.status==='completed'?'Awaiting collection':'No fare collected'],
     ]}/>
     {track&&active(r)&&<button className="secondary complete-trigger" onClick={()=>track(r.id)}>
       <Radio size={18} aria-hidden/> {r.status==='riding'?'Track live ride':'Track ride and manage driver'}
     </button>}
-    {r.status==='riding'&&r.driverId&&<button className="primary complete-trigger" onClick={()=>select({kind:'complete',item:r})}>
+    {r.status==='riding'&&r.driverId&&(r.roundTrip&&!r.roundTrip.returnStartedAt?
+      <p className="footnote">Admin completion becomes available when the driver starts the return trip.</p>:
+      <button className="primary complete-trigger" onClick={()=>select({kind:'complete',item:r})}>
       <ShieldCheck size={18}/> Complete ride with admin OTP
-    </button>}
+    </button>)}
     {r.adminCompletedAt&&<div className="completion-note"><ShieldCheck size={18}/><span>Completed by Fleet Office<small>{stamp(r.adminCompletedAt)}</small></span></div>}
     {!!r.walletPaidCents&&<Facts items={[
       ['Paid from wallet',money(r.walletPaidCents)],

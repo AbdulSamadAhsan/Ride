@@ -72,6 +72,7 @@ export function CompleteRide({ride,generate,save,close}) {
       </div>
       <dl className="review-facts">
         {!!ride.waitingCents&&<div><dt>Includes waiting · {ride.waitingMinutes} min</dt><dd>{money(ride.waitingCents)}</dd></div>}
+        {!!ride.returnWaitCents&&<div><dt>Return wait · {ride.returnWaitMinutes} min</dt><dd>{money(ride.returnWaitCents)}</dd></div>}
         <div><dt>Wallet credit to apply</dt><dd>{money(wallet)}</dd></div>
         <div><dt>Cash due to driver</dt><dd>{money(cash)}</dd></div>
       </dl>

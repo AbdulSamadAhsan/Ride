@@ -239,12 +239,15 @@ test('the per-instance limit also caps requests from distinct clients', async ()
   assert.equal(calls.length, 60)
 })
 
-test('bus questions use the scheduled cash boarding flow for the correct role',async()=>{
+test('bus questions cover QR boarding, payments and refunds for the correct role',async()=>{
   const {send}=fixture({env:{}})
   const passenger=await send({...rider,question:'How do I book seats on a bus?'})
   const captain=await send({...driver,question:'How do I verify a bus ticket?'})
   assert.match(passenger.data.answer,/up to six seats.*cash.*My rides → Bus tickets/)
-  assert.match(captain.data.answer,/Bus departures.*Check ticket.*cash/)
+  assert.match(passenger.data.answer,/Use wallet.*QR.*refunded.*miss boarding/)
+  assert.match(captain.data.answer,/Bus departures.*Scan ticket QR.*Check ticket.*cash/)
+  const scan=await send({...driver,question:'How do I scan a QR ticket?'})
+  assert.equal(scan.data.answer,captain.data.answer)
 })
 
 test('bus tracking guidance covers pickup estimates and driver consent separately',async()=>{
@@ -252,7 +255,7 @@ test('bus tracking guidance covers pickup estimates and driver consent separatel
   const passenger=await send({...rider,question:'Where can I see the ETA of my bus?'})
   const captain=await send({...driver,question:'How do I share GPS on my bus?'})
   assert.match(passenger.data.answer,/My rides → Bus tickets.*GPS pickup estimate.*scheduled pickup/)
-  assert.match(captain.data.answer,/Share bus location.*Stop bus location/)
+  assert.match(captain.data.answer,/Share bus location.*fleet owner.*Stop bus location/)
 })
 
 test('the guide directs drivers to the new dashboard controls and explains rider no-show charges',async()=>{
@@ -263,4 +266,12 @@ test('the guide directs drivers to the new dashboard controls and explains rider
     ['Offline sync for my trip?',/Saved on this device/],['How to report an accident?',/emergency services.*Report accident/],
   ])assert.match((await send({...driver,question})).data.answer,answer)
   assert.match((await send({...rider,question:'Why do I owe a no-show fee?'})).data.answer,/cancellation fee.*wallet/)
+})
+
+test('round-trip help distinguishes booking from driving the return',async()=>{
+  const {send}=fixture({env:{}})
+  const customer=await send({...rider,question:'Can I schedule a return time?'})
+  const captain=await send({...driver,question:'How do I finish a round-trip?'})
+  assert.match(customer.data.answer,/Round trip.*per-minute rate.*nine hours/)
+  assert.match(captain.data.answer,/Start return trip.*end OTP/)
 })

@@ -171,3 +171,15 @@ test('rider group references match across archive pages and distinguish riders o
   assert.equal(new Set(rides.map(r=>r.riderId)).size,2)
   assert.ok(!JSON.stringify(rides).includes(shared))
 })
+
+test('round-trip admin records distinguish the booked fare from both waits and expose only return times',async()=>{
+  const schedule={returnAt:now+1000,waitingSince:now-65000,returnStartedAt:now-2000}
+  const current=ride({
+    service:{type:'roundTrip',...schedule,notes:privateValue},
+    fare:{totalCents:14300,waitingCents:1000,waitingMinutes:4,returnWaitCents:800,returnWaitMinutes:2},
+  })
+  const {rides:[view]}=await fixture({rides:[current]}).send()
+  assert.deepEqual(view.roundTrip,schedule)
+  assert.equal(view.returnWaitMinutes,2)
+  assert.equal(view.totalCents-view.returnWaitCents-view.waitingCents,12500)
+})

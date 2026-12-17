@@ -1,3 +1,4 @@
+import {RoundTripDetails} from './RoundTrip.jsx'
 import {useEffect,useMemo,useState} from 'react'
 import {Clock3,Mail,Minus,Package,Phone,Plus,ShoppingBag} from 'lucide-react'
 import {estimateTrip,routePoints} from '../shared/fare.mjs'
@@ -109,6 +110,7 @@ function RentalClock({service}) {
 
 export function ServiceDetails({ride,driver=false}) {
   const {service,status}=ride
+  if(service?.type==='roundTrip')return <RoundTripDetails ride={ride} driver={driver}/>
   const active=['searching','accepted','arrived','riding'].includes(status)
   if(service?.type==='rental')return <section className="booked-service" aria-label="Hourly rental">
     <div className="service-heading"><Clock3 size={18} aria-hidden/>Hourly rental · {duration(service.hours)}</div>

@@ -1,3 +1,4 @@
+import {isRoundTrip,roundTripRoute} from '../shared/round-trip.mjs'
 import {riderSession} from './rider-scope.mjs'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { canCancelRide } from '../shared/customer.mjs'
@@ -235,7 +236,8 @@ export function useRequest(showingReceipt,catalogRevision) {
         pickupNote:pickupNote || undefined,requirePin:requirePin || undefined})
       setRide(result.ride)
       setToken(next)
-      return samePlan(result.ride.plan,plan) ? 'booked' : 'existing'
+      const reviewed=isRoundTrip(payment.service) ? roundTripRoute(plan) : plan
+      return samePlan(result.ride.plan,reviewed) && payment.service?.returnAt===result.ride.service?.returnAt ? 'booked' : 'existing'
     } catch (err) {
       setError(message(err))
       if (err instanceof DispatchError && err.catalog) installCatalog(err.catalog)

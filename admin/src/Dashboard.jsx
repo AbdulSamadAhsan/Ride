@@ -1,9 +1,10 @@
+import LiveBuses from './LiveBuses.jsx'
 import BusPayroll from './BusPayroll.jsx'
 import DriverRewards from './DriverRewards.jsx'
 import Incidents from './Incidents.jsx'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ArrowUpRight, BadgeDollarSign, Award, Siren, Bus, BusFront, CircleAlert, ContactRound, CreditCard, FileQuestion, Flag, IdCard, LayoutDashboard, LogOut, Menu, PackageSearch,
+  ArrowUpRight, MapPinned, BadgeDollarSign, Award, Siren, Bus, BusFront, CircleAlert, ContactRound, CreditCard, FileQuestion, Flag, IdCard, LayoutDashboard, LogOut, Menu, PackageSearch,
   RefreshCw, Route, ShieldCheck, SquareCheck, Tags, Users, CarFront, Wallet, X, ChartColumn, Radio, Trophy,
 } from 'lucide-react'
 import { Brand } from './Brand.jsx'
@@ -30,10 +31,10 @@ import { TopUpAccountEditor, TopUpDestinations } from './TopUpAccounts.jsx'
 import { Accounts } from './Accounts.jsx'
 import { DriverDocuments, DriverReview } from './DriverReview.jsx'
 
-const icons=[LayoutDashboard,ChartColumn,Radio,Route,BusFront,Bus,ContactRound,BadgeDollarSign,CarFront,Trophy,Award,Users,ShieldCheck,Tags,CreditCard,Wallet,IdCard,Flag,Siren,FileQuestion,PackageSearch]
-const usesOwnFeed=page=>['Live rides','Bus routes','Buses','Bus payroll','Driver rewards','Accident reports'].includes(page)
+const icons=[LayoutDashboard,ChartColumn,Radio,Route,BusFront,MapPinned,Bus,ContactRound,BadgeDollarSign,CarFront,Trophy,Award,Users,ShieldCheck,Tags,CreditCard,Wallet,IdCard,Flag,Siren,FileQuestion,PackageSearch]
+const usesOwnFeed=page=>['Live rides','Bus routes','Live buses','Buses','Bus payroll','Driver rewards','Accident reports'].includes(page)
 const pageLinks={'#bus-payroll':'Bus payroll','#driver-rewards':'Driver rewards','#accident-reports':'Accident reports',
-  '#buses':'Buses','#bus-drivers':'Bus drivers','#bus-routes':'Bus routes'}
+  '#live-buses':'Live buses','#buses':'Buses','#bus-drivers':'Bus drivers','#bus-routes':'Bus routes'}
 const info={
   'Bus drivers':'Register dedicated drivers, manage account access and schedule a departure.',
   Overview:'Monitor bookings, collected fares and outstanding reviews.',
@@ -261,6 +262,8 @@ export function Dashboard({access,initial,logout}) {
       </>}
       {page==='Live rides'?
         <LiveRides key={route.filter} access={access} initialId={route.filter} logout={logout}/>:
+        page==='Live buses'?
+        <LiveBuses access={access} logout={logout}/>:
         page==='Bus payroll'?
         <BusPayroll access={access} logout={logout} showDrivers={()=>navigate('Bus drivers')}/>:
         page==='Driver rewards'?

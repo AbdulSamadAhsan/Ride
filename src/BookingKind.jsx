@@ -1,4 +1,4 @@
-import {BusFront,CarFront,Clock3,Handshake,Package,UsersRound} from 'lucide-react'
+import {ArrowLeftRight,BusFront,CarFront,Clock3,Handshake,Package,UsersRound} from 'lucide-react'
 import './booking-kind.css'
 
 const choices=[
@@ -17,11 +17,16 @@ export function BookingKind({value,onChange,disabled}) {
         disabled={disabled} onClick={()=>onChange(id)}>
         <Icon size={20} aria-hidden/><span>{title}</span>
       </button>)}
+    <button className="round-kind" type="button" aria-pressed={value==='roundTrip'} disabled={disabled}
+      onClick={()=>onChange('roundTrip')} aria-label="Round trip">
+      <ArrowLeftRight size={18} aria-hidden/> Round trip <span>· Same driver both ways</span>
+    </button>
   </div>
 }
 
 export const bookingHint={
   ride:'Book a ride in Pakistan now or schedule ahead.',
+  roundTrip:'Enter your outward route. Choose your return time at checkout.',
   bid:'Offer 80–120% of the fare and review driver counteroffers.',
   pool:'Share a pickup and destination. Both bookings save 20%.',
   rental:'Choose a route, then book a vehicle for 1–9 hours.',

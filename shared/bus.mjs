@@ -1,6 +1,9 @@
 import {randomBytes,randomInt} from 'node:crypto'
 import {applyBusCommission,changePayroll,driverPayroll,payrollActions,payrollView} from './bus-payroll.mjs'
-import {freshFix} from './arrival.mjs'
+import {busRefund} from './top-ups.mjs'
+import {walletState} from './totals.mjs'
+import {seatFare,validSegments} from './bus-fares.mjs'
+import {freshFix,sharingLead} from './arrival.mjs'
 import {pickupEstimate,revokeLocation,trackingSession,updateLocation} from './bus-tracking.mjs'
 import {isPakistanPoint} from './region.mjs'
 import {audit} from './audit.mjs'
@@ -11,10 +14,10 @@ import {pauseOffers} from './live-dispatch.mjs'
 import {reservedNext} from './next-ride.mjs'
 
 const minute=60000
-const admin=[...payrollActions,'adminBusTrips','saveBus','saveBusTrip','cancelBusTrip','advanceBusTrip']
+const admin=[...payrollActions,'adminLiveBuses','adminBusTrips','saveBus','saveBusTrip','cancelBusTrip','advanceBusTrip']
 const driver=['driverBusTrips','busLocation','startBusTrip','boardBus','nextBusStop']
 const rider=['busTickets','bookBus','cancelBusTicket']
-const reads=['adminBusPayroll','busSchedule','busTickets','driverBusTrips','adminBusTrips']
+const reads=['adminLiveBuses','adminBusPayroll','busSchedule','busTickets','driverBusTrips','adminBusTrips']
 export const busActions=[...admin,...driver,...rider,'busSchedule']
 const validId=value=>typeof value==='string' && /^[a-f0-9]{24}$/.test(value)
 const validToken=value=>typeof value==='string' && /^[a-f0-9]{64}$/.test(value)
@@ -24,7 +27,8 @@ const end=trip=>stamp(trip,trip.stops.length-1)
 const running=trip=>trip.status==='boarding'
 const published=trip=>trip.status==='scheduled'||running(trip)
 const order=(a,b)=>a.departsAt-b.departsAt
-const expired=(trip,time)=>trip.status==='scheduled' && time>trip.departsAt+120*minute
+const boardingCutoff=trip=>trip.departsAt+120*minute
+const expired=(trip,time)=>trip.status==='scheduled' && time>boardingCutoff(trip)
 const clean=(s,n)=>typeof s==='string' && !/[\x00-\x1f\x7f-\x9f]/.test(s) &&
   between(s.trim().length,2,n) ? s.trim().replace(/\s+/g,' ') : ''
 const conflict=error=>({error,status:409})
@@ -46,11 +50,28 @@ function taken(trip) {
 // private driver identifiers out of route searches and other users' tickets.
 function routeView(trip) {
   const {id,revision,name,city,capacity,fareCents,departsAt,stops,status,stopIndex}=trip
-  return {id,revision,name,city,capacity,fareCents,departsAt,stops,status,stopIndex}
+  return {id,revision,name,city,capacity,fareCents,departsAt,stops,status,stopIndex,
+    ...(trip.segmentCents && {segmentCents:trip.segmentCents})}
 }
+// Live fleet coordinates require an active driver session and explicit
+// consent from the sharing client. Manifests never carry GPS positions.
+function liveBuses(trips,identity,now) {
+  const visible=trips.filter(t=>running(t) || (t.status==='scheduled' && now>=t.departsAt-sharingLead))
+  return {now,trips:visible.sort(order).map(trip=>{
+    const {id,revision,city,name,stops,status,stopIndex,departsAt,driverName,plate,capacity}=trip
+    const item={id,revision,city,name,stops,status,stopIndex,departsAt,driverName,plate,capacity}
+    if(trip.shareWithFleet===true && freshFix(trip.busPosition,now) &&
+       identity.canTrackBus(trip.driverHash,trip.locationSession)) {
+      const {lat,lon,at,accuracy}=trip.busPosition
+      item.busPosition={lat,lon,at,accuracy}
+    }
+    return item
+  })}
+}
+
 function manifestTicket(ticket) {
-  const {id,from,to,seats,name,totalCents,status,bookedAt,paidAt,cancelledAt}=ticket
-  return {id,from,to,seats,name,totalCents,status,bookedAt,paidAt,cancelledAt}
+  const {id,from,to,seats,name,totalCents,status,bookedAt,paidAt,cancelledAt,walletPaidCents,walletRefundedAt}=ticket
+  return {id,from,to,seats,name,totalCents,status,bookedAt,paidAt,cancelledAt,walletPaidCents,walletRefundedAt}
 }
 function myTicket(trip,ticket,identity,time) {
   const active=published(trip) && (ticket.status==='booked' || ticket.status==='boarded')
@@ -60,18 +81,28 @@ function myTicket(trip,ticket,identity,time) {
     ...(active && ticket.status==='booked' && {pickupEta:pickupEstimate(trip,ticket.from,position)}),...(ticket.status==='booked' && {code:ticket.code}),
     trip:{...routeView(trip),plate:trip.plate,driverName:trip.driverName}}
 }
-function manifest(trip,owner,time,session) {
+// The original driver screen treats every ticket total as cash to collect.
+// Keep an already-open tab safe until it refreshes to the wallet-aware UI.
+function cashTicket(ticket) {
+  const {walletPaidCents=0,walletRefundedAt,...view}=manifestTicket(ticket)
+  return {...view,totalCents:view.totalCents-walletPaidCents}
+}
+function manifest(trip,owner,time,session,walletTickets) {
+  const cashOnly=!owner && !walletTickets
+  const tickets=trip.tickets.map(cashOnly?cashTicket:manifestTicket)
   return {...routeView(trip),plate:trip.plate,driverName:trip.driverName,...(owner
-    ? {driverId:trip.driverId,busId:trip.busId,busRevision:trip.busRevision}
+    ? {driverId:trip.driverId,busId:trip.busId,busRevision:trip.busRevision,
+      ...(trip.repeat && {repeat:trip.repeat}),...(trip.series && {series:trip.series})}
     : {locationVersion:trip.locationVersion??0,sharingLocation:freshFix(trip.busPosition,time),
       ...(trip.locationSession && trip.locationSession!==session && {locationOnOtherDevice:true})}),
-    tickets:trip.tickets.map(manifestTicket),
-    collectedCents:trip.tickets.reduce((sum,t)=>sum+(t.paidAt?t.totalCents:0),0)}
+    tickets,
+    walletCollectedCents:tickets.reduce((sum,t)=>sum+(t.paidAt?t.walletPaidCents??0:0),0),
+    collectedCents:tickets.reduce((sum,t)=>sum+(t.paidAt?t.totalCents:0),0)}
 }
-function overview(trips,buses,role,identity,time,office) {
+function overview(trips,buses,role,identity,time,office,walletTickets) {
   if(role==='admin') {
     const active=new Set(identity.map(driver=>driver.id))
-    return {now:time,trips:trips.map(t=>manifest(t,true)).sort(order),
+    return {now:time,scheduleVersion:2,trips:trips.map(t=>manifest(t,true)).sort(order),
       buses:buses.map(({id,revision,plate,capacity,driverId,driverName})=>({
         id,revision,plate,capacity,driverId,driverName,
         ...(driverId && !active.has(driverId) && {driverUnavailable:true}),
@@ -81,7 +112,7 @@ function overview(trips,buses,role,identity,time,office) {
   if(role==='driver') {
     const session=trackingSession(identity.sessionHash)
     return {now:time,...driverPayroll(office,identity,time),trips:trips.filter(t=>t.status!=='draft' && t.driverHash===identity.owner)
-      .map(t=>manifest(t,false,time,session)).sort(order),
+      .map(t=>manifest(t,false,time,session,walletTickets)).sort(order),
       buses:buses.filter(b=>b.driverHash===identity.owner).map(({plate,capacity})=>({plate,capacity}))}
   }
   if(role==='rider')return {now:time,tickets:trips.flatMap(trip=>trip.tickets
@@ -120,11 +151,43 @@ function saveBus(buses,trips,input,drivers) {
   return {changed:true}
 }
 
+// Expand a series in a single conditional write. Validate every date,
+// including collisions against existing departures, before publishing any.
 function save(trips,buses,input,drivers,time) {
+  if(input?.repeat===undefined)return saveOne(trips,buses,input,drivers,time)
+  const {frequency,count}=input.repeat??{}
+  const days=frequency==='daily'?1:frequency==='weekly'?7:0
+  const step=days*86400000
+  if(!days || !between(count,2,30) || !Number.isSafeInteger(input.departsAt) ||
+     input.departsAt+(count-1)*step>time+180*86400000)
+    return invalid('Choose 2–30 daily or weekly departures within the next 180 days.')
+  const old=trips.find(t=>t.id===input.id)
+  if(old && old.status!=='draft')return conflict('Duplicate a departure to create a new series.')
+  if(input.status==='draft') {
+    const result=saveOne(trips,buses,input,drivers,time)
+    if(result.changed)trips.find(t=>t.id===input.id).repeat={frequency,count}
+    return result
+  }
+  const draft=trips.slice()
+  const seriesId=randomBytes(12).toString('hex')
+  for(let i=0;i<count;i++) {
+    const occurrence=i===0?input:{...input,id:randomBytes(12).toString('hex'),revision:0,departsAt:input.departsAt+i*step}
+    const result=saveOne(draft,buses,occurrence,drivers,time)
+    if(!result.changed)return {...result,error:'Departure '+(i+1)+' of '+count+' · '+result.error}
+    draft.find(t=>t.id===occurrence.id).series={id:seriesId,frequency,count,number:i+1}
+  }
+  trips.splice(0,trips.length,...draft)
+  return {changed:true}
+}
+
+function saveOne(trips,buses,input,drivers,time) {
   if(!validId(input?.id) || !between(input.revision,0,Number.MAX_SAFE_INTEGER) ||
     !['draft','scheduled'].includes(input.status))return invalid('Check the departure details.')
   const old=trips.find(t=>t.id===input.id)
   if((old?.revision??0)!==input.revision)return conflict('Departure changed. Refresh the schedule and try again.')
+  // Older open admin tabs do not know how to preserve these settings.
+  if(input.scheduleVersion!==2 && ((old?.segmentCents && !input.segmentCents) || (old?.repeat && !input.repeat)))
+    return conflict('Reload the admin panel before changing stop fares or recurring departures.')
   if(old && (old.tickets.length || !['draft','scheduled'].includes(old.status)))
     return conflict('This departure is locked. Duplicate it to schedule a new one.')
   const {id,status,capacity,fareCents,departsAt}=input
@@ -134,6 +197,7 @@ function save(trips,buses,input,drivers,time) {
   if(!between(departsAt,1,time+180*24*60*minute) || (status==='scheduled' && departsAt<=time))
     return invalid('Choose a future departure within 180 days.')
   if(!Array.isArray(input.stops) || !between(input.stops.length,2,20))return invalid('Add 2–20 stops.')
+  if(!validSegments(input))return invalid('Enter at least Rs 1 for each segment. The prices must add up to the full route fare.')
   const stops=[]
   for(const stop of input.stops) {
     const name=clean(stop?.name,80), minutes=stop?.minutes
@@ -162,6 +226,8 @@ function save(trips,buses,input,drivers,time) {
   if(bus && capacity!==bus.capacity && !(unchangedLegacy && capacity<bus.capacity))
     return conflict('The seat count must match the registered bus. Select it from Registered bus.')
   const next={id,status,revision:input.revision+1,name,city,plate:unchangedLegacy?plate:bus?.plate??plate,capacity,fareCents,departsAt,stops,stopIndex:0,tickets:[],
+    ...(input.segmentCents && {segmentCents:input.segmentCents}),
+    ...(old?.series && {series:old.series}),
     ...(bus && !unchangedLegacy && {busId:bus.id,busRevision:bus.revision}),
     driverId:assigned?.id??'',driverName:assigned?.name??'',driverHash:assigned?.owner}
   if(status==='scheduled' && trips.some(t=>t!==old && published(t) &&
@@ -172,24 +238,38 @@ function save(trips,buses,input,drivers,time) {
   return {changed:true}
 }
 
-function cancel(ticket,time) {
+function refundWallet(ticket,time,office) {
+  if(!ticket.walletPaidCents || ticket.walletRefundedAt || ticket.paidAt)return
+  const debit=office.topUps.find(t=>t.method==='bus' && t.ticketId===ticket.id && t.profile===ticket.profile)
+  if(!debit || -debit.amountCents!==ticket.walletPaidCents)throw new Error('Missing bus ticket debit')
+  delete debit.autoRefundAt
+  office.topUps.unshift(busRefund(debit,time))
+  ticket.walletRefundedAt=time
+}
+
+function cancel(ticket,time,office) {
+  refundWallet(ticket,time,office)
   ticket.status='cancelled'
   ticket.cancelledAt=time
   delete ticket.code
   delete ticket.attempts
 }
 
-function book(trip,body,identity,office,time) {
+function book(trip,body,identity,office,time,available) {
   const {from,to,seats,expectedTotalCents,requestId,revision}=body
   if(!validToken(requestId) || !between(from,0,trip.stops.length-2) || !between(to,from+1,trip.stops.length-1) ||
       !Array.isArray(seats) || !between(seats.length,1,6) || new Set(seats).size!==seats.length ||
       seats.some(s=>!between(s,1,trip.capacity)))return invalid('Choose two stops in route order and 1–6 available seats.')
   const sorted=seats.slice().sort((a,b)=>a-b)
-  const totalCents=trip.fareCents*seats.length
+  const totalCents=seatFare(trip,from,to)*seats.length
   if(expectedTotalCents!==totalCents || trip.revision!==revision)return conflict('The schedule or price changed. Review this departure again.')
+  const {useWallet=false,expectedWalletCents=0}=body
+  if(typeof useWallet!=='boolean' || (useWallet?!between(expectedWalletCents,1,totalCents):expectedWalletCents!==0))
+    return invalid('Choose cash or confirm the wallet payment.')
   const mine=trip.tickets.filter(t=>t.profile===identity.profile)
   const prior=mine.find(t=>t.requestId===requestId)
-  if(prior)return prior.from===from && prior.to===to && prior.seats.join()===sorted.join()
+  if(prior)return prior.from===from && prior.to===to && prior.seats.join()===sorted.join() &&
+    (prior.walletPaidCents??0)===expectedWalletCents
     ? {ticket:myTicket(trip,prior)} : conflict('This request was used for another ticket.')
   if(!published(trip) || trip.stopIndex>from || stamp(trip,from)<=time)
     return conflict('Booking has closed for this stop.')
@@ -198,10 +278,19 @@ function book(trip,body,identity,office,time) {
   if(mine.some(t=>t.status!=='cancelled'))return conflict('You already have a ticket for this departure. Check My tickets.')
   const occupied=new Set(taken(trip).slice(from,to).flat())
   if(seats.some(s=>occupied.has(s)))return conflict('One of those seats was just booked. Choose an available seat.')
+  const walletPaidCents=useWallet?Math.min(totalCents,available):0
+  if(walletPaidCents!==expectedWalletCents)return conflict('Your wallet balance changed. Review your payment again.')
   let code
   do {code=String(randomInt(100000,1000000))} while(trip.tickets.some(t=>t.code===code))
   const ticket={id:randomBytes(12).toString('hex'),profile:identity.profile,name:label(identity.name,'Rider'),
     from,to,seats:sorted,requestId,totalCents,status:'booked',bookedAt:time,code}
+  if(walletPaidCents) {
+    ticket.walletPaidCents=walletPaidCents
+    const entries=office.topUps??=[]
+    entries.unshift({id:randomBytes(16).toString('hex'),profile:identity.profile,method:'bus',ticketId:ticket.id,
+      reference:'Bus #'+ticket.id.slice(0,8).toUpperCase(),amountCents:-walletPaidCents,status:'confirmed',
+      createdAt:time,reviewedAt:time,...(!running(trip) && {autoRefundAt:boardingCutoff(trip)})})
+  }
   trip.tickets.push(ticket)
   return {changed:true,ticket:myTicket(trip,ticket)}
 }
@@ -209,9 +298,9 @@ function book(trip,body,identity,office,time) {
 function board(trip,body,time,office) {
   const ticket=trip.tickets.find(t=>t.id===body.ticketId)
   if(!ticket)return {error:'Ticket not found on this bus.',status:404}
-  if(ticket.totalCents!==body.cashCents)return invalid('Confirm the exact cash fare shown on the ticket.')
+  if(ticket.totalCents-(ticket.walletPaidCents??0)!==body.cashCents)return invalid('Confirm the exact cash fare shown on the ticket.')
   if(typeof body.code!=='string' || !/^\d{6}$/.test(body.code))return invalid('Enter the six-digit boarding code.')
-  if(ticket.paidAt)return conflict('Cash was already recorded for this ticket.')
+  if(ticket.paidAt)return conflict('This ticket was already boarded.')
   if(!running(trip) || ticket.status!=='booked' || ticket.from!==trip.stopIndex)
     return conflict('This ticket is not available for boarding at the current stop.')
   if(ticket.attempts?.until>time && ticket.attempts.count>=5)
@@ -229,11 +318,12 @@ function board(trip,body,time,office) {
   return {changed:true}
 }
 
-function advance(trip,body,time) {
+function advance(trip,body,time,office) {
   if(!running(trip) || body.stopIndex!==trip.stopIndex)return conflict('The stop changed. Refresh your departure.')
   if(time<stamp(trip,trip.stopIndex))return conflict('Wait until the scheduled time at the current stop.')
   for(const t of trip.tickets) {
     if(t.status==='booked' && t.from===trip.stopIndex) {
+      refundWallet(t,time,office)
       t.status='missed'
       delete t.code
       delete t.attempts
@@ -249,7 +339,7 @@ function advance(trip,body,time) {
   return {changed:true}
 }
 
-function change(snapshot,trips,buses,body,role,identity,time) {
+function change(snapshot,trips,buses,body,role,identity,time,available) {
   const {action,id}=body
   if(action==='saveBus')return saveBus(buses,trips,body.bus,identity)
   if(action==='saveBusTrip')return save(trips,buses,body.trip,identity,time)
@@ -260,14 +350,14 @@ function change(snapshot,trips,buses,body,role,identity,time) {
       if(!ticket)continue
       if(ticket.status==='cancelled')return {ticket:myTicket(trip,ticket)}
       if(ticket.status!=='booked' || stamp(trip,ticket.from)<=time)return conflict('This ticket can no longer be cancelled.')
-      cancel(ticket,time)
+      cancel(ticket,time,snapshot.office)
       return {changed:true,ticket:myTicket(trip,ticket)}
     }
     return {error:'Ticket not found.',status:404}
   }
   const trip=trips.find(t=>t.id===id)
   if(!trip || (role==='rider' && trip.status==='draft'))return missing()
-  if(action==='bookBus')return book(trip,body,identity,snapshot.office,time)
+  if(action==='bookBus')return book(trip,body,identity,snapshot.office,time,available)
   if(role==='driver' && (trip.status==='draft' || trip.driverHash!==identity.owner))return missing()
   const otherDuty=()=>trips.some(t=>t!==trip && running(t) &&
     (t.driverHash===trip.driverHash || plateId(t.plate)===plateId(trip.plate))) ||
@@ -282,14 +372,14 @@ function change(snapshot,trips,buses,body,role,identity,time) {
      trip.tickets.length!==body.expectedTicketCount)return conflict('The passenger list changed. Refresh before continuing.')
   if(action==='cancelBusTrip') {
     if(body.revision!==trip.revision || !['draft','scheduled','boarding'].includes(trip.status) || trip.tickets.some(t=>t.paidAt))
-      return conflict('Refresh the departure. A bus with recorded cash cannot be cancelled.')
+      return conflict('Refresh the departure. A bus with boarded passengers cannot be cancelled.')
     trip.status='cancelled'
     revokeLocation(trip)
     trip.revision++
-    for(const ticket of trip.tickets)if(ticket.status==='booked')cancel(ticket,time)
+    for(const ticket of trip.tickets)if(ticket.status==='booked')cancel(ticket,time,snapshot.office)
     return {changed:true}
   }
-  if(action==='advanceBusTrip')return advance(trip,body,time)
+  if(action==='advanceBusTrip')return advance(trip,body,time,snapshot.office)
   if(action==='startBusTrip') {
     if(trip.status!=='scheduled' || body.revision!==trip.revision)return conflict('Refresh the departure before opening boarding.')
     if(time<trip.departsAt-30*minute)
@@ -297,22 +387,31 @@ function change(snapshot,trips,buses,body,role,identity,time) {
     if(otherDuty())
       return conflict('Finish the current ride or bus journey before starting another one.')
     pauseOffers(snapshot,identity.owner,trip.id)
+    // Once boarding opens, a paid ticket stays debited until cancellation
+    // or a missed pickup, even if the journey lasts more than two hours.
+    const tickets=new Set(trip.tickets.filter(t=>t.walletPaidCents).map(t=>t.id))
+    if(tickets.size)for(const t of snapshot.office.topUps??[])
+      if(t.method==='bus' && tickets.has(t.ticketId))delete t.autoRefundAt
     trip.status='boarding'
     trip.stopReportedAt=time
     return {changed:true}
   }
   if(action==='boardBus')return board(trip,body,time,snapshot.office)
-  if(action==='nextBusStop')return advance(trip,body,time)
+  if(action==='nextBusStop')return advance(trip,body,time,snapshot.office)
   return invalid('Unknown bus action.')
 }
 
-export async function handleBus({body,request,accounts,read,write,now,fail,reply}) {
+export async function handleBus({body,request,accounts,read,write,now,fail,reply,matchingRides}) {
   const {action,token,riderId,riderKey}=body
   const role=admin.includes(action)?'admin':driver.includes(action)?'driver':rider.includes(action)?'rider':'public'
   const writing=!reads.includes(action)
   for(let attempt=0;attempt<6;attempt++) {
     let identity
-    if(role==='admin') {
+    if(action==='adminLiveBuses') {
+      identity=await accounts.authorize('admin',body,request)
+      if(identity instanceof Response)return identity
+      if(identity?.staffRole || typeof identity?.canTrackBus!=='function')return fail('Fleet owner access required.',403)
+    } else if(role==='admin') {
       identity=await accounts.busDrivers(body,request)
       if(identity instanceof Response)return identity
     } else if(role!=='public') {
@@ -336,16 +435,22 @@ export async function handleBus({body,request,accounts,read,write,now,fail,reply
       trip.status='cancelled'
       revokeLocation(trip)
       trip.revision++
-      for(const ticket of trip.tickets)if(ticket.status==='booked')cancel(ticket,trip.departsAt+120*minute)
+      for(const ticket of trip.tickets)if(ticket.status==='booked')cancel(ticket,boardingCutoff(trip),snapshot.office)
     }
+    if(action==='adminLiveBuses')return reply(liveBuses(trips,identity,time))
     const payroll=payrollActions.includes(action)
-    const view=()=>payroll?payrollView(snapshot.office,identity,time):overview(trips,buses,role,identity,time,snapshot.office)
+    const view=()=>payroll?payrollView(snapshot.office,identity,time):overview(trips,buses,role,identity,time,snapshot.office,body.walletTickets===true)
     if(!writing)return reply(view())
+    let available=0
     if(action==='bookBus') {
       const trip=trips.find(t=>t.id===body.id && published(t))
       if(trip && !await accounts.busDriverActive(trip.driverHash))return fail('This driver is unavailable. Choose another departure.',409)
+      if(body.useWallet===true) {
+        const records=await matchingRides(read,{action:'riderHistory',owner:identity.owner,profile:identity.profile},snapshot)
+        available=walletState(records,time,snapshot.office?.topUps,identity.profile).walletBalanceCents
+      }
     }
-    const result=payroll?changePayroll(snapshot,identity,body,time):change(snapshot,trips,buses,body,role,identity,time)
+    const result=payroll?changePayroll(snapshot,identity,body,time):change(snapshot,trips,buses,body,role,identity,time,available)
     if(result.changed) {
       const office=snapshot.office??={cases:[],payments:[]}
       office.busTrips=trips

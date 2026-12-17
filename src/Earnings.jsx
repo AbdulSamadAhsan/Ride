@@ -15,6 +15,7 @@ export function DriverEarnings({amounts, paid=false,subtotalCents,offer=false}) 
     {amounts?.gstCents !== undefined && <div><dt>Driver GST · {amounts.gstPercent}%</dt><dd>−{money(amounts.gstCents)}</dd></div>}
     {amounts?.insuranceCents !== undefined && <div><dt>Driver insurance · {amounts.insurancePercent}%</dt><dd>−{money(amounts.insuranceCents)}</dd></div>}
     {amounts?.airportCents !== undefined && <div><dt>Driver airport fee · {amounts.airportPercent}%</dt><dd>{amounts.airportCents > 0 && '−'}{money(amounts.airportCents)}</dd></div>}
+    {!!amounts?.returnWaitCents && <div><dt>Return wait</dt><dd>+{money(amounts.returnWaitCents)}</dd></div>}
     {!!amounts?.waitingCents && <div><dt>Pickup waiting</dt><dd>+{money(amounts.waitingCents)}</dd></div>}
     {!!amounts?.tipCents && <div><dt>{tr('Driver tip')}{amounts.driverTipPercent && ' · '+amounts.driverTipPercent+'% '+tr('share')}</dt><dd>+{money(amounts.tipCents)}</dd></div>}
     {!!amounts?.bonusCents && <div><dt>Ride bonus</dt><dd>+{money(amounts.bonusCents)}</dd></div>}
@@ -26,7 +27,7 @@ export function DriverEarnings({amounts, paid=false,subtotalCents,offer=false}) 
 }
 
 export function EarningsSummary({rides,ratings,totals}) {
-  const {count,bonusCents,fareCents,tipCents,feeCents,driverGstCents,driverInsuranceCents,driverAirportCents,waitingCents,netCents} = totals ?? paidTotals(rides)
+  const {count,bonusCents,fareCents,tipCents,feeCents,driverGstCents,driverInsuranceCents,driverAirportCents,waitingCents,returnWaitCents,netCents} = totals ?? paidTotals(rides)
   return <section className="earnings-summary" aria-label="Earnings for rides in this history">
     <div>
       <span>Net earnings</span>
@@ -38,6 +39,7 @@ export function EarningsSummary({rides,ratings,totals}) {
     {driverGstCents>0 && <div><span>Driver GST</span><b>−{money(driverGstCents)}</b></div>}
     {driverInsuranceCents>0 && <div><span>Driver insurance</span><b>−{money(driverInsuranceCents)}</b></div>}
     {driverAirportCents>0 && <div><span>Driver airport fees</span><b>−{money(driverAirportCents)}</b></div>}
+    {!!returnWaitCents && <div><span>Return wait</span><b>+{money(returnWaitCents)}</b></div>}
     {!!waitingCents && <div><span>Pickup waiting</span><b>+{money(waitingCents)}</b></div>}
     {!!tipCents && <div><span>Wallet tips</span><b>+{money(tipCents)}</b></div>}
     {!!bonusCents && <div><span>Ride bonuses</span><b>+{money(bonusCents)}</b></div>}

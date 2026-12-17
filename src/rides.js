@@ -79,19 +79,23 @@ export function samePlan(a, b) {
     && routePoints(a).every((p,i)=>p.lon === target[i].lon && p.lat === target[i].lat)
 }
 
-export function tripCalendar(plan) {
+export function tripCalendar(plan,returnAt) {
   if (!plan.when) return ''
+  const turnaround=returnAt && plan.stops?.at(-1)
+  const end=turnaround ? returnAt+estimateTrip([turnaround,plan.pickup]).minutes*60000
+    : plan.when+estimateTrip(routePoints(plan)).minutes*60000
   const date = (when) => new Date(when).toISOString().replace(/[-:]|\.\d{3}/g, '')
   const safe = (s) => s.replace(/\\/g, '\\\\').replace(/[\r\n]+/g, ' ').replace(/([,;])/g, '\\$1')
   const content = [
     'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Roam//Trip Planner//EN', 'BEGIN:VEVENT',
     'UID:' + plan.when + '-' + routePoints(plan).map(p=>p.lat+'_'+p.lon).join('-') + '@roam.local',
     'DTSTAMP:' + date(Date.now()), 'DTSTART:' + date(plan.when),
-    'DTEND:' + date(plan.when + estimateTrip(routePoints(plan)).minutes * 60000),
-    'SUMMARY:Planned ride to ' + safe(plan.dropoff.name),
+    'DTEND:' + date(end),
+    turnaround ? 'SUMMARY:Round trip to '+safe(turnaround.name) : 'SUMMARY:Planned ride to ' + safe(plan.dropoff.name),
     'LOCATION:' + safe(plan.pickup.name + ', ' + plan.pickup.address),
     'DESCRIPTION:' + safe('Pickup at ' + timeLabel(plan.when) + '. '
       + (plan.stops?.length ? 'Via ' + plan.stops.map(p=>p.name).join(' → ') + '. ' : '')
+      + (turnaround ? 'Return from '+turnaround.name+' at '+timeLabel(returnAt)+'. ' : '')
       + 'Reminder only. Check your booking in Roam.'),
     'BEGIN:VALARM', 'TRIGGER:-PT15M', 'ACTION:DISPLAY', 'DESCRIPTION:Check your ride',
     'END:VALARM', 'END:VEVENT', 'END:VCALENDAR', '',

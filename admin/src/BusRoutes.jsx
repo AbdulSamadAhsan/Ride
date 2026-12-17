@@ -4,11 +4,12 @@ import {
   Plus, RefreshCw, Search, SquareCheck, Trash2, UserRoundPlus,
 } from 'lucide-react'
 import { pickupFields, pickupTimestamp } from '../../shared/pakistan-time.mjs'
+import { fareRange, seatFare } from '../../shared/bus-fares.mjs'
 import { AccessError, busTrips } from './client.js'
 import { Dialog } from './Dialog.jsx'
 import { BusStopLocation, stopCoordinates } from './BusStopLocation.jsx'
 import { RegisterDriver } from './RegisterDriver.jsx'
-import { busDriverGroups, busDriverRef, day, matches, money, ref, stamp, time } from './model.js'
+import { busDriverGroups, busDriverRef, day, matches, money, ref, stamp, sum, time } from './model.js'
 import './bus-routes.css'
 
 const statuses={boarding:'Boarding',scheduled:'Scheduled',draft:'Draft',completed:'Completed',cancelled:'Cancelled'}
@@ -18,6 +19,69 @@ const active=t=>t.status==='scheduled'||t.status==='boarding'
 const editable=t=>t.status==='draft'||(t.status==='scheduled'&&!t.tickets.length)
 const cancellable=t=>(active(t)||t.status==='draft')&&!t.collectedCents
 const stopTime=(t,stop)=>t.departsAt+stop.minutes*60_000
+const weekday=new Intl.DateTimeFormat('en-GB',{weekday:'short',day:'numeric',month:'short',year:'numeric',timeZone:'Asia/Karachi'})
+const seriesLabel=trip=>{
+  const series=trip.series??trip.repeat
+  if(!series)return ''
+  const kind=series.frequency==='daily'?'Daily':'Weekly'
+  return kind+' · '+(series.number?series.number+' of '+series.count:series.count+' departures')
+}
+
+function datesFor(form,when) {
+  const count=Number(form.count)
+  if(!form.frequency||!Number.isSafeInteger(when)||!Number.isInteger(count)||count<2||count>30)return []
+  const interval=form.frequency==='daily'?day:7*day
+  return Array.from({length:count},(_,i)=>when+i*interval)
+}
+
+function RepeatFields({form,field,dates,now}) {
+  return <>
+    <label className={form.frequency?'':'bus-choice'}>Repeat departure
+      <select {...field('frequency')}>
+        <option value="">Once</option>
+        <option value="daily">Daily</option>
+        <option value="weekly">Weekly</option>
+      </select>
+    </label>
+    {form.frequency&&<label>Total departures<input type="number" inputMode="numeric" min={2} max={30}
+      required {...field('count')}/></label>}
+    {dates.length>0&&(dates.at(-1)>now+180*day?
+      <p className="bus-choice form-error" role="alert">The last departure must be within 180 days. Choose an earlier date or fewer departures.</p>:
+      <details className="bus-choice bus-series">
+        <summary>{dates.length} departures at {time(dates[0])} PKT
+          <span>{weekday.format(dates[0])} – {weekday.format(dates.at(-1))}</span>
+        </summary>
+        <ol>{dates.map(date=><li key={date}>{weekday.format(date)}</li>)}</ol>
+      </details>)}
+  </>
+}
+
+function fareLabel(trip) {
+  const {minCents,maxCents}=fareRange(trip)
+  return minCents===maxCents?money(maxCents):money(minCents)+' – '+money(maxCents)
+}
+
+// Match prices to ordered pairs of stops, not list positions. A new
+// connection created by moving or removing a stop requires its own price.
+const edges=stops=>stops.slice(1).map((stop,i)=>stops[i].uid+'-'+stop.uid)
+const toCents=amount=>Math.round(Number(amount)*100)
+
+function SegmentFields({form,update,fareCents,complete}) {
+  const {stops,prices}=form
+  const place=i=>stops[i].name.trim()||'Stop '+(i+1)
+  return <section className="bus-segments" aria-label="Stop-to-stop prices">
+    <h3>Stop-to-stop prices</h3>
+    <p>Enter a fare per seat for each stretch. Riders pay the sum of the fares between their pickup and drop-off.</p>
+    {edges(stops).map((key,i)=><label key={key}>
+      <span><bdi>{place(i)}</bdi> <ArrowRight size={15} aria-label="to"/> <bdi>{place(i+1)}</bdi></span>
+      <span>Rs<input type="number" inputMode="decimal" step=".01" min={1} max={100000} required
+        aria-label={'Fare from stop '+(i+1)+' to stop '+(i+2)+' (Rs)'} value={prices[key]??''}
+        onChange={e=>update({prices:{...prices,[key]:e.target.value}})}/></span>
+    </label>)}
+    <div aria-live="polite"><span>Full route per seat</span><strong>{complete?money(fareCents):'—'}</strong></div>
+    {complete&&fareCents>10000000&&<p className="form-error">The full route fare cannot exceed Rs 100,000 per seat.</p>}
+  </section>
+}
 
 function Status({value}) {
   return <span className={'status s-'+(colors[value]??value)}>{statuses[value]??ticketStatus[value]}</span>
@@ -45,12 +109,16 @@ function initialTrip({now,buses},trip,copy,driverId,busId) {
       vehicle.busRevision=trip.busRevision
     }
   } else if(driverId)vehicle.driverId=driverId
+  const stops=(trip?.stops??[{name:'',minutes:0},{name:'',minutes:15}]).map(s=>({...s,uid:crypto.randomUUID()}))
+  const repeat=!copy&&trip?.status==='draft'?trip.repeat:undefined
   return {
     id:!copy&&trip ? trip.id : crypto.randomUUID().replaceAll('-','').slice(0,24),
     revision:!copy&&trip ? trip.revision : 0,
     name:trip?.name??'',city:trip?.city??'',...vehicle,fare:trip ? trip.fareCents/100 : '',
     date:dateTime.slice(0,10),time:dateTime.slice(11),
-    stops:(trip?.stops??[{name:'',minutes:0},{name:'',minutes:15}]).map(s=>({...s,uid:crypto.randomUUID()})),
+    frequency:repeat?.frequency??'',count:repeat?.count??2,
+    stops,pricing:trip?.segmentCents?'segments':'flat',
+    prices:trip?.segmentCents?Object.fromEntries(edges(stops).map((key,i)=>[key,trip.segmentCents[i]/100])):{},
   }
 }
 
@@ -60,6 +128,10 @@ function Editor({trip,copy,driverId,busId,feed,submit,busy,close,register}) {
   const published=trip?.status==='scheduled'&&!copy
   const {stops}=form
   const when=pickupTimestamp(form.date,form.time)
+  const dates=datesFor(form,when)
+  const segmentCents=form.pricing==='segments'?edges(stops).map(key=>toCents(form.prices[key])):undefined
+  const complete=segmentCents?.every(cents=>Number.isSafeInteger(cents)&&cents>=100)
+  const fareCents=segmentCents?sum(segmentCents,n=>n):toCents(form.fare)
   const update=change=>{setError('');setForm({...form,...change})}
   const field=key=>({value:form[key],onChange:e=>update({[key]:e.target.value})})
   const editStop=(i,change)=>update({stops:stops.map((s,k)=>k===i ? {...s,...change} : s)})
@@ -83,6 +155,8 @@ function Editor({trip,copy,driverId,busId,feed,submit,busy,close,register}) {
     const route=stops.map(s=>({name:s.name.trim(),minutes:Number(s.minutes),...stopCoordinates(s)}))
     if(form.name.trim().length<2 || form.city.trim().length<2)return setError('Enter the route name and city.')
     if(!Number.isSafeInteger(when))return setError('Choose a departure date and time in Pakistan.')
+    if(form.frequency&&!dates.length)return setError('Choose 2–30 departures, including the first one.')
+    if(dates.at(-1)>feed.now+180*day)return setError('All departures must be within the next 180 days.')
     if(!draft) {
       if(when<=feed.now || when>feed.now+180*day)return setError('Choose a future departure within 180 days.')
       if(!assigned || form.plate.trim().length<2)return setError('Assign a driver and enter the bus number plate before publishing.')
@@ -91,13 +165,17 @@ function Editor({trip,copy,driverId,busId,feed,submit,busy,close,register}) {
       return setError('Use a different name for each stop, with at least two characters.')
     if(route.some((s,i)=>i>0&&s.minutes<=route[i-1].minutes))
       return setError('Each stop must be later than the previous stop. Enter minutes from the first stop.')
+    if(segmentCents&&!complete)return setError('Enter at least Rs 1 for each pair of consecutive stops.')
+    if(fareCents>10000000)return setError('The full route fare cannot exceed Rs 100,000 per seat.')
     try {
       await submit({action:'saveBusTrip',trip:{
         id:form.id,revision:form.revision,status:draft?'draft':'scheduled',name:form.name.trim(),city:form.city.trim(),
         ...(form.busId && {busId:form.busId,busRevision:form.busRevision}),
+        ...(dates.length>0&&{repeat:{frequency:form.frequency,count:dates.length}}),
         plate:form.plate.trim(),driverId:assigned?form.driverId:'',capacity:Number(form.capacity),
-        fareCents:Math.round(Number(form.fare)*100),departsAt:when,stops:route,
-      }},draft?'Draft saved. Only admins can see this departure.':published?'Departure updated.':'Departure published. Riders can now book seats.')
+        fareCents,segmentCents,departsAt:when,stops:route,
+      }},draft?'Draft saved. Only admins can see this departure.':published?'Departure updated.':
+        dates.length?dates.length+' departures published. Riders can now book seats.':'Departure published. Riders can now book seats.')
     } catch(e){setError(e.message)}
   }
   return <Dialog title={copy?'Duplicate departure':trip?'Edit departure':'New departure'} close={close} busy={busy}>
@@ -108,6 +186,8 @@ function Editor({trip,copy,driverId,busId,feed,submit,busy,close,register}) {
           <label>City<input {...field('city')} required minLength={2} maxLength={40} placeholder="e.g. Karachi"/></label>
           <label>Departure date<input type="date" {...field('date')} required/></label>
           <label>Departure time (PKT)<input type="time" {...field('time')} required/></label>
+          {!published&&<RepeatFields {...{form,field,dates}} now={feed.now}/>}
+          {published&&trip.series&&<p className="bus-choice bus-note">{seriesLabel(trip)}. Changes affect this departure only.</p>}
           <label className="bus-choice">Registered bus<select value={form.busId}
             onChange={e=>chooseBus(feed.buses.find(b=>b.id===e.target.value))}>
             <option value="">Enter plate and seats manually</option>
@@ -120,7 +200,12 @@ function Editor({trip,copy,driverId,busId,feed,submit,busy,close,register}) {
             The registered bus changed. {selected?<button type="button" className="link" onClick={()=>chooseBus(selected)}>Use updated bus details</button>:'Select another bus.'}
           </div>}
           <label>Seats<input type="number" inputMode="numeric" readOnly={!!form.busId} {...field('capacity')} required min={1} max={80} placeholder="1–80"/></label>
-          <label>Fare per seat (Rs)<input type="number" inputMode="decimal" {...field('fare')} required min={1} max={100000} step=".01" placeholder="Cash at boarding"/></label>
+          <label>Fare type<select {...field('pricing')}>
+            <option value="flat">Flat fare</option>
+            <option value="segments">Stop to stop</option>
+          </select></label>
+          {segmentCents?<p className="bus-choice bus-note">Set the price for each pair of consecutive stops below the route.</p>:
+            <label className="bus-choice">Fare per seat (Rs)<input type="number" inputMode="decimal" {...field('fare')} required min={1} max={100000} step=".01" placeholder="e.g. 120"/></label>}
           <label>Assigned driver<select {...field('driverId')}>
             <option value="">Choose a driver</option>
             {!!form.driverId&&!assigned&&<option disabled value={form.driverId}>Driver unavailable</option>}
@@ -135,7 +220,7 @@ function Editor({trip,copy,driverId,busId,feed,submit,busy,close,register}) {
         </div>
         {selected&&!changed&&<p className="bus-note">
           {selected.driverUnavailable?'The default driver is unavailable. Choose an active driver.':
-            selected.driverId?'Changing the driver here applies to this departure only.':'Choose a driver for this departure.'}
+            selected.driverId?'Choosing a different driver here keeps the bus’s default assignment.':'Choose a driver for this departure.'}
         </p>}
         <button type="button" className="link" aria-haspopup="dialog" onClick={()=>register(account=>update({driverId:account.id}))}><UserRoundPlus size={16}/>Add bus driver</button>
         {form.driverId&&!assigned&&<p className="bus-note" role="alert">This driver is unavailable. Choose an active driver or check their account in Bus drivers.</p>}
@@ -161,31 +246,53 @@ function Editor({trip,copy,driverId,busId,feed,submit,busy,close,register}) {
         </div>)}
         {stops.length<20&&<button type="button" className="link" onClick={()=>update({stops:[...stops,
           {uid:crypto.randomUUID(),name:'',minutes:Math.min(720,Number(stops.at(-1).minutes)+10)}]})}><Plus size={16}/>Add stop</button>}
-        {!published&&<p className="bus-note">Drafts are private. Publishing opens bookings and assigns this departure to the selected driver.</p>}
+        {segmentCents&&<SegmentFields {...{form,update,fareCents,complete}}/>}
+        {!published&&<p className="bus-note">{dates.length?
+          'Save one private draft or publish all '+dates.length+' departures with the same driver, bus and fares. After publishing, edit or cancel each date separately.':
+          'Drafts are private. Publishing opens bookings and assigns this departure to the selected driver.'}</p>}
         {error&&<p role="alert" className="form-error">{error}</p>}
         <div className="bus-actions">
           {!published&&<button type="submit" className="secondary" value="draft">Save draft</button>}
-          <button type="submit" className="primary" value="publish">{busy?'Saving…':published?'Save changes':'Publish departure'}</button>
+          <button type="submit" className="primary" value="publish">{busy?'Saving…':published?'Save changes':dates.length?'Publish '+dates.length+' departures':'Publish departure'}</button>
         </div>
       </fieldset>
     </form>
   </Dialog>
 }
 
+function Payment({ticket}) {
+  const wallet=ticket.walletPaidCents??0
+  const cash=ticket.totalCents-wallet
+  if(ticket.walletRefundedAt)return <p>Wallet refund · {money(wallet)} · {stamp(ticket.walletRefundedAt)}</p>
+  if(ticket.status==='cancelled'||ticket.status==='missed')return null
+  return <>
+    {wallet>0&&<p>Wallet paid · {money(wallet)}</p>}
+    {cash>0&&<p>{ticket.paidAt?'Cash collected':'Cash due at boarding'} · {money(cash)}</p>}
+    {ticket.paidAt&&<p>Boarded · {stamp(ticket.paidAt)}</p>}
+  </>
+}
+
 function Manifest({trip,now,edit,cancel,advance,close}) {
   const {name,city,status,stops,departsAt,driverName,plate,capacity,fareCents,tickets,collectedCents,stopIndex}=trip
   const ready=status==='boarding' && now>=stopTime(trip,stops[stopIndex])
   const activeTickets=tickets.filter(t=>t.status!=='cancelled'&&t.status!=='missed')
+  const walletCollected=trip.walletCollectedCents??0
+  const walletBooked=sum(tickets,t=>t.status==='booked'?t.walletPaidCents??0:0)
+  const walletRefunded=sum(tickets,t=>t.walletRefundedAt?t.walletPaidCents:0)
   return <Dialog title="Departure details" close={close}>
     <div className="bus-detail">
       <div className="bus-between"><h2>{name}</h2><Status value={status}/></div>
       <p>{city} · {stamp(departsAt)}</p>
       <dl className="facts">
+        {seriesLabel(trip)&&<div><dt>Schedule</dt><dd>{seriesLabel(trip)}</dd></div>}
         <div><dt>Driver</dt><dd>{driverName||'Unassigned'}</dd></div>
         <div><dt>Bus plate</dt><dd>{plate||'Unassigned'}</dd></div>
         <div><dt>Bus capacity</dt><dd>{capacity} seats</dd></div>
-        <div><dt>Fare per seat</dt><dd>{money(fareCents)}</dd></div>
-        <div><dt>Cash collected</dt><dd>{money(collectedCents)}</dd></div>
+        <div><dt>{trip.segmentCents?'Full route per seat':'Fare per seat'}</dt><dd>{money(fareCents)}</dd></div>
+        <div><dt>Cash collected</dt><dd>{money(collectedCents-walletCollected)}</dd></div>
+        {walletCollected>0&&<div><dt>Wallet · boarded</dt><dd>{money(walletCollected)}</dd></div>}
+        {walletBooked>0&&<div><dt>Wallet · awaiting boarding</dt><dd>{money(walletBooked)}</dd></div>}
+        {walletRefunded>0&&<div><dt>Wallet refunds</dt><dd>{money(walletRefunded)}</dd></div>}
       </dl>
       <h3>Route and times</h3>
       <ol className="bus-stops">
@@ -196,6 +303,9 @@ function Manifest({trip,now,edit,cancel,advance,close}) {
             <div><strong>{s.name}</strong>{current&&<span className="status s-confirmed">Boarding</span>}</div>
             {stopCoordinates(s)&&<a className="bus-map-link" href={'https://www.openstreetmap.org/?mlat='+s.lat+'&mlon='+s.lon+'#map=17/'+s.lat+'/'+s.lon} target="_blank" rel="noopener noreferrer">View on map</a>}
             <small>{stamp(stopTime(trip,s))}{i<stops.length-1&&' · '+occupied+' / '+capacity+' seats on next leg'}</small>
+            {trip.segmentCents&&i<stops.length-1&&<span className="bus-leg-price">
+              {money(seatFare(trip,i,i+1))} to {stops[i+1].name}
+            </span>}
           </li>
         })}
       </ol>
@@ -204,7 +314,8 @@ function Manifest({trip,now,edit,cancel,advance,close}) {
       {tickets.map(t=><section key={t.id} className="bus-ticket">
         <div className="bus-between"><strong>{t.name||'Rider'} · {ref(t.id)}</strong><Status value={t.status}/></div>
         <p>{stops[t.from].name} <ArrowRight size={14} aria-label="to"/> {stops[t.to].name}</p>
-        <p>{t.seats.length===1?'Seat':'Seats'} {t.seats.join(', ')} · {money(t.totalCents)} {t.paidAt?'collected':''}</p>
+        <p>{t.seats.length===1?'Seat':'Seats'} {t.seats.join(', ')} · {money(t.totalCents)}</p>
+        <Payment ticket={t}/>
       </section>)}
       <div className="bus-actions">
         <button className="secondary" onClick={()=>edit(true)}><Copy size={16}/>Duplicate</button>
@@ -228,6 +339,7 @@ function Confirm({initial,current,advance,checking,unavailable,busy,close,submit
   const changed=!current||revision!==current.revision||current.status!==initial.status||current.tickets.length!==initial.tickets.length||current.collectedCents!==initial.collectedCents||
     (advance ? current.stopIndex!==stopIndex : !cancellable(current))
   const waiting=current?.tickets.filter(t=>t.from===stopIndex&&t.status==='booked')??[]
+  const refund=sum(advance?waiting:current?.tickets??[],t=>t.status==='booked'?t.walletPaidCents??0:0)
   async function confirm() {
     if(changed||busy||checking||unavailable)return
     const expectedTicketCount=initial.tickets.length
@@ -241,8 +353,10 @@ function Confirm({initial,current,advance,checking,unavailable,busy,close,submit
       <strong>{initial.name} · {stamp(initial.departsAt)}</strong>
       {advance?<p>Leave {stops[stopIndex].name} and {last?'finish the trip at ':'open boarding at '}{stops[stopIndex+1].name}.
         {' '}Any unboarded tickets at this stop will be marked missed. {waiting.length} currently waiting.</p>:
-        <p>This cancels the departure and all remaining reservations. Riders will no longer be able to book it.</p>}
+        <p>This cancels the departure and all remaining reservations. Riders will no longer be able to book it.
+          {initial.series&&' Other dates in this series are unchanged.'}</p>}
       <p>This action cannot be undone.</p>
+      {refund>0&&<p>Roam will return {money(refund)} to riders’ wallets{advance?' for missed tickets at this stop':''}.</p>}
       {checking?<p role="status">Checking the latest bookings…</p>:unavailable&&
         <p className="form-error" role="alert">Couldn’t check bookings. Go back and refresh the passenger list.</p>}
       {(error||changed)&&<p className="form-error" role="alert">{changed?'This departure changed. Close and review it again.':error}</p>}
@@ -339,6 +453,13 @@ export function BusRoutes({access,logout,initialDriverId,initialBusId,showDriver
     setNotice('')
     let recheck=false
     try {
+      // The admin and dispatch sites deploy separately. A previous API
+      // would silently publish only the first date with a flat fare.
+      if(change.action==='saveBusTrip') {
+        if((change.trip.repeat||change.trip.segmentCents)&&feed.scheduleVersion!==2)
+          throw new Error('The schedule service is updating. Refresh Bus routes before saving.')
+        change.trip.scheduleVersion=2
+      }
       const next=await busTrips(access,change)
       if(current!==version.current)return
       setFeed(next)
@@ -400,7 +521,7 @@ export function BusRoutes({access,logout,initialDriverId,initialBusId,showDriver
       </div>:<div className="bus-setup">
         <i><BusFront size={30} aria-hidden/></i>
         <h2>Schedule your first bus</h2>
-        <p>Set the stops, departure time and cash fare per seat. You can save a draft before assigning a bus and driver.</p>
+        <p>Set stops, seat prices and departure times. Save a draft before assigning a bus and driver or publish a daily or weekly schedule.</p>
         <div className="bus-actions">
           <button className="primary" onClick={()=>edit()}><Plus size={17}/>New departure</button>
         </div>
@@ -409,10 +530,11 @@ export function BusRoutes({access,logout,initialDriverId,initialBusId,showDriver
         No departures match your filters.<button className="link" onClick={reset}>Clear filters</button>
       </div>}
       {trips.map(t=><button key={t.id} className="bus-entry" onClick={()=>inspect(t)}>
-        <span><b>{t.name}</b><small>{t.city} · {t.stops.length} stops</small></span>
+        <span><b>{t.name}</b><small>{t.city} · {t.stops.length} stops</small>
+          {seriesLabel(t)&&<small className="bus-series-tag">{seriesLabel(t)}</small>}</span>
         <span><b>{stamp(t.departsAt)}</b><small>{t.stops[0].name} → {t.stops.at(-1).name}</small></span>
         <span><b>{t.driverName||'Unassigned'}</b><small>{t.plate||'No bus assigned'}</small></span>
-        <span><b>{money(t.fareCents)} per seat</b><small>{money(t.collectedCents)} collected</small></span>
+        <span><b>{fareLabel(t)} per seat</b><small>{money(t.collectedCents)} collected</small></span>
         <Status value={t.status}/><ChevronRight size={17}/>
       </button>)}
     </section>

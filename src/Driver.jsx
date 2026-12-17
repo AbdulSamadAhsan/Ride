@@ -1,3 +1,4 @@
+import {beforeReturn,isRoundTrip} from '../shared/round-trip.mjs'
 import {appendProgress,describeProgress,nextProgress,progressKey,readProgress,storeProgress,syncProgress} from './trip-sync.mjs'
 import NoShow from './NoShow.jsx'
 import DriverRewards from './DriverRewards.jsx'
@@ -112,6 +113,8 @@ function RequestCard({ ride:bookedRide, savedUpdates, pending, act, chat, auth, 
   const vehicle = vehicleFor(plan.vehicle,ride.category)
   const reached = ride.reachedStops ?? 0
   const nextStop = status === 'riding' && plan.stops?.[reached]
+  const turnaround = nextStop && isRoundTrip(ride.service) && reached+1===plan.stops.length
+  const awaitingReturn = status==='riding' && beforeReturn(ride.service)
   const estimate = open ? null : estimateTrip(routePoints(plan))
   const scheduled = plan.when !== null && plan.when > Date.now()
   return <article className="dr-card">
@@ -148,10 +151,11 @@ function RequestCard({ ride:bookedRide, savedUpdates, pending, act, chat, auth, 
     {!open && <PickupInfo ride={ride} driver/>}
     {!open && chat && <RideChat role="driver" ride={ride} disabled={pending} {...chat}/>}
     {(estimate || ride.quoteCents !== undefined) && <div className="dr-estimate">
-      <span>{estimate ? 'Estimated ' + estimate.minutes + ' min · ' + estimate.km + ' km' : 'Rider total'}
+      <span>{estimate ? 'Estimated ' + estimate.minutes + ' min · ' + estimate.km + ' km' : isRoundTrip(ride.service) ? 'Travel fare' : 'Rider total'}
         {ride.quoteCommissionCents !== undefined && <small>Rider commission {money(ride.quoteCommissionCents)}</small>}
         {ride.quoteGstCents !== undefined && <small>Rider GST {money(ride.quoteGstCents)}</small>}
         {ride.quoteInsuranceCents !== undefined && <small>Rider insurance {money(ride.quoteInsuranceCents)}</small>}
+        {!!ride.returnWaitCents && <small>Return wait · {ride.returnWaitMinutes} min · {money(ride.returnWaitCents)}</small>}
         {!!ride.waitingCents && <small>Pickup waiting · {ride.waitingMinutes} min · {money(ride.waitingCents)}</small>}
         {!!ride.quoteDiscountCents && <small>Roam discount −{money(ride.quoteDiscountCents)}</small>}
         {!!ride.quoteTipCents && <small>{tr('Tip included')} · {money(ride.quoteTipCents)}</small>}
@@ -177,7 +181,7 @@ function RequestCard({ ride:bookedRide, savedUpdates, pending, act, chat, auth, 
     {nextStop && <>
       <strong className="next-destination">Next stop · {nextStop.name}</strong>
       <button className="secondary" disabled={pending} onClick={()=>act('stopReached',ride.id)}>
-        <Check size={17}/>Mark stop {reached+1} reached
+        <Check size={17}/>{turnaround?'Mark arrival and start waiting':'Mark stop '+(reached+1)+' reached'}
       </button>
     </>}
     {status === 'arrived' && !ride.pinRequired && <p className="dr-hint">{parcel?'Check the contents and delivery address with the sender before pickup.':'Check the rider’s destination before you start the ride.'}</p>}
@@ -189,7 +193,10 @@ function RequestCard({ ride:bookedRide, savedUpdates, pending, act, chat, auth, 
     open ? <div className="dr-decision">
       <button className="secondary" disabled={pending || ride.renewing} onClick={()=>setConfirm('reject')}>{tr('Reject ride')}</button>
       <button className="primary" disabled={pending || ride.renewing} onClick={()=>act('accept',ride.id)}>{tr('Accept ride')} {!ride.renewing && <Deadline until={ride.until} compact/>}</button>
-    </div> : status === 'riding'
+    </div> : awaitingReturn ? (ride.service.waitingSince!=null &&
+      <button className="primary" disabled={pending} onClick={()=>act('startReturn',ride.id)}>
+        Start return trip <ArrowRight size={19}/>
+      </button>) : status === 'riding'
       ? <FinishRide parcel={parcel} key={ride.routeVersion??0} pending={pending} finish={otp=>act('finish',ride.id,otp)}/>
       : status === 'arrived' && ride.pinRequired
       ? <StartPin pending={pending} start={pin=>act('start',ride.id,pin)}/>

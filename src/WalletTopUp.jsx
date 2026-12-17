@@ -7,7 +7,7 @@ import { dateStamp } from './time.js'
 import './wallet-top-up.css'
 
 const methods = ['easypaisa','jazzcash','bank']
-const labels = {easypaisa:'Easypaisa',jazzcash:'JazzCash',bank:'Bank transfer',admin:'Admin credit',refund:'Ride refund',group:'Group allowance',riderPass:'Monthly rider pass',split:'Fare share',splitRefund:'Fare share refund'}
+const labels = {easypaisa:'Easypaisa',jazzcash:'JazzCash',bank:'Bank transfer',admin:'Admin credit',refund:'Ride refund',group:'Group allowance',riderPass:'Monthly rider pass',split:'Fare share',splitRefund:'Fare share refund',bus:'Bus ticket',busRefund:'Bus ticket refund'}
 const statuses = {pending:'Pending',confirmed:'Credited',rejected:'Rejected'}
 
 function Destination({account}) {
@@ -90,13 +90,13 @@ function TopUpHistory({items,onRefresh}) {
   const [limit,setLimit] = useState(5)
   return <div className="topup-history">
     <div>
-      <strong>{items.some(item=>['group','riderPass','split','splitRefund'].includes(item.method))?'Wallet transactions':items.some(item=>item.method==='refund')?'Top-ups and refunds':'Wallet top-ups'}</strong>
+      <strong>{items.some(item=>['group','riderPass','split','splitRefund','bus','busRefund'].includes(item.method))?'Wallet transactions':items.some(item=>item.method==='refund')?'Top-ups and refunds':'Wallet top-ups'}</strong>
       <button type="button" onClick={onRefresh} aria-label="Refresh top-ups"><RefreshCw size={15}/>Refresh</button>
     </div>
     {!items.length && <p>No wallet top-ups yet.</p>}
     {items.slice(0,limit).map(item=><div key={item.id} className="topup-row">
       <strong>{item.status==='confirmed' && (item.amountCents<0?'−':'+')}{money(Math.abs(item.amountCents))}</strong>
-      <span className={'topup-status '+item.status}>{['riderPass','split'].includes(item.method)?'Paid':item.method==='group' && item.amountCents<0?'Sent':statuses[item.status]}</span>
+      <span className={'topup-status '+item.status}>{['riderPass','split','bus'].includes(item.method)?'Paid':item.method==='group' && item.amountCents<0?'Sent':statuses[item.status]}</span>
       <span>{labels[item.method]} · {dateStamp(item.createdAt)}</span>
       <span>Reference · {item.reference}</span>
       {item.method==='riderPass' && <span>{item.percent}% off · Valid until {dateStamp(item.expiresAt)}</span>}

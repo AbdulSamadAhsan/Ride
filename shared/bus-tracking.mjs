@@ -11,6 +11,7 @@ export const trackingSession=hash=>createHash('sha256').update('roam:bus:'+hash)
 export function revokeLocation(trip) {
   delete trip.busPosition
   delete trip.locationSession
+  delete trip.shareWithFleet
   trip.locationVersion=(trip.locationVersion??0)+1
 }
 
@@ -37,6 +38,8 @@ export function updateLocation(trip,body,time,identity,busy) {
       return {status:400,error:'Use an accurate GPS position in Pakistan.'}
     trip.busPosition=point
     trip.locationSession=session
+    // Older driver screens only asked to share with ticket holders.
+    trip.shareWithFleet=body.shareWithFleet===true
   }
   return {changed:true,location:{updated:true,version:trip.locationVersion??0}}
 }

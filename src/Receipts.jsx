@@ -1,3 +1,4 @@
+import {isRoundTrip,outboundRoute} from '../shared/round-trip.mjs'
 import {tr} from './language.mjs'
 import { useEffect, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
@@ -57,6 +58,7 @@ export function RiderCharges({fare,driver=false,print=false}) {
       <div><dt>{driver ? 'Rider insurance' : 'Insurance'} · {fare.insurancePercent}%</dt><dd>{money(fare.insuranceCents)}</dd></div>}
     {fare.airportCents !== undefined &&
       <div><dt>{driver ? 'Rider airport fee' : 'Airport fee'} · {fare.airportPercent}%</dt><dd>{money(fare.airportCents)}</dd></div>}
+    {!!fare.returnWaitCents && <div><dt>Return wait · {fare.returnWaitMinutes} min</dt><dd>{money(fare.returnWaitCents)}</dd></div>}
     {!!fare.waitingCents && <div><dt>Pickup waiting · {fare.waitingMinutes} min</dt><dd>{money(fare.waitingCents)}</dd></div>}
     {!!fare.discountCents &&
       <div className="receipt-discount"><dt>{print ? 'Discount' : 'Promo · '+fare.promoCode}</dt><dd>−{money(fare.discountCents)}</dd></div>}
@@ -106,6 +108,7 @@ function ReceiptPaper({ride,driver}) {
     <dl className="rp-itinerary">
       <div><dt>Pickup</dt><dd>{plan.pickup.name}</dd></div>
       {plan.stops?.map((s,i)=><div key={i}><dt>Stop {i+1}</dt><dd>{s.name}</dd></div>)}
+      {isRoundTrip(ride.service) && <div><dt>Scheduled return</dt><dd>{stamp(ride.service.returnAt)}</dd></div>}
       <div><dt>Drop-off</dt><dd>{plan.dropoff.name}</dd></div>
       {!!ride.driver && <div><dt>{tr('Driver')}</dt><dd>{ride.driver.name} · {ride.driver.car} · {ride.driver.plate}</dd></div>}
     </dl>
@@ -194,9 +197,11 @@ function TripDetails({ride, driver, score}) {
   const {plan} = ride
   return <div className="receipt-trip">
     <div className="receipt-route">
-      <strong>{plan.pickup.name}</strong><ArrowRight size={15}/><strong>{plan.dropoff.name}</strong>
+      <strong>{plan.pickup.name}</strong>
+      {isRoundTrip(ride.service) && <><ArrowRight size={15}/><strong>{plan.stops.at(-1).name}</strong></>}
+      <ArrowRight size={15}/><strong>{plan.dropoff.name}</strong>
     </div>
-    {plan.stops?.map((stop,i)=><div key={i}>Stop {i+1} · {stop.name}</div>)}
+    {(isRoundTrip(ride.service) ? plan.stops.slice(0,-1) : plan.stops)?.map((stop,i)=><div key={i}>Stop {i+1} · {stop.name}</div>)}
     <div>{vehicleFor(plan.vehicle,ride.category).title} · {countLabel(plan.riders)} · {stamp(ride.expiresAt)}</div>
     {ride.guest && <div>Booked for {ride.guest.name}</div>}
     {ride.driver && <div className="receipt-person">
@@ -310,7 +315,7 @@ export function ReceiptDialog({ride,driver,close,back,onUpdate,rebook,riderAcces
           <button className="primary" onClick={()=>setConfirm(true)}><Banknote size={21}/>{tr('Collect fare')}</button>
           <button className="later" onClick={close}>Later</button>
         </> : !driver && rebook ? <>
-          <button className="primary" onClick={()=>rebook({...ride.plan,when:null})}><RotateCcw size={18}/>{tr('Book again')}</button>
+          <button className="primary" onClick={()=>rebook(isRoundTrip(ride.service)?{...outboundRoute(ride.plan),roundTrip:true,when:null}:{...ride.plan,when:null})}><RotateCcw size={18}/>{tr('Book again')}</button>
           <button className="later" onClick={close}>{tr('Done')}</button>
         </> : <button className="primary" onClick={close}>{tr('Done')} <Check size={18}/></button>}
       </>}
@@ -338,6 +343,7 @@ function HistoryItem({ride,select,walletOnly,driver}) {
       {outgoing && <span className="score-chip" title="Rating you gave" aria-label={'You gave '+outgoing+' out of 5'}><Star size={13} fill="currentColor"/>{outgoing}</span>}
     </span>
     {fare && <strong>{money(fare.totalCents)}</strong>}
+    {isRoundTrip(ride.service) && <span className="history-credit">Round trip · Return at {stamp(ride.service.returnAt)}</span>}
     {ride.guest && <span className="history-credit">Passenger · {ride.guest.name}</span>}
     {ride.cases?.filter(c=>walletOnly || driver || c.type==='lost').map(c=><span key={c.id} className="history-credit">
       {c.type==='lost' ? 'Lost item' : 'Dispute'} · {c.status==='open' ? c.driverReply ? 'Driver replied' : 'Submitted' :
@@ -473,11 +479,13 @@ function HistoryList({driver,onUpdate,rebook,latest,access,walletOnly,toggleWall
     load()
     document.addEventListener('visibilitychange',load)
     window.addEventListener('online',load)
+    if (!key) window.addEventListener('roam-bus-wallet',load)
     return ()=>{
       stopped = true
       window.clearTimeout(timer)
       document.removeEventListener('visibilitychange',load)
       window.removeEventListener('online',load)
+      window.removeEventListener('roam-bus-wallet',load)
     }
   },[key,access,refresh,latest,pages,choice,walletOnly])
 

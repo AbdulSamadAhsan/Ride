@@ -1,3 +1,4 @@
+import {beforeReturn} from '../shared/round-trip.mjs'
 import { useCallback, useRef, useState } from 'react'
 import { Banknote, Check, ChevronRight, Phone, Share2, ShieldCheck, UserRound, UserRoundPlus } from 'lucide-react'
 import { Modal } from './Shared.jsx'
@@ -98,11 +99,13 @@ export function GuestTrip({ride}) {
     <strong><UserRound size={18} aria-hidden/><span>Booked for <bdi>{guest.name}</bdi></span></strong>
     {activeRide(ride) && <>
       {due !== undefined && <small><Banknote size={15} aria-hidden/>
-        <span>{due ? <>Passenger pays {money(due)} {ride.walletReservedCents ? 'in cash' : 'in cash or by transfer'} at drop-off.</>
+        <span>{beforeReturn(ride.service) ? <>Passenger balance so far · {money(due)}. Pay any additional waiting charge in cash at drop-off.</>
+          : due ? <>Passenger pays {money(due)} {ride.walletReservedCents ? 'in cash' : 'in cash or by transfer'} at drop-off.</>
           : 'Your wallet covers the fare. No payment due at drop-off.'}</span>
       </small>}
       {guest.phone && <small><Phone size={14} aria-hidden/>Phone ending in {guest.phone.slice(-4)} · {ride.driver ? 'Shared with driver' : 'Shared once matched'}</small>}
       <p>{status==='searching' ? 'Once a driver accepts, use Share trip to send your passenger the route and vehicle details.' :
+        status==='riding' && beforeReturn(ride.service) ? 'You can share the end OTP after the return leg starts.' :
         status==='riding' ? 'The trip link never includes the OTP. Use Share end OTP to send it privately to your passenger at the final stop.' :
         'Use Share trip to send your passenger the route and vehicle details. If enabled, GPS shows this device’s location.'}</p>
       {ride.pinRequired && status==='searching' && <p>You can share the start PIN once a driver accepts.</p>}

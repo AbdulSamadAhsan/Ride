@@ -70,7 +70,7 @@ function PayEditor({driver,nextPeriod,close,save,mode}) {
         <p className="footnote">Starts in {month(salaryStart)}. The full salary repeats every month, even without departures. Enter 0 to stop it.</p>
         {driver.salaryCents>0&&<p className="footnote">The {month(driver.period)} salary stays at {money(driver.salaryCents)}.</p>}
         <label>Commission (%)<input required inputMode="decimal" maxLength={6} value={commission} onChange={e=>setCommission(e.target.value)}/></label>
-        <p className="footnote">Applies to new cash collections at boarding. Each ticket’s commission rounds to the nearest paisa. Enter 0 to stop it.</p>
+        <p className="footnote">Applies to fares confirmed at boarding, including wallet payments. Each ticket’s commission rounds to the nearest paisa. Enter 0 to stop it.</p>
       </fieldset>:<>
         <label>Pay month (PKT)
           <select disabled={busy} value={period} onChange={e=>{

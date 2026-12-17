@@ -46,7 +46,7 @@ function groups(items,pixel) {
   }
   return pins
 }
-function OverviewPins({items,pixel,onSelect,width,height}) {
+export function OverviewPins({items,pixel,onSelect,width,height,bus=false}) {
   const [open,setOpen]=useState('')
   const pins=groups(items,pixel).filter(p=>p.left>0&&p.left<width&&p.top>0&&p.top<height)
   const focused=pins.find(p=>p.items.some(i=>i.ride.id===open))?.items
@@ -54,7 +54,8 @@ function OverviewPins({items,pixel,onSelect,width,height}) {
     {pins.map(({left,top,items:nearby})=>{
       const {ride,number,gps}=nearby[0]
       const many=nearby.length>1
-      const title=many ? nearby.length+' rides in this area' :
+      const title=many ? nearby.length+(bus?' buses':' rides')+' in this area' :
+        bus?'Bus '+number+' · '+ride.plate+' · '+ride.name :
         'Ride '+number+' · '+ref(ride.id)+' · '+(gps?'Driver GPS':'Pickup')+' · '+ride.pickup.name+' → '+ride.dropoff.name
       return <button type="button" key={ride.id} className={'arm-pin '+(many?'arm-group':gps?'arm-gps':'arm-pickup')}
         style={{left,top}} aria-label={title} title={title}
@@ -62,33 +63,41 @@ function OverviewPins({items,pixel,onSelect,width,height}) {
         {many?nearby.length:number}
       </button>
     })}
-    {focused?.length>1 && <div className="arm-chooser" role="group" aria-label="Rides in this area"
+    {focused?.length>1 && <div className="arm-chooser" role="group" aria-label={bus?"Buses in this area":"Rides in this area"}
       onKeyDown={e=>{if(e.key==='Escape')setOpen('')}}>
-      <div>Choose a ride<button type="button" aria-label="Close ride list" autoFocus onClick={()=>setOpen('')}><X size={18}/></button></div>
+      <div>Choose a {bus?"bus":"ride"}<button type="button" aria-label={bus?"Close bus list":"Close ride list"} autoFocus onClick={()=>setOpen('')}><X size={18}/></button></div>
       {focused.map(({ride,number,gps})=><button type="button" key={ride.id} onClick={()=>onSelect(ride.id)}>
         <b className={gps?'arm-gps':'arm-pickup'}>{number}</b>
-        <span>{ref(ride.id)} · {gps?'Driver GPS':'Pickup'}<small>{ride.pickup.name} → {ride.dropoff.name}</small></span>
+        {bus?<span>{ride.plate}<small>{ride.name}</small></span>:<span>{ref(ride.id)} · {gps?'Driver GPS':'Pickup'}<small>{ride.pickup.name} → {ride.dropoff.name}</small></span>}
       </button>)}
     </div>}
   </>
 }
 
-function DetailPins({waypoints,gps,pixel,reached}) {
-  const pins=waypoints.map(pixel)
-  const line=pins.map(p=>[p.left,p.top]).join(' ')
-  const stops=pins.slice(1,-1)
+export function VehiclePin({gps,pixel,pins,title,children}) {
   const car=gps&&pixel(gps)
   // Lift the icon clear of nearby stop numbers but leave the stem at the fix.
   if(car) {
     const near=pins.filter(p=>Math.abs(car.left-p.left)<30&&car.top-p.top>=-13&&car.top-p.top<40)
     car['--lift']=Math.max(3,...near.map(p=>car.top-p.top+14))+'px'
   }
-  return <>
-    <svg width="100%" height="100%" aria-hidden="true" fill="none" strokeLinecap="round" strokeLinejoin="round">
+  return car&&<span className="arm-driver" title={title} style={car}>{children}</span>
+}
+
+export function RouteLine({pins}) {
+  const line=pins.map(p=>[p.left,p.top]).join(' ')
+  return <svg width="100%" height="100%" aria-hidden="true" fill="none" strokeLinecap="round" strokeLinejoin="round">
       <polyline points={line} stroke="white" strokeWidth="6" opacity=".92"/>
       <polyline points={line} stroke="#242a30" strokeWidth="3" strokeDasharray="6 7"/>
     </svg>
-    {car&&<span className="arm-driver" title="Driver GPS" style={car}><CarFront size={19}/></span>}
+}
+
+function DetailPins({waypoints,gps,pixel,reached}) {
+  const pins=waypoints.map(pixel)
+  const stops=pins.slice(1,-1)
+  return <>
+    <RouteLine pins={pins}/>
+    <VehiclePin gps={gps} pixel={pixel} pins={pins} title="Driver GPS"><CarFront size={19}/></VehiclePin>
     <span className="arm-point arm-from" title="Pickup" style={pins[0]}/>
     <span className="arm-point arm-to" title="Destination" style={pins.at(-1)}/>
     {stops.map((style,i)=><span key={i} style={style} title={'Stop '+(i+1)+(i<reached?' reached':'')}
@@ -96,19 +105,10 @@ function DetailPins({waypoints,gps,pixel,reached}) {
   </>
 }
 
-export function ActiveRideMap({rides,selectedId,onSelect,now}) {
+export function MapSurface({scope,points,gps,label,empty='Waiting for ride locations',locate='Locate driver',children}) {
   const root=useRef(null),drag=useRef(null)
   const [{width,height},setSize]=useState({width:0,height:0})
   const [camera,setCamera]=useState()
-  const selected=rides.find(r=>r.id===selectedId)
-  const items=rides.map((ride,index)=>{
-    const gps=fresh(ride,now)
-    return {ride,gps,number:index+1,point:gps??ride.pickup}
-  }).filter(item=>valid(item.point))
-  const waypoints=selected?[selected.pickup,...(selected.stops??[]),selected.dropoff].filter(valid):[]
-  const gps=selected&&fresh(selected,now)
-  const points=selected?[...waypoints,...(gps?[gps]:[])]:items.map(i=>i.point)
-  const scope=selected?selected.id+'|'+waypoints.map(p=>[p.lat,p.lon]).join('|'):'overview'
   useEffect(()=>{
     drag.current=null
     setCamera(undefined)
@@ -140,14 +140,12 @@ export function ActiveRideMap({rides,selectedId,onSelect,now}) {
     drag.current=null
     e.currentTarget.style.transform=''
   }
-  return <div className="arm">
-    <div className="arm-map" ref={root} role="region" tabIndex={0} aria-label={selected?
-      'Planned route '+ref(selected.id)+(gps?' with driver GPS':' without driver GPS'):'Active ride locations'}
+  return <div className="arm-map" ref={root} role="region" tabIndex={0} aria-label={label}
       onKeyDown={e=>{
         const delta={ArrowUp:[0,-56],ArrowDown:[0,56],ArrowLeft:[-56,0],ArrowRight:[56,0]}[e.key]
         if(e.target===e.currentTarget&&delta){e.preventDefault();pan(...delta)}
       }}>
-      {!points.length ? <p>Waiting for ride locations</p> : width>0&&<>
+      {!points.length ? <p>{empty}</p> : width>0&&<>
         <div key={scope} className="arm-layer" style={{touchAction:custom?'none':'pan-y'}}
           onPointerDown={e=>{
             if(!e.isPrimary||e.button!==0||e.target.closest('button,.arm-chooser'))return
@@ -155,19 +153,36 @@ export function ActiveRideMap({rides,selectedId,onSelect,now}) {
             drag.current={x:e.clientX,y:e.clientY}
           }} onPointerMove={move} onPointerCancel={stop} onPointerUp={stop}>
           <MapTiles left={left} top={top} width={width} height={height} zoom={zoom} scale={scale}/>
-          {selected ? <DetailPins waypoints={waypoints} gps={gps} pixel={pixel} reached={selected.reachedStops??0}/>
-            : <OverviewPins items={items} pixel={pixel} onSelect={onSelect} width={width} height={height}/>}
+          {children({pixel,width,height})}
         </div>
         <div className="arm-controls">
           <button type="button" disabled={zoom>=18} aria-label="Zoom in" title="Zoom in" onClick={()=>adjust(1)}><Plus size={19}/></button>
           <button type="button" disabled={zoom<=3} aria-label="Zoom out" title="Zoom out" onClick={()=>adjust(-1)}><Minus size={19}/></button>
           <button type="button" aria-label="Fit map" title="Fit map" onClick={()=>setCamera(undefined)}><Scan size={18}/></button>
-          {gps&&<button type="button" aria-label="Locate driver" title="Locate driver"
+          {gps&&<button type="button" aria-label={locate} title={locate}
             onClick={()=>setCamera({scope,...world(gps),zoom:16})}><LocateFixed size={19}/></button>}
         </div>
         <a href="https://www.openstreetmap.org/copyright" rel="noopener noreferrer" target="_blank">© OpenStreetMap contributors</a>
       </>}
     </div>
+}
+
+export function ActiveRideMap({rides,selectedId,onSelect,now}) {
+  const selected=rides.find(r=>r.id===selectedId)
+  const items=rides.map((ride,index)=>{
+    const gps=fresh(ride,now)
+    return {ride,gps,number:index+1,point:gps??ride.pickup}
+  }).filter(item=>valid(item.point))
+  const waypoints=selected?[selected.pickup,...(selected.stops??[]),selected.dropoff].filter(valid):[]
+  const gps=selected&&fresh(selected,now)
+  const points=selected?[...waypoints,...(gps?[gps]:[])]:items.map(i=>i.point)
+  const scope=selected?selected.id+'|'+waypoints.map(p=>[p.lat,p.lon]).join('|'):'overview'
+  return <div className="arm">
+    <MapSurface scope={scope} points={points} gps={gps} label={selected?
+      'Planned route '+ref(selected.id)+(gps?' with driver GPS':' without driver GPS'):'Active ride locations'}>
+      {({pixel,width,height})=>selected ? <DetailPins waypoints={waypoints} gps={gps} pixel={pixel} reached={selected.reachedStops??0}/>
+        : <OverviewPins items={items} pixel={pixel} onSelect={onSelect} width={width} height={height}/>}
+    </MapSurface>
     <div className="arm-key">
       {(!selected||gps)&&<span><i className="arm-gps"/>Driver GPS</span>}
       <span><i className={selected?'arm-from':'arm-pickup'}/>Pickup</span>

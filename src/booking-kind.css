@@ -33,3 +33,7 @@
   .booking-kind button{flex-direction:row;min-height:44px;font-size:12px}
   .booking-kind button svg{height:17px;width:17px}
 }
+
+.booking-kind button.round-kind{grid-column:1/-1;min-height:44px;flex-direction:row;gap:6px;font-size:13px;line-height:1.25}
+.booking-kind .round-kind span{font-weight:500}
+.booking-kind button.round-kind[aria-pressed=false]{background:white}

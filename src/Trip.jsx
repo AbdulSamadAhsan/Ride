@@ -1,3 +1,4 @@
+import {roundTripRoute} from '../shared/round-trip.mjs'
 import { ArrowRight, ChevronRight, Clock3, MapPinned, Plane, Trash2, UserRound } from 'lucide-react'
 import { Car, NoMatchingRides, RideRates } from './Shared.jsx'
 import { SwapStops } from './SwapStops.jsx'
@@ -34,10 +35,12 @@ export function rideOptions(plan) {
 }
 
 export function Prices({ plan, kind='ride', preferred, choose, changeRiders, editRoute, swap }) {
-  const { km, minutes } = estimateTrip(routePoints(plan))
+  const route=kind==='roundTrip' ? roundTripRoute(plan) : plan
+  const { km, minutes } = estimateTrip(routePoints(route))
   const airport = isAirportTrip(plan)
   const hours=kind==='rental'?minimumRentalHours(plan):0
   const options = rideOptions(plan).filter(v=>kind!=='pool'||v.seats>plan.riders).map(v=>{
+    if(kind==='roundTrip')return {...v,quote:getEstimate(roundTripRoute(v.plan))}
     if(kind==='pool')return {...v,quote:customerFare(v.quote,poolOffer)}
     if(hours)return {...v,quote:serviceFare(v.plan,v,{type:'rental',hours})}
     return v
@@ -48,9 +51,10 @@ export function Prices({ plan, kind='ride', preferred, choose, changeRiders, edi
     <button className="primary" onClick={editRoute}>Change pickup</button>
   </div>
   return <>
-    <div className="route-summary"><MapPinned size={24}/><Route plan={plan} parcel={kind==='parcel'}/></div>
+    <div className="route-summary"><MapPinned size={24}/><Route plan={route} parcel={kind==='parcel'}/></div>
     <SwapStops names={plan.stops?.map(stop=>stop.name) ?? []} destination={plan.dropoff.name} swap={swap}/>
     <div className="distance"><Clock3 size={16}/> About {minutes} min · {km} km</div>
+    {kind==='roundTrip'&&<p className="note">Includes the return to {plan.pickup.name} with the same driver. Set your return time at checkout. Waiting costs the category’s per-minute rate.</p>}
     {kind==='rental'&&<p className="note">Starting prices for {hours} {hours===1?'hour':'hours'}. Choose a duration at checkout.</p>}
     {kind==='pool'&&<p className="note">Includes 20% off. Shared rides need room for at least one more passenger.</p>}
     {kind==='bid'&&<p className="note">Choose a category to offer 80–120% of its regular fare.</p>}
@@ -89,7 +93,7 @@ export function MyRides({ saved, update, storageError, select, start }) {
       {saved.map((p, i) => <div key={i} className="saved-ride">
         <button onClick={() => select(p)}>
           <strong>{vehicleFor(p.vehicle).title}</strong>
-          <Route plan={p} />
+          {p.roundTrip && <strong>Round trip</strong>}<Route plan={p} />
         </button>
         <button className="circle" aria-label={'Delete plan to ' + p.dropoff.name}
           onClick={() => update(saved.filter((_, n) => n !== i))}><Trash2 size={17}/></button>

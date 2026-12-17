@@ -1,3 +1,4 @@
+import {beforeReturn,isRoundTrip,roundTripRoute,startReturn} from '../shared/round-trip.mjs'
 import {serviceError,normalizeService,serviceFare,serviceView} from '../shared/services.mjs'
 import {validBid,bidFare} from '../shared/bids.mjs'
 import {negotiationView,driverBidView,handleNegotiation} from '../shared/negotiation.mjs'
@@ -46,7 +47,7 @@ const day = 24 * hour
 const pageSize = 50
 const hash = text => createHash('sha256').update(text).digest('hex')
 const ongoing = status => ['accepted', 'arrived', 'riding'].includes(status)
-const driverActions = [...splitDriverActions,'acceptNext','releaseNext','counterFare','driverOffline','setDriverAvailability','decideRoute','presence','stopReached', 'location', 'list', 'accept', 'reject', 'rateRider', 'arrive', 'start', 'finish', 'cancelDriver', 'reportNoShow', 'driverHistory', 'collect', 'messageDriver', 'callDriver', 'contactDriver', 'alertsDriver']
+const driverActions = [...splitDriverActions,'acceptNext','releaseNext','counterFare','driverOffline','setDriverAvailability','decideRoute','presence','startReturn','stopReached', 'location', 'list', 'accept', 'reject', 'rateRider', 'arrive', 'start', 'finish', 'cancelDriver', 'reportNoShow', 'driverHistory', 'collect', 'messageDriver', 'callDriver', 'contactDriver', 'alertsDriver']
 const readOnly = ['findPools','repeatBookings','quoteRoute','cashTopUpStatus','cancelQuote', 'list', 'status', 'wallet', 'riderHistory', 'driverHistory', 'followTrip', 'alertState']
 const riderProfileActions = [...splitRiderActions,'findPools','repeatBookings','cancelRepeat','cashTopUpStatus','requestCashTopUp','wallet','riderHistory','rate',...riderOfficeActions]
 const validToken = s => typeof s === 'string' && /^[a-f0-9]{64}$/.test(s)
@@ -244,6 +245,7 @@ async function adminCompletion({action,id,otp},read,write,now,accounts) {
     if (ride.status!=='riding' || !ride.driverHash || !(ride.expiresAt>time)) {
       return fail('Only in-progress rides can be completed. Refresh the rides list.',409)
     }
+    if (beforeReturn(ride.service)) return fail('The driver must start the return leg before completion.',409)
     if (ride.adminEndLockedUntil>time) return locked()
     if (action==='adminEndOtp') {
       rotateEndCode(ride,time,true)
@@ -325,6 +327,7 @@ function view(r, isRider = false, serverNow) {
     ...(r.arrivedAt!==undefined && {arrivedAt:r.arrivedAt}),
     ...(status==='arrived' && r.arrivedAt!==undefined && {serverNow}),
     ...(r.fare?.waitingCents && {waitingMinutes:r.fare.waitingMinutes,waitingCents:r.fare.waitingCents}),
+    ...(r.fare?.returnWaitMinutes!=null && {returnWaitMinutes:r.fare.returnWaitMinutes,returnWaitCents:r.fare.returnWaitCents}),
     arrival: status === 'accepted' ? r.arrival : undefined,
     ...(ongoing(status) && driver && freshFix(r.driverPosition,serverNow) &&
       (isRider ? {driverPosition:r.driverPosition,serverNow} : {sharingLocation:true})),
@@ -721,7 +724,7 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, incident
       catch {return fail('Shift scheduling is unavailable. Refresh your schedule before retrying.',503)}
     }
     if(busActions.includes(action)) {
-      try {return await handleBus({body,request,accounts,read,write:commit,now,fail,reply})}
+      try {return await handleBus({body,request,accounts,read,write:commit,now,fail,reply,matchingRides})}
       catch {return fail('Bus service unavailable. Refresh your trips before retrying.',503)}
     }
     if (action === 'pushKey') return reply({publicKey:push?.publicKey ?? null})
@@ -996,7 +999,7 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, incident
             .reverse().sort((a,b) => b.expiresAt - a.expiresAt)
           let transfers
           if(!isDriver && !body.cursor) {
-            const profileTransfers=transferView(snapshot.office,profile)
+            const profileTransfers=transferView(snapshot.office,profile,time)
             if (riderAccount) {
               const credits=owned.filter(r=>r.status==='referral').sort((a,b)=>b.createdAt-a.createdAt)
               if (credits.length) profileTransfers.referralCredits=credits
@@ -1133,8 +1136,12 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, incident
           if ((body.catalogRevision ?? 0)!==catalog.revision) {
             return reply({error:'Ride categories or prices changed. Review the updated fare and confirm again.',catalog},409)
           }
-          const plan = parsePlan(body.plan, time,catalog)
-          if (!plan) return fail('Check your locations, group size and pickup time. You can book up to 30 days ahead.')
+          const outbound = parsePlan(body.plan, time,catalog)
+          if (!outbound) return fail('Check your locations, group size and pickup time. You can book up to 30 days ahead.')
+          const invalidService=serviceError(body.service,outbound,time)
+          if(invalidService)return fail(invalidService)
+          const service=normalizeService(body.service,outbound,time)
+          const plan=isRoundTrip(service) ? roundTripRoute(outbound) : outbound
           if (!routePoints(plan).every(isPakistanPoint)) return fail('Choose a pickup, stops and destination in Pakistan.')
           if(!served(plan.pickup,catalog.rules))return fail('Choose a pickup within a supported service area.')
           const category=effectiveCategory(catalog.categories[plan.vehicle],plan,catalog.rules,time)
@@ -1144,13 +1151,10 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, incident
           const special=body.service!==undefined
           if([bidding,pooling,special,body.repeat!==undefined,body.splitFare===true].filter(Boolean).length>1)
             return fail('Choose one booking option at a time.')
-          if((special || bidding || pooling) && guest)return fail('Choose a personal booking for this service.')
+          if(((special && !isRoundTrip(service)) || bidding || pooling) && guest)return fail('Choose a personal booking for this service.')
           if(bidding && (!validBid(body.bidPercent) || plan.when))return fail('Choose a fare from 80% to 120% for an immediate request.')
           if(pooling && !riderAccount)return fail('Sign in to book a carpool.',403)
           if(pooling && (body.requirePin || body.promoCode!==undefined))return fail('Carpools use the shared discount and separate end codes.')
-          const invalidService=serviceError(body.service,plan)
-          if(invalidService)return fail(invalidService)
-          const service=normalizeService(body.service,plan)
           const source = ip ? hash(sourceSalt + Math.floor(time / day) + ip) : null
           if (source && rides.filter(r => r.source === source && r.createdAt > time - minute * 10).length >= 12) {
             return fail('Several rides were requested recently. Try again in a few minutes.',429)
@@ -1244,6 +1248,7 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, incident
             if (ride.driverHash!==owner) return fail('This ride is no longer assigned to you.',403)
             if (body.matchRound!==(ride.previousDrivers?.length??0) ||
                 body.routeVersion!==(ride.routeVersion??0) || ride.routeChange || ride.pool ||
+                (action==='stopReached' && isRoundTrip(ride.service) && body.stopNumber===ride.plan.stops.length) ||
                 (action==='start' && (ride.pinRequired || ride.category?.waitPerMinuteCents>0 || ride.service?.type==='rental'))) {
               return fail('The trip changed or requires an online check. Review your current ride.',409)
             }
@@ -1282,11 +1287,19 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, incident
             if (response) return response
           } else if (action === 'endOtp') {
             if (ride.status !== 'riding') return fail('The end ride OTP is available only during a ride.',409)
+            if (beforeReturn(ride.service)) return fail('Show the OTP after the driver starts your return trip.',409)
             if (ride.endChallenge?.expiresAt > time) return endCodeResponse(ride,time)
             rotateEndCode(ride,time)
           } else if (action === 'shareTrip') {
             const response = changeShare(ride,body,time)
             if (response) return response
+          } else if (action === 'startReturn') {
+            if (ride.driverHash !== owner) return fail('You are not assigned to this ride.',403)
+            if (ride.status !== 'riding' || !isRoundTrip(ride.service) || ride.service.waitingSince==null)
+              return fail('Mark arrival at the round-trip destination first.',409)
+            if (body.syncTrip===true) return fail('Reconnect before starting the return trip.',409)
+            if (!beforeReturn(ride.service)) return reply({ride:driverView(ride,time)})
+            startReturn(ride,time)
           } else if (action === 'stopReached') {
             if (ride.driverHash !== owner) return fail('You are not assigned to this ride.',403)
             if (ride.status !== 'riding') return fail('Stops can only be marked during the trip.',409)
@@ -1299,6 +1312,7 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, incident
             if (stopNumber <= reached) return reply({ride:driverView(ride,time)})
             if (stopNumber !== reached+1) return fail('Mark the next stop in order.',409)
             ride.reachedStops = stopNumber
+            if (isRoundTrip(ride.service) && stopNumber===ride.plan.stops.length) ride.service.waitingSince=time
             if (ride.routeChange) clearRouteRequest(ride)
           } else if (action === 'location') {
             if (ride.driverHash !== owner) return fail('You are not assigned to this ride.',403)
@@ -1537,6 +1551,7 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, incident
             if (ride.status === next) return reply({ride:driverView(ride,time)})
             if (!required.includes(ride.status)) return fail('The ride status changed. Please refresh.',409)
             if (action === 'finish') {
+              if (beforeReturn(ride.service)) return fail('Start the return trip before finishing the ride.',409)
               if((body.routeVersion??0)!==(ride.routeVersion??0))return fail('Your route changed. Check the destination first.',409)
               if (ride.endLockedUntil > time) return fail('Too many attempts. Wait one minute before trying again.',429)
               if (typeof body.otp !== 'string' || !/^\d{6}$/.test(body.otp)) return fail('Enter the rider’s six-digit end ride OTP.',400)

@@ -6,6 +6,7 @@ import { money } from './Earnings.jsx'
 import { Modal } from './Shared.jsx'
 import { clock, dateStamp } from './time.js'
 import { BusLocation, useBusLocation } from './BusLocation.jsx'
+import { TicketScanner } from './BusQR.jsx'
 import './bus-driver.css'
 
 const tripLabels={scheduled:'Scheduled',boarding:'Boarding',completed:'Completed',cancelled:'Cancelled'}
@@ -85,7 +86,8 @@ function Passenger({ticket,trip,verify}) {
     </div>
     <span>{seats(ticket)} · {reference(ticket)}</span>
     <span className="bd-sub">To {trip.stops[ticket.to].name}</span>
-    {ticket.paidAt && <span className="bd-paid"><Check size={16} aria-hidden/> {money(ticket.totalCents)} received</span>}
+    {!!ticket.walletPaidCents && <span className="bd-sub">{ticket.walletRefundedAt?'Wallet refunded':'Paid by wallet'} · {money(ticket.walletPaidCents)}</span>}
+    {ticket.paidAt && <span className="bd-paid"><Check size={16} aria-hidden/> {money(ticket.totalCents)} total received</span>}
     {verify && ticket.status==='booked' && <button type="button" className="secondary" onClick={()=>verify(ticket.id)}>
       <TicketCheck size={18} aria-hidden/> Check ticket
     </button>}
@@ -102,6 +104,7 @@ function Boarding({trip,verify,advance,ready,busy}) {
       <span className="bd-sub">Current stop · {index+1} of {trip.stops.length}</span>
       <h3>{trip.stops[index].name}</h3>
       <span>{clock.format(stopTime(trip,index))} PKT · {waiting.length} {waiting.length===1?'ticket':'tickets'} waiting</span>
+      {waiting.length>0 && <TicketScanner key={index} trip={trip} busy={busy} onScan={verify}/>}
       {waiting.map(ticket=><Passenger key={ticket.id} ticket={ticket} trip={trip} verify={verify}/>)}
     </section>
     <section className="bd-next">
@@ -150,8 +153,9 @@ function Trip({trip,now,busy,submit,verify,advance}) {
       </div>
       <h3>{trip.name}</h3>
       <span>{dateStamp(trip.departsAt)}</span>
-      {trip.status!=='boarding' && <span className="bd-sub">{trip.capacity} seats · {money(trip.fareCents)} per seat</span>}
-      <div className="bd-row"><span><Banknote size={17} aria-hidden/> Cash collected</span><b>{money(trip.collectedCents)}</b></div>
+      {trip.status!=='boarding' && <span className="bd-sub">{trip.capacity} seats · {money(trip.fareCents)} per seat{trip.segmentCents?' for the full route':''}</span>}
+      <div className="bd-row"><span><Banknote size={17} aria-hidden/> Cash collected</span><b>{money(trip.collectedCents-(trip.walletCollectedCents??0))}</b></div>
+      {!!trip.walletCollectedCents && <div className="bd-row"><span>Wallet payments</span><b>{money(trip.walletCollectedCents)}</b></div>}
     </div>
     {trip.status==='scheduled' && <>
       <div className="bd-instructions">
@@ -171,29 +175,39 @@ function Trip({trip,now,busy,submit,verify,advance}) {
   </>
 }
 
-function Verify({trip,ticket,busy,submit}) {
-  const [code,setCode]=useState('')
+function Verify({trip,ticket,busy,submit,scannedCode}) {
+  const [code,setCode]=useState(scannedCode??'')
+  const [scanned,setScanned]=useState(!!scannedCode)
   const [paid,setPaid]=useState(false)
+  const cashCents=ticket.totalCents-(ticket.walletPaidCents??0)
   const valid=code.length===6 && paid
   return <form className="bd-check" autoComplete="off" onSubmit={event=>{
     event.preventDefault()
     if (busy || !valid) return
-    submit('boardBus',{ticketId:ticket.id,code,cashCents:ticket.totalCents},
-      seats(ticket)+' boarded. '+money(ticket.totalCents)+' received.')
+    submit('boardBus',{ticketId:ticket.id,code,cashCents},
+      seats(ticket)+' boarded. '+(cashCents?money(cashCents)+' received in cash.':'Paid in full by wallet.'))
   }}>
     <Passenger trip={trip} ticket={ticket}/>
     <div className="bd-total">
-      <span>Collect in cash</span>
-      <strong>{money(ticket.totalCents)}</strong>
-      <span>{ticket.seats.length} × {money(trip.fareCents)}</span>
+      <span>{cashCents?'Collect in cash':'No cash due'}</span>
+      <strong>{money(cashCents)}</strong>
+      <span>{ticket.seats.length} × {money(ticket.totalCents/ticket.seats.length)} · {money(ticket.totalCents)} total</span>
     </div>
+    <TicketScanner trip={trip} ticketId={ticket.id} busy={busy} onScan={(_,value)=>{
+      setCode(value)
+      setScanned(true)
+    }}/>
+    {scanned && <span className="bd-success" role="status">QR read. Review the seats and fare before boarding.</span>}
     <label>Passenger’s 6-digit ticket code
       <input type="text" dir="ltr" inputMode="numeric" autoComplete="off" required placeholder="000000"
-        value={code} disabled={busy} onChange={event=>setCode(asciiDigits(event.target.value).replace(/\D/g,'').slice(0,6))}/>
+        value={code} disabled={busy} onChange={event=>{
+          setScanned(false)
+          setCode(asciiDigits(event.target.value).replace(/\D/g,'').slice(0,6))
+        }}/>
     </label>
     <label className="bd-confirm">
       <input type="checkbox" required checked={paid} disabled={busy} onChange={event=>setPaid(event.target.checked)}/>
-      I collected {money(ticket.totalCents)} in cash
+      {cashCents?'I collected '+money(cashCents)+' in cash':'I checked the passenger’s ticket'}
     </label>
     <button className="primary" type="submit" disabled={busy || !valid}>
       <TicketCheck size={19} aria-hidden/>{busy?'Checking…':'Verify and board'}
@@ -212,6 +226,7 @@ function Advance({trip,busy,submit,back}) {
     </div>
     {!!missing.length && <div className="bd-warning" role="alert">
       <strong>{missing.length} {missing.length===1?'ticket':'tickets'} will be marked missed at {trip.stops[index].name}.</strong>
+      {missing.some(t=>t.walletPaidCents) && <span>Wallet payments for missed tickets will be refunded.</span>}
       {missing.map(t=><span key={t.id}>{seats(t)} · {t.name || 'Passenger'}</span>)}
     </div>}
     <button type="button" disabled={busy} className="primary" onClick={()=>
@@ -241,7 +256,7 @@ function DriverSchedule({auth,close,onChange,location,dedicated,initialHistory=f
     if (writing.current || document.hidden) return
     const version=++request.current
     try {
-      const result=await dispatch({...auth,action:'driverBusTrips'})
+      const result=await dispatch({...auth,action:'driverBusTrips',walletTickets:true})
       if (version!==request.current) return
       location.observe(result)
       setData(result)
@@ -273,7 +288,7 @@ function DriverSchedule({auth,close,onChange,location,dedicated,initialHistory=f
     setError('')
     setMessage('')
     try {
-      const result=await dispatch({...auth,action,id:trip.id,...fields})
+      const result=await dispatch({...auth,action,id:trip.id,walletTickets:true,...fields})
       if (request.current!==version) return
       location.observe(result)
       setData(result)
@@ -332,10 +347,10 @@ function DriverSchedule({auth,close,onChange,location,dedicated,initialHistory=f
           <p role="status">This departure or ticket changed. Check the passenger list before collecting cash.</p>
           <button type="button" className="secondary" onClick={back}>Go back</button>
         </>
-        : task?.ticketId ? <Verify trip={trip} ticket={ticket} busy={saving} submit={submit}/>
+        : task?.ticketId ? <Verify key={ticket.id} scannedCode={task.scannedCode} trip={trip} ticket={ticket} busy={saving} submit={submit}/>
         : task ? <Advance trip={trip} busy={saving} submit={submit} back={back}/>
         : <Trip trip={trip} now={data.now} busy={saving} submit={submit}
-          verify={ticketId=>changeTask({ticketId})} advance={()=>changeTask({})}/>}
+          verify={(ticketId,scannedCode)=>changeTask({ticketId,scannedCode})} advance={()=>changeTask({})}/>}
     </div>
   if (dedicated && !selected) return <section className="bd-desk">
     <h2><BusFront size={22} aria-hidden/>Bus departures</h2>

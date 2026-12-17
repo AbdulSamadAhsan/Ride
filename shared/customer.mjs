@@ -12,7 +12,8 @@ export const cancellationPercent = 10
 // New searches end by acceptance or cancellation. Older requests keep their
 // original expiry, including rows that have not yet been marked expired.
 export const searchesContinuously = r => r.status==='searching' && Number.isSafeInteger(r.searchStartedAt)
-export const isLiveRide = (r,now) => searchesContinuously(r) ||
+export const isLiveRide = (r,now) => searchesContinuously(r) ?
+  (r.service?.type!=='roundTrip' || now<r.service.returnAt) :
   (['searching','accepted','arrived','riding'].includes(r.status) && r.expiresAt>now)
 
 // Choose the rules in force at booking, independent of a scheduled pickup.

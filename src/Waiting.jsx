@@ -1,3 +1,4 @@
+import {beforeReturn,returnCharge} from '../shared/round-trip.mjs'
 import { useEffect, useMemo, useReducer, useState } from 'react'
 import { Timer } from 'lucide-react'
 import { waitingCharge } from '../shared/waiting.mjs'
@@ -45,16 +46,19 @@ function Countdown({deadline}) {
 // when the trip starts. Later screens and receipts use that frozen quote.
 export function usePickupWaiting(ride,driver=false) {
   const category = ride?.category
-  const sample = ride?.status==='arrived' && category?.waitPerMinuteCents ? ride.serverNow : undefined
+  const turning=ride?.status==='riding' && beforeReturn(ride.service) && ride.service.waitingSince!=null
+  const sample = turning ? ride.service.serverNow : ride?.status==='arrived' && category?.waitPerMinuteCents ? ride.serverNow : undefined
   const offset = useMemo(()=>sample===undefined ? 0 : sample-performance.now(),[sample,ride?.id])
   const [,refresh] = useReducer((value)=>value+1,0)
   const start = Math.max(ride?.arrivedAt ?? 0,ride?.plan.when ?? 0)
   const now = Math.floor(performance.now()+offset)
-  const live = sample!==undefined && ride?.arrivedAt!==undefined && !!category && now<ride.expiresAt
+  const live = !turning && sample!==undefined && ride?.arrivedAt!==undefined && !!category && now<ride.expiresAt
   const {waitingCents,waitingMinutes} = live ? waitingCharge(category,start,now) : {waitingMinutes:0,waitingCents:0}
   const early = now<start
   const end = early ? start : start + ((category?.waitFreeMinutes ?? 0) + waitingMinutes)*minute
-  const deadline = live ? Math.min(end,ride.expiresAt)-offset : undefined
+  const returning = turning && sample!==undefined ? returnCharge(ride.service,category,now) : undefined
+  const deadline = returning && now<ride.service.returnAt
+    ? Math.min(ride.service.waitingSince+returning.returnWaitMinutes*minute,ride.service.returnAt)-offset : live ? Math.min(end,ride.expiresAt)-offset : undefined
   useEffect(()=>{
     if (deadline===undefined) return
     // Scheduled trips can be 30 days away, beyond the browser timer limit.
@@ -72,6 +76,16 @@ export function usePickupWaiting(ride,driver=false) {
     }
   },[deadline])
 
+  if (returning) {
+    const {returnWaitCents,returnWaitMinutes}=returning
+    const preview={...ride,...returning,quoteCents:ride.quoteCents+returnWaitCents,
+      earnings:ride.earnings && {...ride.earnings,returnWaitCents,netCents:ride.earnings.netCents+returnWaitCents}}
+    return {ride:preview,notice:<section className="pickup-wait billing" aria-label="Return wait">
+      <div><span><Timer size={17} aria-hidden/>Return wait · {returnWaitMinutes} min</span><strong>+{money(returnWaitCents)}</strong></div>
+      {now<ride.service.returnAt ? <div><span>Until booked return</span><Countdown deadline={ride.service.returnAt-offset}/></div>
+        : <p>Booked return time reached. No more waiting charges.</p>}
+    </section>}
+  }
   if (!category?.waitPerMinuteCents || !ride) return {ride}
   if (ride.status==='accepted') return {ride,notice:<div className="waiting-terms">
     <WaitingRate category={category} driver={driver}/>

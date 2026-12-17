@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import {createHash,randomBytes} from 'node:crypto'
 import test from 'node:test'
 import {makeDispatch} from './dispatch-fixture.mjs'
+import {paidTotals} from '../shared/totals.mjs'
 import {defaultCatalog} from '../shared/catalog.mjs'
 
 const minute=60_000
@@ -38,7 +39,7 @@ function fixture() {
     assert.equal(response.status,expected,body.action+' '+(data.error??''))
     return data
   }
-  const company=(action,fields={})=>send({action,key:admin,...fields})
+  const company=(action,fields={},expected)=>send({action,key:admin,...fields},expected)
   const configure=(updates=rules,id=0)=>company('saveCategory',{
     revision:catalog.revision,category:{...catalog.categories[id],...updates},
   })
@@ -249,4 +250,48 @@ test('full and partial wallet holds stay fixed and admin completion leaves only 
     assert.equal(record.totalCents,fare.totalCents)
     assert.equal(record.netCents,ride.earnings.netCents)
   }
+})
+
+test('admin completion respects the return leg, rate snapshot, upper waiting limit and original wallet hold',async()=>{
+  const f=fixture()
+  const seed=await f.book()
+  for(const action of ['accept','arrive','start'])await seed.drive(action)
+  await seed.finish()
+  const credit=200000
+  await seed.drive('collect',{method:'cash',cashReceivedCents:seed.ride.quoteCents+credit})
+  await f.configure({...rules,perMinuteCents:415})
+  const service={type:'roundTrip',returnAt:f.now()+60*minute}
+  const canceled=await f.book({service,useWallet:true})
+  const {cancellation}=await canceled.rider('cancelQuote')
+  await canceled.rider('cancel',{expectedChargeCents:cancellation.chargeCents,expectedWalletPaidCents:cancellation.walletPaidCents})
+  assert.equal((await f.customer('wallet')).walletBalanceCents,credit)
+  const r=await f.book({service,useWallet:true})
+  const hold=r.ride.quoteCents
+  assert.equal(r.ride.walletReservedCents,hold)
+  await f.configure({...rules,perMinuteCents:1000})
+  await r.drive('accept')
+  await r.drive('arrive')
+  f.advance(4*minute)
+  const {ride:outbound}=await r.drive('start')
+  assert.equal(outbound.waitingCents,rules.waitPerMinuteCents)
+  await f.company('adminEndOtp',{id:r.id},409)
+  f.advance(51*minute)
+  await r.drive('stopReached',{stopNumber:1})
+  await f.company('adminEndOtp',{id:r.id},409)
+  f.advance(45*minute)
+  const {ride}=await r.drive('startReturn')
+  assert.equal(ride.returnWaitMinutes,5)
+  assert.equal(ride.returnWaitCents,5*415)
+  assert.equal(ride.earnings.netCents,outbound.earnings.netCents+5*415)
+  const {otp}=await f.company('adminEndOtp',{id:r.id})
+  await f.company('adminFinish',{id:r.id,otp})
+  const {fare}=await r.status()
+  const extra=rules.waitPerMinuteCents+5*415
+  assert.equal(fare.walletPaidCents,hold)
+  assert.equal(fare.totalCents,hold+extra)
+  assert.equal(fare.paidAt,undefined)
+  await r.drive('collect',{method:'cash',cashReceivedCents:extra})
+  assert.equal((await f.customer('wallet')).walletBalanceCents,credit-hold)
+  const {rides}=await r.drive('driverHistory')
+  assert.equal(paidTotals(rides).returnWaitCents,5*415)
 })

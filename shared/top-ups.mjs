@@ -35,7 +35,7 @@ export function cashReferenceUsed(book,reference) {
 // A rider sees a receipt. Only the fleet can see the internal note. The
 // original balance is retained solely for checking a retry of the same ID.
 function topUpView(entry,admin) {
-  if (entry.method==='split' || entry.method==='splitRefund') {
+  if (['split','splitRefund','bus','busRefund'].includes(entry.method)) {
     const {id,method,amountCents,status,reference,createdAt,reviewedAt}=entry
     return {id,method,amountCents,status,reference,createdAt,reviewedAt}
   }
@@ -50,10 +50,23 @@ function topUpView(entry,admin) {
   return {...transfer,riderId,...(note && {note})}
 }
 
+// Use the same receipt ID for an automatic refund before and after the
+// unstarted departure is persisted as cancelled.
+export function busRefund(debit,time) {
+  const id=createHash('sha256').update('roam:bus-refund:'+debit.id).digest('hex').slice(0,32)
+  return {id,profile:debit.profile,ticketId:debit.ticketId,reference:debit.reference,method:'busRefund',
+    amountCents:-debit.amountCents,status:'confirmed',createdAt:time,reviewedAt:time}
+}
+
 // Never expose the wallet owner hash as an account identifier, even to admin.
-export function transferView(office,profile) {
+export function transferView(office,profile,now=Date.now()) {
   if (!office?.topUpAccounts && !office?.topUps?.length) return {}
-  const entries=(office.topUps ?? []).filter(t=>profile ? t.profile===profile : !['group','riderPass','split','splitRefund'].includes(t.method))
+  const entries=(office.topUps ?? []).filter(t=>profile ? t.profile===profile : !['group','riderPass','split','splitRefund','bus','busRefund'].includes(t.method))
+  if(profile) {
+    const expired=entries.filter(t=>t.method==='bus' && now>t.autoRefundAt)
+    for(const debit of expired)entries.push(busRefund(debit,debit.autoRefundAt))
+    if(entries.some(t=>t.method==='busRefund'))entries.sort((a,b)=>b.createdAt-a.createdAt)
+  }
   return {topUpAccounts:office.topUpAccounts,topUps:entries.map(t=>topUpView(t,!profile))}
 }
 

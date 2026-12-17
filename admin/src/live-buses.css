@@ -1,0 +1,5 @@
+.live-buses .arm-map>p{padding:16px;text-align:center}
+.live-buses .stops li[aria-current=step] small{color:var(--green);font-weight:700}
+.live-buses .stops li[aria-current=step]:before{background:var(--green);box-shadow:0 0 0 4px #076c501c}
+.live-buses .stops li:has(~ [aria-current=step]){color:var(--muted)}
+.live-buses .live-detail .footnote{margin:0}

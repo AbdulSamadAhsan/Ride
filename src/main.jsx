@@ -1,3 +1,4 @@
+import {isRoundTrip,outboundRoute,roundTripRouteError,roundTripStops} from '../shared/round-trip.mjs'
 import {BusBooking} from './BusBooking.jsx'
 import {UpcomingRides} from './RepeatBooking.jsx'
 import {tr} from './language.mjs'
@@ -83,10 +84,17 @@ function App({busReturn}) {
   const [pickupOptions,setPickupOptions] = useState({})
   const [passenger,setPassenger] = useState({})
   const [kind,setKind]=useState('ride')
+  const [returnAt,setReturnAt]=useState()
+  const stopLimit=kind==='roundTrip' ? roundTripStops : maxStops
   const [invitation,setInvitation]=useState()
   function changeKind(value) {
     if(value==='bus')return setBus('find')
-    if(value===kind)return
+    if(retryRound){
+      setQuote(plan)
+      populate(plan)
+      setPassenger({guest})
+      open('review')
+    } else if(value===kind)return
     setInvitation(undefined)
     setKind(value)
     setError('')
@@ -175,7 +183,7 @@ function App({busReturn}) {
   }
 
   function addStop() {
-    if (stops.length >= maxStops) return
+    if (stops.length >= stopLimit) return
     const stop = makeStop({text:''})
     setStops([...stops,stop])
     setError('')
@@ -257,7 +265,7 @@ function App({busReturn}) {
     if(kind==='pool'&&stops.length)return setError('Choose a direct route without stops to share a ride.')
     if((kind==='pool'||kind==='bid')&&when)return setError('Choose Pickup now for a carpool or fare offer.')
     if(kind==='parcel'&&riders!==1)return setError('Set the rider count to 1 for a parcel delivery.')
-    if(kind!=='ride'&&guest)return setError('Select Myself in the rider menu to use this booking option.')
+    if(kind!=='ride'&&kind!=='roundTrip'&&guest)return setError('Select Myself in the rider menu to use this booking option.')
     setInvitation(undefined)
     if (!trip) {
       if (pickup.place && missingStop >= 0) {
@@ -271,7 +279,7 @@ function App({busReturn}) {
       focusField(isPickup ? from : to)
       return
     }
-    const problem = routeError(trip)
+    const problem = routeError(trip) || (kind==='roundTrip' && roundTripRouteError(trip))
     if (problem) return setError(problem)
     if (when && when <= Date.now()) {
       setError('Select a new pickup time. Your chosen time has passed.')
@@ -294,8 +302,9 @@ function App({busReturn}) {
     setWhen(plan.when)
   }
 
-  function selectPlan(plan,pool,womenOnly) {
-    setKind(pool?'pool':'ride')
+  function selectPlan({roundTrip,...plan},pool,womenOnly) {
+    setKind(pool?'pool':roundTrip?'roundTrip':'ride')
+    setReturnAt(undefined)
     setInvitation(pool?{pool,womenOnly}:undefined)
     setPassenger({})
     fromSaved.current = !pool
@@ -327,8 +336,11 @@ function App({busReturn}) {
     ? request.ride.id : undefined
   // An existing ride is a separate, fixed itinerary. Keep a new draft
   // available while viewing it, including when the old search ends.
-  const pendingDraft = tracking && quote && request.ride && !samePlan(quote,request.ride.plan) ? quote : undefined
-  const plan = tracking ? (retry && pendingDraft ? pendingDraft : request.ride?.plan) : quote
+  const round=isRoundTrip(request.ride?.service)
+  const original=round ? outboundRoute(request.ride.plan) : request.ride?.plan
+  const pendingDraft = tracking && quote && original && !samePlan(quote,original) ? quote : undefined
+  const retryRound = retry && round && !pendingDraft
+  const plan = tracking ? (retry ? pendingDraft ?? original : request.ride?.plan) : quote
   const guest = passenger.retry===retry ? passenger.guest :
     retry && !pendingDraft && request.ride?.guest ? {name:request.ride.guest.name} : undefined
   const chooseGuest = (guest)=>setPassenger({retry,guest})
@@ -338,12 +350,13 @@ function App({busReturn}) {
       ? {...plan,...swapDestination(plan.stops,plan.dropoff,first)}
       : {...plan,stops:swapStops(plan.stops,first,second)}
     // Quoted screens must never display or submit an invalid route.
-    const problem = routeError(next)
+    const problem = routeError(next) || ((retryRound || kind==='roundTrip') && roundTripRouteError(next))
     if (problem) return problem
     // Back must lead to the edited prices, never to the original bookmark.
     fromSaved.current = false
     setQuote(next)
     if (retry) {
+      if(retryRound)setKind('roundTrip')
       // Start a fresh draft without changing the closed request in history.
       setPassenger({guest})
       populate(next)
@@ -362,6 +375,7 @@ function App({busReturn}) {
   const goHome = () => open(null)
   const chooseAgain=()=>{
     if (!plan) return
+    if(retryRound)setKind('roundTrip')
     setPassenger({guest})
     setQuote(plan)
     populate(plan)
@@ -387,6 +401,7 @@ function App({busReturn}) {
     setPickupOptions({})
     setInvitation(undefined)
     setKind('ride')
+    setReturnAt(undefined)
     enterRide()
   }
   const shareAssignment = request.ride && request.ride.id+':'+(request.ride.matchRound??0)
@@ -452,14 +467,14 @@ function App({busReturn}) {
     </header>
     <Bulletin audience="rider"/>
     {screen ? plan ?
-      <RideScreen {...store} kind={kind} changeKind={changeKind} invitation={invitation} signIn={()=>openAccount('signin')} request={request} plan={plan} tracking={tracking}
+      <RideScreen {...store} kind={retryRound?'roundTrip':kind} returnAt={returnAt} setReturnAt={setReturnAt} changeKind={changeKind} invitation={invitation} signIn={()=>openAccount('signin')} request={request} plan={plan} tracking={tracking}
         viewActive={enterRide} draft={pendingDraft} resumeDraft={()=>open('review')}
         emergency={showEmergency} shareDialog={shareDialog}
         pickupOptions={pickupOptions} setPickupOptions={setPickupOptions}
         guest={guest} chooseGuest={chooseGuest} swap={swapQuotedStops}
         rider={riderDisplay} editProfile={editProfile}
         close={goHome} confirm={confirm} showRides={showRides} chooseAgain={chooseAgain}
-        edit={() => {setPassenger({guest}); populate(plan); focusField(from)}}
+        edit={() => {if(retryRound)setKind('roundTrip'); setPassenger({guest}); populate(plan); focusField(from)}}
         back={tracking || invitation ? goHome : () => open(fromSaved.current ? 'saved' : 'prices')} />
       : <Recover request={request} close={goHome} emergency={showEmergency}/>
     : <main onClick={() => menu && setMenu(false)}>
@@ -474,8 +489,8 @@ function App({busReturn}) {
           <form className="booking" onSubmit={e => {e.preventDefault(); compareRides()}}>
             <div className="booking-title">
               <h1 id="book-title">{tr('Where to?')}</h1>
-              <button className="add-stop" type="button" onClick={addStop} disabled={stops.length >= maxStops}>
-                {stops.length >= maxStops ? maxStops + ' stops' : <><Plus size={17}/>{tr('Add stop')}</>}
+              <button className="add-stop" type="button" onClick={addStop} disabled={stops.length >= stopLimit}>
+                {stops.length >= stopLimit ? stopLimit + ' stops' : <><Plus size={17}/>{tr('Add stop')}</>}
               </button>
             </div>
             <p>{tr(bookingHint[kind])}</p>
@@ -534,7 +549,7 @@ function App({busReturn}) {
     </Modal>}
     {emergency && <Emergency ride={request.ride} close={()=>setEmergency(false)}/>}
     {panel === 'time' && <Modal title="Pickup time" close={close}>
-      <TimePicker when={when} select={t => {setWhen(t); setError(''); close()}}/>
+      <TimePicker when={when} select={t => {setWhen(t); setReturnAt(undefined); setError(''); close()}}/>
     </Modal>}
     {panel === 'riders' && <Modal title="Number of riders" close={close}>
       <div className="count-grid">
@@ -545,7 +560,7 @@ function App({busReturn}) {
         }}>{countLabel(n)} {n === riders && <Check size={16}/>}</button>)}
       </div>
       <p className="note">We’ll show ride types with room for your group. {kind==='ride'&&'Select two or more riders to split the fare at checkout.'}</p>
-      {!request.active && (kind==='ride'||guest) && <GuestChoice guest={guest} update={value=>{chooseGuest(value);close()}}/>}
+      {!request.active && (kind==='ride'||kind==='roundTrip'||guest) && <GuestChoice guest={guest} update={value=>{chooseGuest(value);close()}}/>}
     </Modal>}
     {panel === 'details' && <Modal title={vehicles[vehicle].title} close={close}>
       {priceStatus ?? <CarDetail index={vehicle} riders={riders} airport={airport} editRoute={close} changeRiders={()=>open('riders')} onChoose={i => {

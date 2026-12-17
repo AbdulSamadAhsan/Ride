@@ -146,7 +146,7 @@ function Assignment({initial,ride,drivers,now,stale,loading,saving,refresh,submi
   return <Dialog key={chosen?.driverId??"select"} title={title+' · '+ref(initial.id)} close={close} busy={saving}>
     <div className="dispatch-choice">
       <div className="dispatch-summary">
-        <strong><bdi>{initial.pickup.name}</bdi> → <bdi>{initial.dropoff.name}</bdi></strong>
+        <strong><bdi>{initial.pickup.name}</bdi> → <bdi>{initial.roundTrip?'Round trip via '+initial.stops.at(-1).name:initial.dropoff.name}</bdi></strong>
         <span><bdi>{initial.riderName}</bdi> · {initial.categoryTitle} · {money(initial.totalCents)}</span>
         {reassign&&<span>Current driver · {driverLabel(initial.driver)}</span>}
       </div>
@@ -230,6 +230,9 @@ function ActiveRideDetails({ride,now,stale,open}) {
     </ol>
     <dl className="facts">
       <div><dt>Requested</dt><dd>{stamp(ride.createdAt)}</dd></div>
+      {ride.roundTrip&&<div><dt>Scheduled return</dt><dd>{stamp(ride.roundTrip.returnAt)}</dd></div>}
+      {!!ride.roundTrip?.returnStartedAt?<div><dt>Return started</dt><dd>{stamp(ride.roundTrip.returnStartedAt)}</dd></div>:
+        !!ride.roundTrip?.waitingSince&&<div><dt>Waiting since</dt><dd>{stamp(ride.roundTrip.waitingSince)}</dd></div>}
       {!!ride.when&&<div><dt>Pickup time</dt><dd>{stamp(ride.when)}</dd></div>}
       {ride.arrivalAt>now&&<div><dt>Pickup ETA</dt><dd>{time(ride.arrivalAt)} PKT</dd></div>}
     </dl>
@@ -308,7 +311,7 @@ export function LiveRides({access,initialId='',logout}) {
                   <span className={'live-number'+(gps?' gps':'')}>{index+1}</span>
                   <span className="live-item">
                     <span className="live-split"><b>{ref(r.id)}</b><RideStatus ride={r} now={now}/></span>
-                    <strong><bdi>{r.pickup.name}</bdi> <ArrowRight size={14} aria-label="to"/> <bdi>{r.dropoff.name}</bdi></strong>
+                    <strong><bdi>{r.pickup.name}</bdi> <ArrowRight size={14} aria-label="to"/> <bdi>{r.roundTrip?'Round trip via '+r.stops.at(-1).name:r.dropoff.name}</bdi></strong>
                     <span><bdi>{r.riderName}</bdi> · <bdi>{r.driver?.name||'Unassigned'}</bdi></span>
                     <small className={gps?'live-position':''}>
                       {gps?<><LocateFixed size={14}/>GPS · {age(r.position.at,now)}</>:'Pickup only'}

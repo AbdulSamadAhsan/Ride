@@ -489,24 +489,29 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
     }
     return fail('Account changed. Refresh before trying again.',409)
   }
+  // Verify the sharing device against this account snapshot for both the
+  // fleet owner and booked passengers. A revoked session or suspension
+  // removes GPS visibility even before the latest fix expires.
+  function busVisibility(data) {
+    return (owner,session)=>{
+      const driver=data.users.find(u=>u.owner===owner)
+      const time=now()
+      return !!driver && !isSuspended(driver,time) &&
+        driverSessions(data,driver,time).some(s=>trackingSession(s.hash)===session)
+    }
+  }
   async function authorize(role,body,request) {
     if(!validSessionKey(role,body.key)) return expired()
     const {data}=await storage.read(false)
     const auth=session(data,role,body,now(),request)
     if (!auth) return expired()
     if(auth.staffRole)return {staffRole:auth.staffRole,staffId:auth.staffId}
+    if(role==='admin' && body.action==='adminLiveBuses')return {canTrackBus:busVisibility(data)}
     if(role==='admin' && body.action==='adminOverview')return {pendingDocuments:pendingDocuments(data),accountActivity:data.audit}
     const restriction=isSuspended(auth.user,now()) ? {suspended:true} : {}
     if(role==='rider') {
       const rider={...restriction,owner:auth.user.owner,profile:auth.user.profile,name:auth.user.name}
-      // Check the sharing device against this same account snapshot. A
-      // revoked login or suspension hides GPS even before the fix expires.
-      if(body.action==='busTickets' && !rider.suspended)rider.canTrackBus=(owner,session)=>{
-        const driver=data.users.find(u=>u.owner===owner)
-        const time=now()
-        return !!driver && !isSuspended(driver,time) &&
-          driverSessions(data,driver,time).some(s=>trackingSession(s.hash)===session)
-      }
+      if(body.action==='busTickets' && !rider.suspended)rider.canTrackBus=busVisibility(data)
       return rider
     }
     return auth.user ? {...restriction,owner:auth.user.owner,driver:auth.user.driver,sessionHash:auth.hash,

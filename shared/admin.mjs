@@ -1,3 +1,4 @@
+import {returnSchedule} from './round-trip.mjs'
 import {adminPasses} from './passes.mjs'
 import {createHash} from 'node:crypto'
 import {filterAvailability} from './matching.mjs'
@@ -31,6 +32,8 @@ function trip(ride, driverId, now) {
     ...(fare?.tipCents && {tipCents:fare.tipCents}),
     ...(fare?.driverTipCents!==undefined && {driverTipCents:fare.driverTipCents,driverTipPercent:fare.driverTipPercent}),
     ...(fare?.discountCents && {discountCents:fare.discountCents}),
+    roundTrip:returnSchedule(ride.service),
+    ...(fare?.returnWaitCents && {returnWaitCents:fare.returnWaitCents,returnWaitMinutes:fare.returnWaitMinutes}),
     ...(fare?.waitingCents && {waitingCents:fare.waitingCents,waitingMinutes:fare.waitingMinutes}),
     totalCents,netCents:earnings?.netCents ?? fare?.subtotalCents ?? totalCents,
     commissionCents:earnings?.feeCents ?? 0,km:fare?.km,

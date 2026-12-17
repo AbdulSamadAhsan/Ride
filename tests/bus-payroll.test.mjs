@@ -108,12 +108,13 @@ test('per-ticket commission applies to new collections once at the rate in force
     status:'scheduled',departsAt:start+120000,capacity:12,plate:'ABC-555',fareCents:10004,
     stops:[{name:'Saddar',minutes:0},{name:'Campus',minutes:30}]}
   await f.send('saveBusTrip',{trip})
-  // Model three already-booked passengers. Only successful boarding can post cash.
+  // Commission applies to the full fare across all payment methods, once boarded.
   const seats=f.office().busTrips[0].tickets
   for(let i=1;i<=3;i++)seats.push({id:token().slice(0,24),status:'booked',name:'Passenger',from:0,to:1,
-    totalCents:trip.fareCents,code:'12345'+i,seats:[i]})
+    totalCents:trip.fareCents,code:'12345'+i,seats:[i],walletPaidCents:[0,trip.fareCents,3000][i-1]})
+  f.office().topUps=seats.slice(1).map(t=>({method:'bus',ticketId:t.id,amountCents:-t.walletPaidCents,status:'confirmed'}))
   const board=(i,fields,expected)=>f.drive('boardBus',{id:trip.id,ticketId:seats[i].id,
-    code:seats[i].code,cashCents:trip.fareCents,...fields},expected)
+    code:seats[i].code,cashCents:trip.fareCents-seats[i].walletPaidCents,...fields},expected)
   await f.drive('startBusTrip',{id:trip.id,revision:1})
   await board(0)
   await f.save({salaryCents:0})

@@ -67,7 +67,7 @@ export function useBusLocation({key,token}) {
             !Number.isFinite(timestamp) || Math.abs(Date.now()-timestamp)>15000) return failed()
         next=Date.now()+10000
         try {
-          await gpsRequest({key,token},run,{lat,lon,accuracy})
+          await gpsRequest({key,token},run,{lat,lon,accuracy,shareWithFleet:true})
           if (valid()) setNotice('Location shared at '+liveClock.format(Date.now())+' PKT.')
         } catch (reason) {
           if (!active()) return
@@ -123,8 +123,8 @@ export function BusLocation({location,trip,now}) {
   const other=trip?.locationOnOtherDevice && latest
   return <section className="bd-location" data-live={run?.mode==='live'} aria-label="Live bus location">
     <strong><MapPin size={16} aria-hidden/>{active ? 'Bus location · '+run.name : 'Live bus location'}</strong>
-    {!active && <p>Enable while parked. Only passengers booked or on board this bus can see its location. Each position expires after one minute.</p>}
-    {run?.mode==='live' && <p>Keep this driver dashboard visible. Sharing continues when you close Bus departures.</p>}
+    {!active && <p>Enable while parked. The fleet owner and passengers booked or on board this bus can see its location. Each position expires after one minute.</p>}
+    {run?.mode==='live' && <p>Keep this driver dashboard visible. Sharing with the fleet owner and this bus’s passengers continues when you close Bus departures.</p>}
     {!active && other && <p>Another device started sharing. Stop bus location before switching to this device.</p>}
     {!active && !other && recent && <p>A recent position is visible. This tab is not sending updates.</p>}
     {(same || active) && notice && <p role="status">{notice}</p>}

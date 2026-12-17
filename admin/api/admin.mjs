@@ -3,7 +3,7 @@
 const url = 'https://roam-city-rides.vercel.app/api/dispatch'
 const headers = {'Content-Type':'application/json','Cache-Control':'private, no-store'}
 const fail=(error,status)=>Response.json({error},{status,headers})
-const busActions=['adminBusTrips','saveBus','saveBusTrip','cancelBusTrip','advanceBusTrip']
+const busActions=['adminLiveBuses','adminBusTrips','saveBus','saveBusTrip','cancelBusTrip','advanceBusTrip']
 const operations={
   adminBusPayroll:[],saveBusPay:['driverId','revision','period','salaryCents','commissionBps'],
   recordBusPay:['driverId','revision','period','amountCents','reference'],
@@ -77,9 +77,11 @@ export function adminGateway(send) {
         payload.bus={id,revision,plate,capacity,driverId}
       }
       if (action==='saveBusTrip') {
-        const {id,revision,status,name,city,plate,driverId,busId,busRevision,capacity,fareCents,departsAt,stops}=body.trip??{}
+        const {id,revision,status,name,city,plate,driverId,busId,busRevision,capacity,fareCents,departsAt,stops,segmentCents,repeat}=body.trip??{}
         if(!Array.isArray(stops) || stops.length>20)return fail('Check the bus stops.',400)
+        if(segmentCents!==undefined && (!Array.isArray(segmentCents)||segmentCents.length>19))return fail('Check the segment prices.',400)
         payload.trip={id,revision,status,name,city,plate,driverId,busId,busRevision,capacity,fareCents,departsAt,
+          scheduleVersion:body.trip.scheduleVersion,segmentCents,repeat:repeat===undefined?undefined:{frequency:repeat?.frequency,count:repeat?.count},
           stops:stops.map(stop=>({name:stop?.name,minutes:stop?.minutes,lat:stop?.lat,lon:stop?.lon}))}
       }
       if (action==='cancelBusTrip'||action==='advanceBusTrip') payload.expectedTicketCount=body.expectedTicketCount
@@ -116,6 +118,7 @@ export function adminGateway(send) {
       return new Response(result.body,{status:result.status,headers})
     } catch {
       if (securityActions.includes(action)) return fail('Couldn’t confirm security settings. Check your account before retrying.',503)
+      if (action==='adminLiveBuses')return fail('Couldn’t load live buses. Try again.',503)
       if (action==='adminLiveRides')return fail('Couldn’t load live rides. Try again.',503)
       if (action==='adminAssignDriver'||action==='adminWithdrawOffer')return fail('Couldn’t confirm the assignment update. Check Live rides before trying again.',503)
       if (action==='adminRegisterDriver') return fail('Couldn’t confirm registration. Refresh Accounts and check the email before trying again.',503)

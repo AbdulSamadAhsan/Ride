@@ -1,13 +1,16 @@
 import {useCallback, useEffect, useLayoutEffect, useRef, useState} from 'react'
 import {
-  ArrowLeft, ArrowRight, Banknote, BusFront, CalendarDays,
-  ChevronRight, Clock3, RefreshCw, Search, Ticket,
+  ArrowLeft, ArrowRight, Banknote, BusFront, CalendarDays, Check,
+  ChevronRight, Clock3, RefreshCw, Search, Ticket, Wallet,
 } from 'lucide-react'
+import {fareRange,seatFare} from '../shared/bus-fares.mjs'
 import {pickupFields} from '../shared/pakistan-time.mjs'
 import {dispatch,newToken} from './dispatch.js'
 import {money} from './Earnings.jsx'
+import {TicketQR} from './BusQR.jsx'
 import {BusTracking} from './BusTracking.jsx'
 import {clock, dateStamp, pakistanFormat} from './time.js'
+import './wallet.css'
 import './bus-booking.css'
 
 const dayLabel=pakistanFormat({weekday:'short',day:'numeric',month:'short'})
@@ -18,6 +21,7 @@ const seatText=seats=>(seats.length===1?'Seat ':'Seats ')+seats.join(', ')
 const canBoard=(trip,i,now)=>i>=trip.stopIndex && i<trip.stops.length-1 && timeAt(trip,i)>now
 const statusLabels={booked:'Booked',boarded:'On board',completed:'Completed',missed:'Missed',cancelled:'Cancelled'}
 const active=t=>t.status==='booked'||t.status==='boarded'
+const walletChanged=()=>window.dispatchEvent(new Event('roam-bus-wallet'))
 
 // Declared times and booking cutoffs use the same server clock across devices.
 // Ignore in-flight polls after a ticket mutation, navigation or account change.
@@ -123,12 +127,16 @@ function Route({trip,from,to}) {
   </div>
 }
 
-function Timetable({trip}) {
+function Timetable({trip,from}) {
+  const {minCents,maxCents}=fareRange(trip)
   return <details className="rb-times">
-    <summary>All {trip.stops.length} stops · PKT</summary>
+    <summary>All {trip.stops.length} stops · PKT
+      {minCents!==maxCents&&<small>Fares by stop · {price(minCents)} – {price(maxCents)}</small>}
+    </summary>
+    {trip.segmentCents&&<p>Fares per seat from <b>{trip.stops[from].name}</b></p>}
     <ol>
       {trip.stops.map((stop,i)=><li key={i} aria-current={trip.status==='boarding' && i===trip.stopIndex?'step':undefined}>
-        <span>{stop.name}</span>
+        <span>{stop.name}{trip.segmentCents&&i>from&&<small>{price(seatFare(trip,from,i))}</small>}</span>
         <time>{dayOf(timeAt(trip,i))!==dayOf(trip.departsAt)&&<small>{dayLabel.format(timeAt(trip,i))}</small>}
           {clock.format(timeAt(trip,i))}
         </time>
@@ -137,22 +145,39 @@ function Timetable({trip}) {
   </details>
 }
 
-function Journey({trip,from,to,seats,totalCents,paidAt,status}) {
-  const due=!status||status==='booked'
+function TicketPayment({ticket}) {
+  const {totalCents,paidAt,status,walletPaidCents=0,walletRefundedAt}=ticket
+  const cash=totalCents-walletPaidCents
+  if(walletRefundedAt)return <div className="rb-date rb-refund">
+    <Wallet size={17} aria-hidden/>Refunded {price(walletPaidCents)} to your wallet · {dateStamp(walletRefundedAt)}
+  </div>
+  if(!walletPaidCents)return <div className="rb-date"><Banknote size={17} aria-hidden/>
+    {paidAt?'Paid in cash · '+dateStamp(paidAt):status==='booked'?'Pay cash when boarding':'No payment collected'}
+  </div>
+  return <div className="rb-paid">
+    <div className="wallet-line"><span><Wallet size={16} aria-hidden/>Paid by wallet</span><b>{price(walletPaidCents)}</b></div>
+    <div className="wallet-line">
+      {cash>0?<><span>{paidAt?'Paid in cash':'Cash due at boarding'}</span><b>{price(cash)}</b></>
+        :<span><Check size={16} aria-hidden/>No cash due</span>}
+    </div>
+  </div>
+}
+
+function Journey({ticket}) {
+  const {trip,from,to,seats,totalCents}=ticket
   return <div className="rb-journey">
     <div className="rb-line"><strong>{trip.name}</strong><span>{trip.city}</span></div>
     <div className="rb-date"><CalendarDays size={15} aria-hidden/>{dateStamp(timeAt(trip,from))}</div>
     <Route trip={trip} from={from} to={to}/>
     {trip.plate&&<div className="rb-line rb-bus"><span>Bus · {trip.plate}</span>{trip.driverName&&<span>Driver · {trip.driverName}</span>}</div>}
     <div className="rb-line rb-cost"><b>{seatText(seats)}</b><strong>{price(totalCents)}</strong></div>
-    <div className="rb-date"><Banknote size={17} aria-hidden/>
-      {paidAt?'Paid in cash · '+dateStamp(paidAt):due?'Pay cash when boarding':'No payment collected'}
-    </div>
+    <div className="rb-date">{seats.length} × {price(totalCents/seats.length)} per seat</div>
+    {ticket.status&&<TicketPayment ticket={ticket}/>}
   </div>
 }
 
 function BusPass({ticket,feed,token}) {
-  const {id,trip,seats,from,to,code,status}=ticket
+  const {id,trip,seats,from,code,status}=ticket
   const [confirm,setConfirm]=useState(false)
   const [sending,setSending]=useState(false)
   const [error,setError]=useState('')
@@ -162,6 +187,7 @@ function BusPass({ticket,feed,token}) {
     setError('')
     try {
       const result=await dispatch({action:'cancelBusTicket',id,token})
+      if(result.ticket.walletRefundedAt)walletChanged()
       feed.replace(result.ticket)
     } catch(err) {
       setError(err.message)
@@ -180,19 +206,21 @@ function BusPass({ticket,feed,token}) {
       <BusFront size={19} aria-hidden/><span>{status==='booked'&&trip.stopIndex===from?'Board now at ':'Last reported stop · '}<b>{trip.stops[trip.stopIndex].name}</b></span>
     </div>}
     <div className="rb-pass">
-      <Journey trip={trip} from={from} to={to} seats={seats} totalCents={ticket.totalCents} status={status} paidAt={ticket.paidAt}/>
+      <Journey ticket={ticket}/>
       {status==='booked'&&code&&<div className="rb-code">
         <b>Boarding code</b>
+        <TicketQR ticket={ticket}/>
         <strong dir="ltr">{code}</strong>
-        <span>Show this code only to your driver when boarding.</span>
+        <span>Show this QR or code only to your driver at boarding.</span>
       </div>}
     </div>
     {active(ticket)&&feed.data?.now!=null&&<BusTracking ticket={ticket} offset={feed.offset}/>}
-    <Timetable trip={trip}/>
+    <Timetable trip={trip} from={from}/>
     {error&&<div className="rb-error" role="alert">{error}</div>}
     {canCancel&&(confirm?<div className="rb-confirm">
       <b>Cancel this ticket?</b>
       <p>{seats.length===1?'Your seat':('All '+seats.length+' seats')} will be released. There’s no cancellation fee.</p>
+      {!!ticket.walletPaidCents&&<p>We’ll return {price(ticket.walletPaidCents)} to your wallet.</p>}
       <button type="button" className="secondary" disabled={sending} onClick={()=>setConfirm(false)}>Keep ticket</button>
       <button type="button" className="rb-cancel" disabled={sending} onClick={cancel}>{sending?'Cancelling…':'Confirm cancellation'}</button>
     </div>:<button type="button" className="rb-cancel" onClick={()=>setConfirm(true)}>Cancel ticket</button>)}
@@ -220,6 +248,10 @@ function MyTickets({account,initial,findBus}) {
           <span className="rb-line"><b>{t.trip.name}</b><span className={'rb-status '+t.status}>{statusLabels[t.status]}</span></span>
           <span className="rb-date">{dayLabel.format(timeAt(t.trip,t.from))} · {t.trip.city}</span>
           <Route trip={t.trip} from={t.from} to={t.to}/>
+          {!!t.walletPaidCents&&<span className="rb-wallet-note">
+            {t.walletRefundedAt?'Refunded to wallet':'Paid by wallet'} · {price(t.walletPaidCents)}
+            {t.status==='booked'&&t.walletPaidCents<t.totalCents&&<span>Cash due at boarding · {price(t.totalCents-t.walletPaidCents)}</span>}
+          </span>}
           <span className="rb-line rb-foot"><b>{seatText(t.seats)}</b><span>View ticket <ChevronRight size={16} aria-hidden/></span></span>
         </button>)}
       </div>
@@ -248,6 +280,40 @@ function SeatMap({trip,taken,seats,choose}) {
   </div>
 }
 
+function BusPayment({token,total,walletCents,select,disabled,retry}) {
+  const [balance,setBalance]=useState()
+  useEffect(()=>{
+    let stopped=false
+    dispatch({action:'wallet',token}).then(({walletBalanceCents})=>{
+      if(!stopped)setBalance(walletBalanceCents??0)
+    }).catch(()=>{if(!stopped)setBalance(null)})
+    return ()=>{stopped=true}
+  },[token])
+  return <section className="wallet-plan rb-payment" aria-label="Bus payment">
+    <div className="wallet-balance">
+      <span><Wallet size={18} aria-hidden/>Available balance</span>
+      {balance!=null?<strong>{price(balance)}</strong>
+        :balance===null?<button type="button" className="text-link" onClick={retry} disabled={disabled}>Retry wallet</button>
+        :<span role="status">Checking…</span>}
+    </div>
+    <div className="wallet-options" role="group" aria-label="Payment method">
+      <button type="button" disabled={disabled} onClick={()=>select(0)} aria-pressed={walletCents===0}>
+        {walletCents===0&&<Check size={16} aria-hidden/>}Cash
+      </button>
+      <button type="button" disabled={disabled||!(balance>0)} onClick={()=>select(Math.min(balance,total))} aria-pressed={walletCents>0}>
+        {walletCents>0&&<Check size={16} aria-hidden/>}Use wallet
+      </button>
+    </div>
+    <div aria-live="polite">
+      {walletCents==null?<p>Choose your payment method again.</p>:<>
+        {walletCents>0&&<div className="wallet-line">From wallet now <strong>{price(walletCents)}</strong></div>}
+        <div className="wallet-line cash-due">Cash due at boarding <strong>{price(total-walletCents)}</strong></div>
+      </>}
+      {balance===null&&<p>Couldn’t check your wallet. You can still pay in cash.</p>}
+    </div>
+  </section>
+}
+
 function SeatPicker({trip,selection,feed,account,signIn,booked,back}) {
   const [from,setFrom]=useState(selection.from)
   const [to,setTo]=useState(selection.to)
@@ -255,14 +321,28 @@ function SeatPicker({trip,selection,feed,account,signIn,booked,back}) {
   const [review,setReview]=useState(!!selection.seats)
   const [sending,setSending]=useState(false)
   const [error,setError]=useState('')
+  const [walletCents,setWalletCents]=useState(0)
+  const [walletVersion,setWalletVersion]=useState(0)
   const requestId=useRef()
   const top=useTop(review)
-  const total=trip.fareCents*seats.length
+  const unit=seatFare(trip,from,to)
+  const total=unit*seats.length
   const taken=new Set(trip.taken.slice(from,to).flat())
   const closed=!canBoard(trip,from,feed.now)
   const available=seats.filter(seat=>!taken.has(seat))
   const conflict=available.length!==seats.length
-  const ready=seats.length>0&&!closed&&!conflict&&!sending
+  const ready=seats.length>0&&!closed&&!conflict&&!sending&&walletCents!=null
+
+  function selectPayment(amount) {
+    if(amount===walletCents)return
+    setWalletCents(amount)
+    requestId.current=undefined
+    setError('')
+  }
+  function edit() {
+    selectPayment(0)
+    setReview(false)
+  }
 
   function updateSeats(value) {
     setSeats(value)
@@ -283,21 +363,33 @@ function SeatPicker({trip,selection,feed,account,signIn,booked,back}) {
       // Retain the same nonce for a retry after an uncertain response.
       requestId.current??=newToken()
       const result=await dispatch({action:'bookBus',token:account.id,id:trip.id,
-        revision:trip.revision,from,to,seats,expectedTotalCents:total,requestId:requestId.current})
+        revision:trip.revision,from,to,seats,expectedTotalCents:total,requestId:requestId.current,
+        ...(walletCents>0&&{useWallet:true,expectedWalletCents:walletCents})})
+      if(result.ticket.walletPaidCents)walletChanged()
       booked(result.ticket)
     } catch(err) {
+      // A changed balance must never silently increase the amount paid in cash.
+      if(err.status===409&&walletCents>0) {
+        selectPayment(null)
+        setWalletVersion(v=>v+1)
+      }
       setError(err.message)
       void feed.refresh()
     } finally {setSending(false)}
   }
   return <div ref={top} tabIndex={-1}>
-    <FeedBar feed={feed} back={()=>{if(!sending)review?setReview(false):back()}} label={review?'Edit booking':'All departures'}/>
+    <FeedBar feed={feed} back={()=>{if(!sending)review?edit():back()}} label={review?'Edit booking':'All departures'}/>
     {review?<div>
       <h3>Review booking</h3>
-      <Journey trip={trip} from={from} to={to} seats={seats} totalCents={total}/>
-      <p className="rb-copy">{seats.length} × {price(trip.fareCents)} per seat. Cancel free before your scheduled pickup.</p>
+      <Journey ticket={{trip,from,to,seats,totalCents:total}}/>
+      {account?.id?<BusPayment key={walletVersion} token={account.id} total={total} walletCents={walletCents} disabled={sending}
+        select={selectPayment} retry={()=>setWalletVersion(v=>v+1)}/>
+        :<p className="rb-copy">Sign in to use your wallet or pay cash when boarding.</p>}
+      <p className="rb-copy">{walletCents>0
+        ?'We’ll refund your wallet payment if you cancel before your scheduled pickup or miss boarding.'
+        :'Cancel free before your scheduled pickup.'}</p>
     </div>:<>
-      <div className="rb-line"><strong>{trip.name}</strong><b>{price(trip.fareCents)} / seat</b></div>
+      <div className="rb-line"><strong>{trip.name}</strong><b aria-live="polite">{price(unit)} / seat</b></div>
       <div className="rb-date">{trip.city} · {dayLabel.format(timeAt(trip,from))} · PKT</div>
       <div className="rb-selects">
         <label>Boarding stop
@@ -320,18 +412,18 @@ function SeatPicker({trip,selection,feed,account,signIn,booked,back}) {
           </select>
         </label>
       </div>
-      <Timetable trip={trip}/>
+      <Timetable trip={trip} from={from}/>
       {!closed&&<SeatMap trip={trip} taken={taken} seats={available} choose={choose}/>}
     </>}
-    <div className="rb-checkout">
+    <div className="rb-checkout" data-review={review}>
       {error&&<div className="rb-error" role="alert">{error}</div>}
       {closed&&<div className="rb-error" role="status">Booking has closed at this stop. Choose a later pickup.</div>}
       {!sending&&conflict&&<div className="rb-error" role="alert">
         {seatText(seats.filter(n=>taken.has(n)))} no longer available. Check My tickets or choose again.
-        <button type="button" className="secondary" onClick={()=>{updateSeats(available);setReview(false)}}>Update selection</button>
+        <button type="button" className="secondary" onClick={()=>{updateSeats(available);edit()}}>Update selection</button>
       </div>}
       {!review&&<div className="rb-line" aria-live="polite">
-        <span>{available.length?seatText(available):'No seats selected'}</span><b>{price(available.length*trip.fareCents)}</b>
+        <span>{available.length?seatText(available):'No seats selected'}</span><b>{price(available.length*unit)}</b>
       </div>}
       {review?<button type="button" className="primary" onClick={account?book:login} disabled={!ready}>
         {sending?'Booking…':account?'Confirm booking':'Sign in to book'}<ArrowRight size={18} aria-hidden/>
@@ -370,7 +462,7 @@ function Departures({account,signIn,booked,draft}) {
         <FeedBar feed={feed} back={back} label="All departures"/>
         <p role="alert">This departure changed or closed. Check My tickets or choose another bus.</p>
       </div>
-    return <SeatPicker trip={trip} selection={selected} feed={feed} account={account}
+    return <SeatPicker key={account?.id} trip={trip} selection={selected} feed={feed} account={account}
       back={back} booked={booked} signIn={signIn}/>
   }
   const dates=new Map()
@@ -394,7 +486,7 @@ function Departures({account,signIn,booked,draft}) {
   return <div tabIndex={-1} ref={top}>
     <FeedBar feed={feed} label="Departures · Pakistan time"/>
     {!!feed.data&&(!dates.size?<Empty icon={BusFront} title="No scheduled buses yet">
-      <p>Check back for new routes. Choose a stop, reserve your seats and pay cash when you board.</p>
+      <p>Check back for new routes. Pay from your wallet when you book or in cash when you board.</p>
     </Empty>:<>
       <div className="rb-filter">
         <label><Search size={17} aria-hidden/><input type="search" aria-label="City, route or stop" placeholder="City, route or stop"
@@ -411,14 +503,14 @@ function Departures({account,signIn,booked,draft}) {
       <div className="rb-list">
         {results.map(({trip,from,to,at})=><button type="button" key={trip.id} className="rb-card"
           onClick={()=>setSelected({id:trip.id,revision:trip.revision,from,to})}>
-          <span className="rb-line"><strong>{trip.name}</strong><b>{price(trip.fareCents)} / seat</b></span>
+          <span className="rb-line"><strong>{trip.name}</strong><b>{price(seatFare(trip,from,to))} / seat</b></span>
           <span className="rb-date"><CalendarDays size={15} aria-hidden/>{dayLabel.format(at)} · {trip.city}</span>
           <Route trip={trip} from={from} to={to}/>
           <span className="rb-line rb-foot"><span><Clock3 size={15} aria-hidden/> {trip.stops.length} stops</span>
             <b>Choose seats <ChevronRight size={16} aria-hidden/></b></span>
         </button>)}
       </div>
-      {!!results.length&&<p className="rb-copy">Times are scheduled in PKT. Pay cash when boarding.</p>}
+      {!!results.length&&<p className="rb-copy">Times are in PKT. Pay from your wallet when you book or in cash when you board.</p>}
     </>)}
   </div>
 }
