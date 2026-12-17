@@ -118,7 +118,9 @@ export function useRequest(showingReceipt,catalogRevision) {
   function onRated(updated) {
     if (ride?.id !== updated.id) return
     ++version.current
-    setRide(current=>current?.id===updated.id ? {...current,rating:updated.rating} : current)
+    // History and the end screen can both show the same paid receipt.
+    setRide(current=>current?.id===updated.id ? {...current,rating:updated.rating,
+      ...(updated.cashTopUp && {cashTopUp:updated.cashTopUp})} : current)
   }
 
   async function share(phone) {

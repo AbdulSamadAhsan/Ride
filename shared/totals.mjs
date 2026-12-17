@@ -27,13 +27,22 @@ export function walletReservation(balance, total, {forGuest, useWallet}) {
   return balance < total ? balance : useWallet ? total : 0
 }
 
-// Only new bookings reserve funds. Completion replaces the hold with a
-// permanent debit, even if collection of the cash remainder happens later.
+// Older confirmed receipts were verified by the collecting driver. A pending
+// request without a collector still requires the admin to verify who was paid.
+export const cashCollector = deposit => deposit.collector ?? (deposit.status==='confirmed' ? 'driver' : undefined)
+
 export function confirmedCash(ride) {
   return ride.status==='completed' && !ride.guest && ride.fare?.paidAt && ride.cashTopUp?.status==='confirmed'
     ? ride.cashTopUp.amountCents : 0
 }
 
+export function confirmedDriverCash(ride) {
+  const amount = confirmedCash(ride)
+  return amount && cashCollector(ride.cashTopUp)==='driver' ? amount : 0
+}
+
+// Only new bookings reserve funds. Completion replaces the hold with a
+// permanent debit, even if collection of the cash remainder happens later.
 export function walletState(rides, now, transfers=[], profile) {
   let balance = 0
   for (const t of transfers) {

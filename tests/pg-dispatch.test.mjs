@@ -181,5 +181,24 @@ test('PostgreSQL dispatch with synthetic accounts, concurrent payments and archi
     assert.equal(overview.rides.length,257)
     assert.equal(overview.topUps[0].status,'confirmed')
     assert.equal(overview.catalog.categories[0].waitPerMinuteCents,500)
+    // The original archived receipt remains the sole source of the credit,
+    // even across service restarts and parallel decisions by two admin tabs.
+    const deposit={id,amountCents:1212,collector:'company'}
+    await customer('requestCashTopUp',deposit)
+    restart()
+    const pending=(await office('adminOverview')).topUps.find(t=>t.rideId===id)
+    assert.equal(pending.status,'pending')
+    assert.equal(pending.riderId,targetRider.accountId)
+    const review={action:'reviewCashTopUp',...deposit,decision:'confirmed'}
+    await send({...review,token:driver.token,key:driver.key},401)
+    assert.equal((await drive('driverHistory')).rides[0].cashTopUp,undefined)
+    assert.equal((await customer('wallet')).walletBalanceCents,111)
+    const decide=()=>send({...review,key},'race')
+    assert.deepEqual((await Promise.all([decide(),decide()])).sort(),[200,409])
+    restart()
+    assert.equal((await customer('wallet')).walletBalanceCents,111+deposit.amountCents)
+    assert.equal((await drive('driverFunds')).heldCents,cashReceivedCents)
+    assert.equal((await office('adminOverview')).topUps.find(t=>t.rideId===id).status,'confirmed')
+    assert.equal((await store.read(false,{action:'list'})).office.topUps.length,1)
     assert.equal((await send({action:'loginRider',...credentials})).token,rider.token)
   })

@@ -1,9 +1,9 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { waitUntil } from '@vercel/functions'
 import { pushService, sanitizeSubscription } from '../shared/call-push.mjs'
-import { cashPortion, hasWalletCredit, maxCashCents, paidTotals, walletReservation, walletState } from '../shared/totals.mjs'
+import { cashCollector, cashPortion, confirmedDriverCash, hasWalletCredit, maxCashCents, paidTotals, walletReservation, walletState } from '../shared/totals.mjs'
 import { canCancelRide, chargeFor, cancellation, checkoutState, customerFare, graceMs, isLiveRide, offerFor, searchesContinuously } from '../shared/customer.mjs'
-import { creditWallet, transferView, validAmount } from '../shared/top-ups.mjs'
+import { cashEligible, creditWallet, transferView, validAmount, validCollector } from '../shared/top-ups.mjs'
 import { settleWaiting } from '../shared/waiting.mjs'
 import { pickupArrival } from '../shared/arrival.mjs'
 import { contactNumber } from '../shared/phone.mjs'
@@ -24,7 +24,7 @@ const day = 24 * hour
 const pageSize = 50
 const hash = text => createHash('sha256').update(text).digest('hex')
 const ongoing = status => ['accepted', 'arrived', 'riding'].includes(status)
-const driverActions = ['reviewCashTopUp','stopReached', 'location', 'list', 'accept', 'reject', 'rateRider', 'arrive', 'start', 'finish', 'cancelDriver', 'driverHistory', 'collect', 'messageDriver', 'callDriver', 'contactDriver', 'alertsDriver']
+const driverActions = ['stopReached', 'location', 'list', 'accept', 'reject', 'rateRider', 'arrive', 'start', 'finish', 'cancelDriver', 'driverHistory', 'collect', 'messageDriver', 'callDriver', 'contactDriver', 'alertsDriver']
 const readOnly = ['cashTopUpStatus','cancelQuote', 'list', 'status', 'wallet', 'riderHistory', 'driverHistory', 'followTrip', 'alertState']
 const riderProfileActions = ['cashTopUpStatus','requestCashTopUp','wallet','riderHistory','rate',...riderOfficeActions]
 const validToken = s => typeof s === 'string' && /^[a-f0-9]{64}$/.test(s)
@@ -265,7 +265,8 @@ function view(r, isRider = false, serverNow) {
     quoteInsurancePercent: !closed(r) ? r.fare?.insurancePercent : undefined,
     quoteAirportCents: !closed(r) ? r.fare?.airportCents : undefined,
     quoteAirportPercent: !closed(r) ? r.fare?.airportPercent : undefined,
-    ...(status==='completed' && r.cashTopUp && {cashTopUp:r.cashTopUp}),
+    ...(status==='completed' && r.cashTopUp && (isRider || confirmedDriverCash(r)) &&
+      {cashTopUp:{...r.cashTopUp,collector:cashCollector(r.cashTopUp)}}),
     fare: status === 'completed' ? r.fare : undefined}
 }
 
@@ -625,7 +626,7 @@ export function makeDispatch({read, write, accounts, sourceSalt, reviewEnv, revi
     // Check restrictions on every use of an existing session. Active rides
     // retain status, contact, safety, completion and payment capabilities.
     const restricted = () => fail('This account is suspended. Contact Roam support.',403)
-    if (identity?.suspended && ['create','accept','reject','requestTopUp','requestCashTopUp','reviewCashTopUp'].includes(action)) return restricted()
+    if (identity?.suspended && ['create','accept','reject','requestTopUp','requestCashTopUp'].includes(action)) return restricted()
     // Use the registered profile for offers and assignments. A stale page
     // cannot choose a different driver, plate or vehicle on acceptance.
     const driver = identity?.driver ?? body.driver
@@ -920,20 +921,16 @@ export function makeDispatch({read, write, accounts, sourceSalt, reviewEnv, revi
             if (messages.some(m => m.from === from && m.id === messageId)) return reply({ride:present(ride,time)})
             if (messages.some(m => m.from === from && time - m.at < 1000)) return fail('Wait a second before sending again.',429)
             ride.messages = [...messages.slice(-39), {id:messageId, from, text:message, at:time}]
-          } else if (action==='requestCashTopUp' || action==='reviewCashTopUp') {
-            if (isDriver && ride.driverHash!==owner) return fail('You are not assigned to this ride.',403)
-            if (ride.status!=='completed' || !ride.fare?.paidAt || !ride.driverHash || ride.guest)
+          } else if (action==='requestCashTopUp') {
+            if (!cashEligible(ride))
               return fail('Cash top-ups are available after payment on personal rides only.',409)
-            if (action==='requestCashTopUp') {
-              if (ride.cashTopUp) return fail('A cash top-up has already been requested on this ride.',409)
-              if (!validAmount(body.amountCents)) return fail('Enter a valid top-up amount.')
-              ride.cashTopUp={amountCents:body.amountCents,createdAt:time,status:'pending'}
-            } else {
-              if (ride.cashTopUp?.status!=='pending') return fail('This request is no longer pending.',409)
-              if (!['confirmed','rejected'].includes(body.decision)) return fail('Check the cash top-up decision.')
-              ride.cashTopUp.status=body.decision
-              ride.cashTopUp.reviewedAt=time
-            }
+            if (ride.cashTopUp) return fail('A cash top-up has already been requested on this ride.',409)
+            if (!validAmount(body.amountCents)) return fail('Enter a valid top-up amount.')
+            // Older clients don't send a collector. Keep those requests
+            // unassigned until an admin checks the actual cash receipt.
+            const {collector}=body
+            if (collector!==undefined && !validCollector(collector)) return fail('Choose who received the cash.')
+            ride.cashTopUp={amountCents:body.amountCents,collector,createdAt:time,status:'pending'}
           } else if (action === 'rate' || action === 'rateRider') {
             if (isDriver && ride.driverHash !== owner) return fail('You are not assigned to this ride.',403)
             if (ride.status !== 'completed') return fail('Only completed rides can be rated.',409)

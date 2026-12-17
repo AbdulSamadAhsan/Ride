@@ -21,7 +21,7 @@ export function adminGateway(send) {
       if (text.length>5500) return fail('Request is too large.',413)
       body=JSON.parse(text)
     } catch {return fail('Invalid request.',400)}
-    if (!['loginAdmin','logoutAdmin','adminOverview','reviewCase','reviewPayment','adminEndOtp','adminFinish','saveCategory','reviewTopUp','saveTopUpAccounts','adminAccounts','setSuspension','adminWallet','adminCreditWallet'].includes(body?.action)) return fail('Invalid action.',400)
+    if (!['loginAdmin','logoutAdmin','adminOverview','reviewCase','reviewPayment','adminEndOtp','adminFinish','saveCategory','reviewTopUp','reviewCashTopUp','saveTopUpAccounts','adminAccounts','setSuspension','adminWallet','adminCreditWallet'].includes(body?.action)) return fail('Invalid action.',400)
     const {action,key,id,decision,resolution,replyAt,otp,email,password}=body
     let payload
     if (action==='loginAdmin') {
@@ -43,6 +43,7 @@ export function adminGateway(send) {
         Object.assign(payload,{id,amountCents,expectedBalanceCents,note})
       }
       if (action==='reviewPayment' || action==='reviewTopUp') Object.assign(payload,{id,decision})
+      if (action==='reviewCashTopUp') Object.assign(payload,{id,decision,amountCents:body.amountCents,collector:body.collector})
       if (action==='adminEndOtp') payload.id=id
       if (action==='adminFinish') Object.assign(payload,{id,otp})
       if (action==='saveCategory') {

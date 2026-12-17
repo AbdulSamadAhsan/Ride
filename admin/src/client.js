@@ -97,7 +97,7 @@ export async function decide(key,decision) {
     }
     return {accounts:result.accounts}
   }
-  if(decision.action==='reviewTopUp' && result?.ok!==true) {
+  if((decision.action==='reviewTopUp'||decision.action==='reviewCashTopUp') && result?.ok!==true) {
     throw new Error('Couldn’t verify the decision. Refresh the top-ups before trying again.')
   }
   if(decision.action==='adminFinish' && (result?.id!==decision.id || result?.status!=='completed')) {

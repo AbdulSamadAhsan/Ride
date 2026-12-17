@@ -59,8 +59,8 @@ function fixture(store={}) {
     ...store,
   })
   const gateway=adminGateway((url,init)=>post(new Request(url,init)))
-  async function send(body,expected=200) {
-    const throughAdmin=['saveTopUpAccounts','reviewTopUp','reviewPayment','adminOverview'].includes(body.action)
+  async function send(body,expected=200,direct=false) {
+    const throughAdmin=!direct && ['saveTopUpAccounts','reviewTopUp','reviewCashTopUp','reviewPayment','adminOverview'].includes(body.action)
     const response=await (throughAdmin?gateway:post)(new Request('https://roam.invalid/api/dispatch',{
       method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),
     }))
@@ -95,8 +95,8 @@ function fixture(store={}) {
     const collect=async(extra=0)=>(await drive('collect',{method:'cash',
       cashReceivedCents:ride.quoteCents-(ride.walletReservedCents??0)+extra})).ride
     return {id,ride,complete,collect,drive,riderAuth:{token,riderId,riderKey},
-      request:{action:'requestCashTopUp',...user,id,amountCents:12_345},
-      confirm:{action:'reviewCashTopUp',...driver,id,decision:'confirmed'}}
+      request:{action:'requestCashTopUp',...user,id,collector:'driver',amountCents:12_345},
+      confirm:{action:'reviewCashTopUp',...admin,id,collector:'driver',amountCents:12_345,decision:'confirmed'}}
   }
   return {send,save,overview,history,wallet,funds,book}
 }
@@ -269,7 +269,37 @@ test('a transfer approved after pickup arrival pays the cancellation fee without
   assert.equal(next.ride.walletReservedCents,balance)
 })
 
-test('cash requests require a paid personal ride and the assigned driver must verify the exact amount',async()=>{
+async function checkDriverReceipts(f,trip,expected) {
+  const history=await f.send({action:'driverHistory',...driver})
+  const poll=await f.send({action:'list',...driver,vehicle:0,previousId:trip.id})
+  const retry=await trip.drive('collect',{method:'cash'})
+  for (const receipt of [history.rides[0],poll.completedRide,retry.ride]) {
+    assert.equal(receipt.id,trip.id)
+    assert.deepEqual(receipt.cashTopUp,expected)
+  }
+}
+
+async function checkCashRequest(f,trip,collector,status,user=customer) {
+  const {ride}=await f.send({action:'cashTopUpStatus',...user,id:trip.id})
+  const {topUps,rides}=await f.overview()
+  const receipt=rides.find(r=>r.id===trip.id)
+  const entries=topUps.filter(t=>t.id===trip.id)
+  assert.equal(entries.length,1)
+  const {createdAt,reviewedAt}=ride.cashTopUp
+  assert.ok(Number.isSafeInteger(createdAt))
+  if (status==='pending') assert.equal(reviewedAt,undefined)
+  else assert.ok(Number.isSafeInteger(reviewedAt) && reviewedAt>=createdAt)
+  assert.equal(ride.cashTopUp.status,status)
+  assert.equal(ride.cashTopUp.amountCents,trip.request.amountCents)
+  assert.deepEqual(entries[0],{
+    method:'cashTopUp',id:trip.id,rideId:trip.id,reference:'Ride #'+trip.id.slice(0,8).toUpperCase(),
+    riderId:receipt.riderId,rider:receipt.rider,...(collector && {collector}),amountCents:trip.request.amountCents,status,
+    ...(collector!=='company' && {plate:car.plate}),createdAt,...(reviewedAt!==undefined && {reviewedAt}),
+  })
+  return ride.cashTopUp
+}
+
+test('only admins can verify the exact cash request on a paid personal ride',async()=>{
   const f=fixture()
   const trip=await f.book()
   await f.send(trip.request,'denied')
@@ -279,27 +309,37 @@ test('cash requests require a paid personal ride and the assigned driver must ve
   await f.send(trip.confirm,'denied')
   await f.send({...trip.request,...other},'denied')
   for (const amountCents of invalidAmounts) await f.send({...trip.request,amountCents},'denied')
+  for (const collector of ['bank','',null,{},['driver']]) await f.send({...trip.request,collector},'denied')
   const before=await f.funds()
   const amount=trip.request.amountCents
-  const {ride}=await f.send({...trip.request,status:'confirmed'})
-  assert.equal(ride.cashTopUp.status,'pending')
-  assert.equal(ride.cashTopUp.amountCents,amount)
+  const {ride}=await f.send({...trip.request,status:'confirmed',reviewedAt:1})
+  assert.equal(ride.cashTopUp.collector,'driver')
+  assert.deepEqual(await checkCashRequest(f,trip,'driver','pending'),ride.cashTopUp)
   assert.equal((await f.wallet()).walletBalanceCents,201)
-  const [entry]=(await f.send({action:'driverHistory',...driver})).rides
-  assert.equal(entry.cashTopUp.status,'pending')
+  await checkDriverReceipts(f,trip,undefined)
   await f.send({...trip.request,amountCents:1},'denied')
-  await f.send({...trip.confirm,...second},'denied')
-  await f.send({...trip.confirm,key:admin.key},'denied')
-  await f.send({...trip.confirm,decision:'pending'},'denied')
+  await f.send({...trip.request,collector:'company'},'denied')
+  await f.send({action:'cashTopUpStatus',...other,id:trip.id},'denied')
+  await f.send({action:'cashTopUpStatus',...driver,id:trip.id},'denied')
+  await f.send({action:'reviewCashTopUp',...driver,id:trip.id,decision:'confirmed'},'denied',true)
+  for (const invalid of [
+    driver,second,{key:customer.riderKey},{key:undefined},{id:secret().slice(0,24)},
+    {decision:'pending'},{collector:'company'},{collector:undefined},{collector:'unknown'},
+    {amountCents:amount+1},{amountCents:undefined},{amountCents:String(amount)},
+  ]) {
+    await f.send({...trip.confirm,...invalid},'denied')
+    await f.send({...trip.confirm,...invalid},'denied',true)
+  }
   assert.deepEqual(await f.funds(),before)
-  const results=await Promise.all([f.send(trip.confirm,'race'),f.send(trip.confirm,'race')])
+  const results=await Promise.all([f.send(trip.confirm,'race'),f.send(trip.confirm,'race',true)])
   assert.deepEqual(results.sort(),[200,409])
   await f.send(trip.request,'denied')
   await f.send({...trip.confirm,decision:'rejected'},409)
   const {walletBalanceCents,rides}=await f.history(customer,{walletOnly:true})
   assert.equal(walletBalanceCents,201+amount)
-  assert.equal(rides[0].cashTopUp.status,'confirmed')
+  assert.deepEqual(rides[0].cashTopUp,await checkCashRequest(f,trip,'driver','confirmed'))
   assert.deepEqual(rides[0].fare,paid.fare)
+  await checkDriverReceipts(f,trip,rides[0].cashTopUp)
   const after=await f.funds()
   assert.equal(after.heldCents,before.heldCents+amount)
   assert.equal(after.balanceCents,before.balanceCents+amount)
@@ -309,21 +349,107 @@ test('cash requests require a paid personal ride and the assigned driver must ve
   assert.equal((await f.overview()).drivers[0].dueCents,after.balanceCents)
 })
 
+test('company cash credits only the rider and stays separate from transfers and driver balances',async()=>{
+  const f=fixture()
+  await f.save()
+  const trip=await f.book()
+  await trip.complete()
+  await trip.collect()
+  const before=await f.funds()
+  await f.send(transfer)
+  const [pending]=(await f.overview()).topUps
+  const {ride}=await f.send({...trip.request,collector:'company'})
+  assert.equal(ride.cashTopUp.collector,'company')
+  await checkCashRequest(f,trip,'company','pending')
+  await checkDriverReceipts(f,trip,undefined)
+  const approve={...trip.confirm,collector:'company'}
+  await f.send(trip.confirm,'denied')
+  await f.send({...approve,id:pending.id},'denied')
+  await f.send({...approve,action:'reviewTopUp'},'denied')
+  await f.send({...approve,...driver},'denied',true)
+  assert.equal((await f.wallet()).walletBalanceCents,0)
+  assert.deepEqual(await f.send(approve),{ok:true})
+  await checkCashRequest(f,trip,'company','confirmed')
+  await checkDriverReceipts(f,trip,undefined)
+  assert.deepEqual(await f.funds(),before)
+  const overview=await f.overview()
+  assert.equal(overview.drivers[0].dueCents,before.balanceCents)
+  assert.equal(overview.topUps.length,2)
+  assert.deepEqual(overview.topUps.find(t=>t.id===pending.id),pending)
+  const history=await f.history(customer,{walletOnly:true})
+  assert.equal(history.rides[0].cashTopUp.status,'confirmed')
+  assert.equal(history.rides[0].cashTopUp.collector,'company')
+  assert.equal(history.walletBalanceCents,trip.request.amountCents)
+  assert.equal((await f.wallet(other)).walletBalanceCents,0)
+  assert.equal((await f.history(other,{walletOnly:true})).rides.length,0)
+  const next=await f.book({expectedWalletCents:trip.request.amountCents})
+  assert.equal(next.ride.walletReservedCents,trip.request.amountCents)
+  assert.equal((await f.wallet()).walletBalanceCents,0)
+})
+
+test('competing submissions and decisions cannot change the collector or post an inconsistent credit',async()=>{
+  const f=fixture()
+  const trip=await f.book()
+  await trip.complete()
+  await trip.collect()
+  const before=await f.funds()
+  const requests=[trip.request,{...trip.request,collector:'company',amountCents:1578}]
+  const submitted=await Promise.all(requests.map(request=>f.send(request,'race')))
+  assert.deepEqual([...submitted].sort(),[200,409])
+  const {collector,amountCents}=requests[submitted.indexOf(200)]
+  const review={...trip.confirm,collector,amountCents}
+  const decisions=['confirmed','rejected']
+  const reviewed=await Promise.all(decisions.map(decision=>f.send({...review,decision},'race')))
+  assert.deepEqual([...reviewed].sort(),[200,409])
+  const status=decisions[reviewed.indexOf(200)]
+  const credit=status==='confirmed'?amountCents:0
+  assert.equal((await f.wallet()).walletBalanceCents,credit)
+  assert.equal((await f.funds()).heldCents,before.heldCents+(collector==='driver'?credit:0))
+  const [entry]=(await f.overview()).topUps
+  assert.equal(entry.status,status)
+  assert.equal(entry.amountCents,amountCents)
+  assert.equal(entry.collector,collector)
+})
+
+test('an older pending cash request requires a verified collector before it can be credited',async()=>{
+  for (const collector of ['company','driver']) {
+    const f=fixture()
+    const trip=await f.book()
+    await trip.complete()
+    await trip.collect()
+    const before=await f.funds()
+    await f.send({...trip.request,collector:undefined})
+    await checkCashRequest(f,trip,undefined,'pending')
+    await f.send({...trip.confirm,collector:undefined},400)
+    await f.send({...trip.confirm,collector:null},400)
+    assert.equal((await f.wallet()).walletBalanceCents,0)
+    assert.deepEqual(await f.funds(),before)
+    await f.send({...trip.confirm,collector})
+    await checkCashRequest(f,trip,collector,'confirmed')
+    await f.send({...trip.confirm,collector:collector==='driver'?'company':'driver'},409)
+    assert.equal((await f.wallet()).walletBalanceCents,trip.request.amountCents)
+    assert.equal((await f.funds()).heldCents,before.heldCents+(collector==='driver'?trip.request.amountCents:0))
+  }
+})
+
 test('a cash top-up rejection is final and a passenger booked for someone else cannot fund the booker',async()=>{
   const f=fixture()
   const personal=await f.book()
   await personal.complete()
   await personal.collect()
   const before=await f.funds()
-  await f.send(personal.request)
-  const declined=await f.send({...personal.confirm,decision:'rejected'})
-  assert.equal(declined.ride.cashTopUp.status,'rejected')
+  await f.send({...personal.request,collector:undefined})
+  await checkCashRequest(f,personal,undefined,'pending')
+  assert.deepEqual(await f.send({...personal.confirm,decision:'rejected',collector:undefined}),{ok:true})
+  await checkCashRequest(f,personal,undefined,'rejected')
+  await checkDriverReceipts(f,personal,undefined)
   await f.send(personal.confirm,409)
   assert.deepEqual(await f.funds(),before)
   const guest=await f.book({guest:{name:'Amna'}})
   await guest.complete()
   await guest.collect()
   await f.send(guest.request,'denied')
+  await f.send({...guest.request,collector:'company'},'denied')
   await f.send(guest.confirm,'denied')
   assert.equal((await f.wallet()).walletBalanceCents,0)
 })
@@ -338,7 +464,8 @@ test('a wallet-paid trip can accept separate cash without changing its original 
   const {fare,earnings}=await trip.complete()
   assert.equal(fare.method,'wallet')
   await f.send(trip.request)
-  const {ride}=await f.send(trip.confirm)
+  assert.deepEqual(await f.send(trip.confirm),{ok:true})
+  const [ride]=(await f.send({action:'driverHistory',...driver})).rides
   assert.deepEqual(ride.fare,fare)
   assert.deepEqual(ride.earnings,earnings)
   assert.equal((await f.wallet()).walletBalanceCents,137+trip.request.amountCents)
@@ -363,9 +490,25 @@ test('a cash deposit on an archived personal receipt belongs to the original dev
   const page={path:'archive.json',ids:[trip.id],riders:[receipt.historyOwner.slice(0,8)],drivers:[receipt.driverHash.slice(0,8)]}
   files.set(page.path,JSON.stringify({rides:[receipt]}))
   files.set(root,JSON.stringify({rides:[],archives:[page]}))
+  const before=await f.funds()
   await f.send(trip.request)
+  // Old requests lack a collector. Old confirmations were made by drivers.
+  function removeCollector() {
+    const archive=JSON.parse(files.get(page.path))
+    delete archive.rides[0].cashTopUp.collector
+    files.set(page.path,JSON.stringify(archive))
+  }
+  removeCollector()
+  await checkCashRequest(f,trip,undefined,'pending',local)
+  assert.equal((await f.send({action:'driverHistory',...driver})).rides[0].cashTopUp,undefined)
+  await f.send({...trip.confirm,collector:undefined},'denied')
   await f.send(trip.confirm)
+  removeCollector()
+  await checkCashRequest(f,trip,'driver','confirmed',local)
+  await f.send(trip.confirm,409)
   const amount=trip.request.amountCents
+  assert.equal((await f.funds()).heldCents,before.heldCents+amount)
+  assert.equal((await f.send({action:'driverHistory',...driver})).rides[0].cashTopUp.amountCents,amount)
   const history=await f.history(local,{walletOnly:true})
   assert.equal(history.rides[0].cashTopUp.status,'confirmed')
   assert.equal(history.walletBalanceCents,amount)

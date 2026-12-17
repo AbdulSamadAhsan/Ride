@@ -179,7 +179,6 @@ export function useDriver(driverMode, riderRide, onChange) {
   const [attempt, setAttempt] = useState(0)
   const [chatOpen,setChatOpen] = useState(false)
   const tripId = trip?.id
-  const depositRideId = checkout?.fare?.paidAt && !checkout.guest && !checkout.cashTopUp ? checkout.id : undefined
   const callDelay = trip?.call ? trip.call.answered ? 3000 : 1300 : 0
   const riderOffer = riderRide?.status === 'searching' ? offerKey(riderRide) : null
   const profile = session && {...session.driver,...trip?.driver}
@@ -275,7 +274,7 @@ export function useDriver(driverMode, riderRide, onChange) {
       if (fetching || (!offline && document.hidden && !driverMode && !tripId && event?.type !== 'roam-call-wake')) return
       fetching = true
       try {
-        const result = await dispatch({ action: 'list', key, token, vehicle: driver.vehicle, previousId: tripId ?? depositRideId,
+        const result = await dispatch({ action: 'list', key, token, vehicle: driver.vehicle, previousId: tripId,
           tripOnly:offline || undefined, countOnly:!driverMode || undefined })
         if (version !== sequence.current) return
         failures=0
@@ -303,10 +302,6 @@ export function useDriver(driverMode, riderRide, onChange) {
           const ms=(r.acceptBy ?? r.expiresAt)-(result.now ?? localTime)
           return {...r,until:received+ms,alertUntil:localTime+ms}
         }).filter(r=>r.until>received))
-        const paid=result.completedRide
-        if (depositRideId && paid?.id===depositRideId && paid.cashTopUp) {
-          setCheckout(current=>current?.id===paid.id && !current.cashTopUp ? paid : current)
-        }
         if (tripId && !result.ride) {
           // A fleet admin or another driver tab may have finished this trip.
           const receipt = result.completedRide
@@ -348,7 +343,7 @@ export function useDriver(driverMode, riderRide, onChange) {
       window.removeEventListener('roam-call-wake', sync)
       window.removeEventListener('online', sync)
     }
-  }, [session, tripId, depositRideId, pending, attempt, driverMode, riderOffer, chatOpen, callDelay,offline,checkAssignment])
+  }, [session, tripId, pending, attempt, driverMode, riderOffer, chatOpen, callDelay,offline,checkAssignment])
 
   async function share(phone) {
     if (!session || !trip) throw new Error('This ride has ended.')

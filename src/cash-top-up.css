@@ -1,13 +1,17 @@
-.cash-deposit{padding:12px 14px;margin:14px 0;border:1px solid #cadfd6;border-radius:14px;background:#f3faf6;color:#154636;display:grid;gap:10px;font-size:14px;overflow-wrap:anywhere}
-.cash-deposit .deposit-head{display:flex;align-items:center;gap:8px;text-align:left;color:#154636;font-weight:750}
-.cash-deposit button.deposit-head{min-height:34px}
+.cash-deposit{padding:12px 14px;margin:14px 0;border:1px solid #cadfd6;border-radius:14px;background:#f3faf6;color:#154636;display:grid;grid-template-columns:minmax(0,1fr);gap:10px;font-size:14px;overflow-wrap:anywhere}
+.cash-deposit .deposit-head{display:flex;align-items:center;gap:8px;text-align:left;color:#154636;font-weight:750;flex-wrap:wrap}
+.cash-deposit button.deposit-head{min-height:44px;flex-wrap:nowrap}
+.cash-deposit .deposit-head svg{flex:none}
 .cash-deposit .deposit-head>:last-child{margin-left:auto}
-.cash-deposit p{font-size:13px;line-height:1.5;margin:0}
+.cash-deposit p,.modal-wrap .cash-deposit p:not(.error){font-size:14px;line-height:1.5;margin:0}
 .cash-deposit p[role=status]{color:#184636}
+.cash-deposit p[role=status] svg{vertical-align:middle}
 .cash-deposit label{display:grid;gap:6px;font-weight:650}
-.cash-deposit label input{border:1px solid #aed1c3;border-radius:10px;width:100%;min-width:0;background:#fff;padding:10px;font-size:16px;color:var(--ink)}
-.cash-deposit .deposit-check{grid-template-columns:auto 1fr;align-items:start;line-height:1.45}
-.cash-deposit .deposit-check input{width:19px;height:19px;margin:0 4px 0 0;accent-color:#154636}
+.cash-deposit label input:not([type=radio]){border:1px solid #aed1c3;border-radius:10px;width:100%;min-width:0;background:#fff;padding:10px;font-size:16px;color:var(--ink)}
+.deposit-collector{min-width:0;padding:0;margin:0;border:none;display:grid;gap:7px;grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr))}
+.deposit-collector legend{font-weight:650;margin-bottom:6px;padding:0}
+.deposit-collector label{display:flex;align-items:center;gap:8px;min-height:46px;padding:8px 10px;background:white;border:1px solid #b3d1c4;border-radius:10px;cursor:pointer}
+.deposit-collector label:has(input:checked){border-color:#16634c;background:#e2f3ea}
+.deposit-collector input{width:18px;height:18px;flex:none;margin:0;accent-color:#154636}
 .cash-deposit button.primary{margin:0;min-height:44px;padding:10px;height:auto;font-size:14px}
-.cash-deposit .deposit-reject{min-height:42px;color:#9d2e21;font-weight:650}
 .cash-deposit button:disabled{opacity:.55;cursor:default}

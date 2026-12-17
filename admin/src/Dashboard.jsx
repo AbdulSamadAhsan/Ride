@@ -23,7 +23,7 @@ const info={
   Accounts:'Top up rider wallets and manage access for registered riders and drivers.',
   'Ride categories':'Set fares, waiting rates and cancellation fees. Existing rides keep their booked rates.',
   Payments:'Check cash and bank submissions against company records.',
-  'Wallet top-ups':'Add credit directly to a rider’s wallet or verify a transfer.',
+  'Wallet top-ups':'Review cash and transfer requests or add credit directly to a rider’s wallet.',
   Disputes:'Review rider reports, driver replies and fare assessments.',
   'Lost items':'Follow reports and driver replies. Riders close their own reports.',
 }
@@ -97,7 +97,7 @@ export function Dashboard({access,initial,logout}) {
         if(accounts) setData(previous=>({...previous,topUpAccounts:accounts}))
         setSuccess('Receiving accounts saved.')
         window.scrollTo(0,0)
-      } else if(decision.action==='reviewTopUp') {
+      } else if(decision.action==='reviewTopUp'||decision.action==='reviewCashTopUp') {
         setSuccess(decision.decision==='confirmed'?'Top-up confirmed and rider wallet credited.':'Top-up rejected. The wallet balance is unchanged.')
         window.scrollTo(0,0)
       } else if(decision.action==='adminFinish') {

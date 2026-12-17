@@ -5,6 +5,8 @@ import {maxCashCents} from './totals.mjs'
 const methods=['easypaisa','jazzcash','bank']
 const label=value=>typeof value==='string' && value.trim().length<=80 && !/[\x00-\x1f\x7f-\x9f]/.test(value) ? value.trim() : ''
 export const validAmount=amount=>Number.isSafeInteger(amount) && amount>0 && amount<=maxCashCents
+export const cashEligible=ride=>ride?.status==='completed' && !!ride.fare?.paidAt && !!ride.driverHash && !ride.guest
+export const validCollector=value=>value==='driver' || value==='company'
 const refKey=value=>value.toLowerCase().replace(/[ ._/-]/g,'')
 
 // A bank transfer must reconcile either a driver's company balance or a

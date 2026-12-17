@@ -7,6 +7,7 @@ const amounts = new Intl.NumberFormat('en-PK')
 const withPaisa = new Intl.NumberFormat('en-PK',{minimumFractionDigits:2,maximumFractionDigits:2})
 export const money = (cents)=>'Rs '+(cents%100?withPaisa:amounts).format(cents/100)
 export const ref = (id)=>'#'+id.slice(0,8).toUpperCase()
+export const cashCollectors={company:'Roam office',driver:'Ride driver'}
 const dateFormat=(options)=>new Intl.DateTimeFormat('en-GB',{...options,timeZone:'Asia/Karachi'})
 export const shortDay=dateFormat({day:'numeric',month:'short'}).format
 export const time=dateFormat({hour:'2-digit',minute:'2-digit',hour12:true}).format
@@ -16,7 +17,7 @@ export const labels={
   searching:'Searching',accepted:'Accepted',arrived:'Arrived',riding:'In progress',completed:'Completed',cancelled:'Cancelled',expired:'Expired',
   pending:'Pending',confirmed:'Confirmed',rejected:'Rejected',open:'Open',closed:'Closed',supported:'Supported',
   false:'False claim',inconclusive:'Inconclusive',returned:'Returned',cash:'Cash',transfer:'Bank transfer',wallet:'Wallet',
-  easypaisa:'Easypaisa',jazzcash:'JazzCash',bank:'Bank transfer',admin:'Admin credit',
+  easypaisa:'Easypaisa',jazzcash:'JazzCash',bank:'Bank transfer',admin:'Admin credit',cashTopUp:'Cash top-up',
 }
 export const active=(ride)=>['searching','accepted','arrived','riding'].includes(ride.status)
 export const paid=(ride)=>ride.status==='completed' && !!ride.paidAt

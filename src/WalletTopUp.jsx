@@ -123,19 +123,20 @@ export function WalletTopUp({token,active,onRefresh,items,accounts,signedIn}) {
     {open && <div className="topup-panel">
       {!available.length ? <>
         <p>{signedIn ? 'Transfer accounts are unavailable right now.' : 'Sign in to see available transfer options.'}</p>
-        <strong><Banknote size={18}/>Cash with driver</strong>
+        <strong><Banknote size={18}/>Cash deposit</strong>
       </> : <div className="topup-methods" role="group" aria-label="Top-up method">
         {[...available,'cash'].map(option=><button type="button" key={option} disabled={busy}
           aria-pressed={method===option} onClick={()=>{
             choose({method:option,revision:accounts.revision})
             setSubmitted(undefined)
           }}>
-          {option==='cash' ? 'Cash with driver' : labels[option]}
+          {option==='cash' ? 'Cash deposit' : labels[option]}
         </button>)}
       </div>}
       {!available.length || method==='cash' ? <>
-        <p>On your own ride, give the driver extra cash at drop-off. Ask them to select <b>Collect fare → Cash → Add change to wallet</b> and confirm the amount.</p>
-        <p>Already paid? Open the receipt and choose <b>Request cash top-up</b>. Hand the cash to the driver and ask them to confirm in <b>Ride history</b>.</p>
+        <p>Open a paid personal ride in <b>My rides → History</b> and choose <b>Request cash top-up</b>. Enter the extra amount you paid and select who received it, <b>Roam office</b> or <b>Ride driver</b>.</p>
+        <p>An admin reviews your request. Check the receipt for its status and do not pay again.</p>
+        <p>For change at drop-off, ask the driver to use <b>Add change to wallet</b> during fare collection. Exclude this change from your top-up request.</p>
         <p>Cash top-ups aren’t available for rides booked for someone else.</p>
       </> : method && choice.revision===accounts.revision && account ?
         <Transfer key={method} token={token} method={method} account={account} revision={accounts.revision}

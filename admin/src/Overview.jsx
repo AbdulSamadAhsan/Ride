@@ -13,12 +13,13 @@ export function Overview({data,drivers,select,navigate}) {
   const open=data.rides.filter(active)
   const payments=data.payments.filter(p=>p.status==='pending')
   const topUps=data.topUps?.filter(p=>p.status==='pending')??[]
+  const cashCount=topUps.filter(t=>t.method==='cashTopUp').length
   const cases=data.cases.filter(c=>c.status==='open')
   const reports=cases.filter(c=>c.type!=='lost')
   const balance=sum(data.drivers,d=>Math.max(d.dueCents,0))
   const work=[
     {page:'Payments',name:'Pending payments',count:payments.length,subtitle:payments.length?money(sum(payments,p=>p.amountCents))+' submitted':'All payments reviewed',icon:Banknote,filter:'pending'},
-    {page:'Wallet top-ups',name:'Wallet top-ups',count:topUps.length,subtitle:topUps.length?money(sum(topUps,t=>t.amountCents))+' submitted':'Rider transfers',icon:Wallet,filter:'pending'},
+    {page:'Wallet top-ups',name:'Wallet top-ups',count:topUps.length,subtitle:topUps.length?money(sum(topUps,t=>t.amountCents))+(cashCount?' · '+cashCount+' cash':' submitted'):'All top-ups reviewed',icon:Wallet,filter:'pending'},
     {page:'Disputes',name:'Open disputes',count:reports.length,subtitle:'Ride and fare claims',icon:FileQuestion,filter:'open'},
     {page:'Lost items',name:'Lost items',count:cases.length-reports.length,subtitle:'Open reports',icon:PackageSearch,filter:'open'},
   ]

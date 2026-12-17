@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { ArrowRight, CarFront, ChevronLeft, ChevronRight, Inbox, Search, Star, X, ShieldCheck } from 'lucide-react'
 import { Dialog } from './Dialog.jsx'
 import {
-  active,caseTitle,dayStart,labels,matches,money,paid,ref,ridersFor,shortDay,stamp,sum,time,
+  active,caseTitle,cashCollectors,dayStart,labels,matches,money,paid,ref,ridersFor,shortDay,stamp,sum,time,
 } from './model.js'
 
 const driverFor=(drivers,r)=>drivers.get(r.driverId||'')
@@ -51,9 +51,11 @@ function DriverList({rows,data,select}) {
   </Rows>
 }
 function Payments({rows,select,topUps}) {
-  return <Rows layout="payments" columns={['Reference',topUps?'Rider ID':'Vehicle plate',topUps?'Date':'Submitted','Amount','Status']}>
-    {rows.map(p=><button key={p.id} className="row" onClick={()=>select({kind:'review',item:p})}>
-      <span><b dir="auto">{p.reference}</b><small>{labels[p.method]}</small></span><span>{'riderId' in p?ref(p.riderId):p.plate}</span>
+  return <Rows layout="payments" columns={['Reference',topUps?'Rider':'Vehicle plate',topUps?'Date':'Submitted','Amount','Status']}>
+    {rows.map(p=><button key={p.method+'/'+p.id} className="row" onClick={()=>select({kind:'review',item:p})}>
+      <span><b dir="auto">{p.reference}</b><small>{labels[p.method]}{p.method==='cashTopUp' && ' · '+(cashCollectors[p.collector] || 'Collector unknown')}</small></span>
+      {p.method==='cashTopUp'?<span><b dir="auto">{p.rider}</b><small>{ref(p.riderId)}</small></span>
+        :<span>{topUps?ref(p.riderId):p.plate}</span>}
       <When at={p.createdAt}/><b>{money(p.amountCents)}</b><Status value={p.status}/><ChevronRight size={16}/>
     </button>)}
   </Rows>
@@ -92,7 +94,7 @@ const filters={
 }
 const extra={active:'All active',unpaid:'Awaiting collection',due:'Due to Roam',owed:'Owed to driver',settled:'Settled'}
 const hints={Rides:'Search by ride, place, rider or driver',Drivers:'Search drivers, plates or vehicles',Riders:'Search by name or rider ID',
-  Payments:'Search reference or plate','Wallet top-ups':'Search reference, rider ID or method',Disputes:'Search ride, plate or report','Lost items':'Search ride, plate or item'}
+  Payments:'Search reference or plate','Wallet top-ups':'Search reference, rider or method',Disputes:'Search ride, plate or report','Lost items':'Search ride, plate or item'}
 const pageSize=12
 export function Records({page,data,drivers,select,filter,day,rider,navigate}) {
   const [query,setQuery]=useState('')
@@ -119,7 +121,8 @@ export function Records({page,data,drivers,select,filter,day,rider,navigate}) {
     vehicle(d.vehicle)&&matches(query,d.plate,d.name,d.car,categories[d.vehicle]?.title))
   else if(page==='Riders') rows=riders.filter(r=>(!status||(status==='active'?r.active:r.completed>0))&&matches(query,r.name,r.id,ref(r.id)))
   else if(isPayment) rows=data.payments.filter(p=>(!status||status===p.status)&&matches(query,p.plate,p.reference,labels[p.method]))
-  else if(isTopUp) rows=(data.topUps??[]).filter(t=>(!status||status===t.status)&&matches(query,t.riderId,ref(t.riderId),t.reference,labels[t.method]))
+  else if(isTopUp) rows=(data.topUps??[]).filter(t=>(!status||status===t.status)&&
+    matches(query,t.riderId,ref(t.riderId),t.rider,t.reference,t.rideId,labels[t.method],t.collector,cashCollectors[t.collector],t.plate))
     .sort((a,b)=>Number(b.status==='pending')-Number(a.status==='pending')||(b.reviewedAt??b.createdAt)-(a.reviewedAt??a.createdAt))
   else rows=data.cases.filter(c=>(page==='Lost items')===(c.type==='lost') && (!status||status===c.status)&&
     matches(query,c.plate,c.description,c.rideId,ref(c.rideId),caseTitle(c)))
@@ -187,6 +190,7 @@ export function Details({selection,data,drivers,close,select}) {
   }
   const r=selection.item
   const driver=driverFor(drivers,r)
+  const cashTopUp=data.topUps?.find(t=>t.method==='cashTopUp'&&t.rideId===r.id)
   const reports=data.cases.filter(c=>c.rideId===r.id)
   return <Dialog title={'Ride '+ref(r.id)} close={close}>
     <div className="vehicle"><b dir="auto">{r.categoryTitle||data.catalog.categories[r.vehicle]?.title}</b><Status value={r.status}/></div>
@@ -214,6 +218,9 @@ export function Details({selection,data,drivers,close,select}) {
       ...airportFee('Rider',r.riderAirportCents,r.riderAirportPercent),
       ...airportFee('Driver',r.driverAirportCents,r.driverAirportPercent),
       ['Driver net',money(r.netCents)]]}/>}
+    {cashTopUp&&<button className="assignment" onClick={()=>select({kind:'review',item:cashTopUp})}>
+      {labels.cashTopUp} <Status value={cashTopUp.status}/><ArrowRight size={16}/>
+    </button>}
     {driver&&<button className="assignment" onClick={()=>select({kind:'driver',item:driver})}>Driver details <ArrowRight size={16}/></button>}
     {reports.map(c=><button key={c.id} className="assignment" onClick={()=>select({kind:'review',item:c})}>{caseTitle(c)} <Status value={c.status}/><ArrowRight size={16}/></button>)}
   </Dialog>

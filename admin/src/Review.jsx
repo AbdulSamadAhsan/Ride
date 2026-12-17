@@ -1,15 +1,17 @@
 import { useId, useRef, useState } from 'react'
 import { Banknote, Check, ClipboardList, Landmark, PackageSearch, Scale, Wallet } from 'lucide-react'
 import { Dialog } from './Dialog.jsx'
-import { caseTitle, labels, money, ref, stamp } from './model.js'
+import { caseTitle, cashCollectors, labels, money, ref, stamp } from './model.js'
 import './review.css'
 
 const replies = {agree:'Agrees', disagree:'Disagrees', unsure:'Unsure', found:'Found', not_found:'Not found'}
 const checks = {supported:'Supported', contradicted:'Contradicted', uncertain:'Uncertain'}
+const isTopUp = entry => entry.method==='admin' || entry.method==='cashTopUp' || 'account' in entry
 
 function Summary({entry}) {
   const direct = entry.method==='admin'
-  const topUp = direct || 'account' in entry
+  const cash = entry.method==='cashTopUp'
+  const topUp = isTopUp(entry)
   const payment = 'method' in entry
   const date = payment ? entry.reviewedAt : entry.resolvedAt
   const Icon = topUp ? Wallet : payment ? entry.method==='cash' ? Banknote : Landmark : entry.type==='lost' ? PackageSearch : ClipboardList
@@ -22,16 +24,21 @@ function Summary({entry}) {
       </div>
       <div className="review-sum">
         <strong>{money(payment ? entry.amountCents : entry.fareCents)}</strong>
-        <span>{direct ? 'Credited' : payment ? 'Submitted' : 'Ride fare'}</span>
+        <span>{direct ? 'Credited' : cash ? 'Requested' : payment ? 'Submitted' : 'Ride fare'}</span>
       </div>
     </div>
     <dl className="review-facts">
       <div>
-        <dt>{direct ? 'Credit reference' : payment ? 'Payment reference' : 'Ride reference'}</dt>
+        <dt>{direct ? 'Credit reference' : payment && !cash ? 'Payment reference' : 'Ride reference'}</dt>
         <dd dir="auto">{payment ? entry.reference : ref(entry.rideId)}</dd>
       </div>
       {direct && entry.note && <div><dt>Internal note</dt><dd dir="auto">{entry.note}</dd></div>}
-      {topUp && !direct && <>
+      {cash && <>
+        <div><dt>Rider</dt><dd dir="auto">{entry.rider}</dd></div>
+        <div><dt>Cash collector</dt><dd>{cashCollectors[entry.collector] || 'Not recorded'}</dd></div>
+        {entry.plate && <div><dt>Vehicle plate</dt><dd dir="auto">{entry.plate}</dd></div>}
+      </>}
+      {entry.account && <>
         <div><dt>Account title</dt><dd dir="auto">{entry.account.title}</dd></div>
         {entry.account.bank&&<div><dt>Bank</dt><dd dir="auto">{entry.account.bank}</dd></div>}
         <div><dt>Receiving account</dt><dd dir="ltr">{entry.account.number}</dd></div>
@@ -71,13 +78,14 @@ function Evidence({entry}) {
 
 export function Review(props) {
   const {entry} = props
-  // A new driver reply invalidates a decision made against the previous evidence.
+  // Reset verification if the evidence, cash collector or requested amount changes.
   const revision = 'method' in entry ? entry.reviewedAt : entry.driverReply?.at
-  return <ReviewPanel key={[entry.id,entry.status,revision].join('/')} {...props}/>
+  return <ReviewPanel key={[entry.method,entry.id,entry.status,revision,entry.collector,entry.amountCents].join('/')} {...props}/>
 }
 
 function ReviewPanel({entry,save,close}) {
   const [receipt,setReceipt] = useState()
+  const [collector,setCollector] = useState(entry.collector)
   const [verified,setVerified] = useState(false)
   const [outcome,setOutcome] = useState()
   const [note,setNote] = useState('')
@@ -86,11 +94,14 @@ function ReviewPanel({entry,save,close}) {
   const sending = useRef(false)
   const hint = useId()
   const payment = 'method' in entry
-  const topUp = entry.method==='admin' || 'account' in entry
+  const cash = entry.method==='cashTopUp'
+  const topUp = isTopUp(entry)
   const lost = !payment && entry.type==='lost'
   const editable = payment ? entry.method!=='admin' && entry.status==='pending' : !lost && entry.status==='open'
-  const ready = payment ? verified && receipt : outcome && note.trim().length>=5
-  const title = topUp ? editable ? 'Review wallet top-up' : 'Wallet top-up details'
+  const needsCollector = cash && receipt==='confirmed' && !collector
+  const ready = payment ? verified && receipt && !needsCollector : outcome && note.trim().length>=5
+  const title = cash ? editable ? 'Review cash top-up' : 'Cash top-up details'
+    : topUp ? editable ? 'Review wallet top-up' : 'Wallet top-up details'
     : payment ? editable ? 'Review payment' : 'Payment details'
     : lost ? 'Lost item report' : editable ? 'Review dispute' : 'Dispute details'
   function dismiss() {
@@ -99,7 +110,10 @@ function ReviewPanel({entry,save,close}) {
   async function submit(event) {
     event.preventDefault()
     if (!editable || !ready || sending.current) return
-    const decision = topUp
+    const decision = cash
+      ? {action:'reviewCashTopUp',id:entry.id,decision:receipt,amountCents:entry.amountCents,
+          collector:receipt==='confirmed' ? collector : entry.collector}
+      : topUp
       ? receipt && {action:'reviewTopUp',id:entry.id,decision:receipt}
       : payment
       ? receipt && {action:'reviewPayment',id:entry.id,decision:receipt}
@@ -123,7 +137,20 @@ function ReviewPanel({entry,save,close}) {
       {!payment && <Evidence entry={entry}/>}
       {editable ? <form onSubmit={submit} autoComplete="off" aria-busy={working}>
         {payment ? <>
-          {topUp ? <p>Check the receiving account’s statement. Match the transfer reference and amount, and make sure the funds have arrived. Approval immediately credits the rider’s wallet.</p>
+          {cash && !entry.collector && <fieldset disabled={working}>
+            <legend>Who received the cash?</legend>
+            <div className="review-options">
+              {Object.entries(cashCollectors).map(([value,label])=>
+                <label key={value}><input type="radio" name="collector" checked={collector===value} value={value}
+                  required={receipt==='confirmed'} onChange={()=>{setCollector(value);setVerified(false);setError('')}}/>{label}</label>)}
+            </div>
+          </fieldset>}
+          {cash ? !collector
+            ? <p>This earlier request has no recorded collector. Verify who received the extra cash before approving it.</p>
+            : collector==='driver'
+            ? <p>Verify that the driver received this cash in addition to the fare. Approval credits the rider’s wallet and adds {money(entry.amountCents)} to what the driver owes Roam.</p>
+            : <p>Match the ride and amount to Roam’s cash receipt. Approval credits the rider’s wallet and leaves the driver’s balance unchanged.</p>
+            : topUp ? <p>Check the receiving account’s statement. Match the transfer reference and amount, and make sure the funds have arrived. Approval immediately credits the rider’s wallet.</p>
             : <p>Match the amount and reference to the {entry.method==='cash' ? 'cash receipt' : 'bank statement'}.
               Confirming receipt reduces the driver’s balance due.</p>}
           <fieldset disabled={working}>
@@ -132,13 +159,14 @@ function ReviewPanel({entry,save,close}) {
               {(['confirmed','rejected']).map(value=>
                 <label key={value}><input type="radio" name="payment" checked={receipt===value} value={value} required
                   onChange={()=>{setReceipt(value);setVerified(false);setError('')}}/>
-                  {value==='confirmed' ? 'Payment received' : 'Reject submission'}
+                  {value==='confirmed' ? cash ? 'Cash received' : 'Payment received' : 'Reject submission'}
                 </label>)}
             </div>
           </fieldset>
-          {receipt && <label className="review-check">
+          {receipt && !needsCollector && <label className="review-check">
             <input type="checkbox" checked={verified} required disabled={working} onChange={e=>setVerified(e.target.checked)}/>
             <span>{receipt==='rejected' ? 'I checked the records and want to reject this submission.'
+              : cash ? 'I verified that '+(collector==='driver'?'the driver':'Roam')+' received '+money(entry.amountCents)+' in cash for this top-up.'
               : topUp ? 'I verified the reference and received '+money(entry.amountCents)+' in this account.'
               : 'I verified receipt of '+money(entry.amountCents)+' for '+entry.plate+'.'}</span>
           </label>}

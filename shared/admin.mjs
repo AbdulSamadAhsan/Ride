@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto'
-import {transferView} from './top-ups.mjs'
+import {cashEligible,transferView} from './top-ups.mjs'
+import {cashCollector} from './totals.mjs'
 import {driverFunds} from './funds.mjs'
 import {isLiveRide} from './customer.mjs'
 import {asciiDigits} from './phone.mjs'
@@ -63,6 +64,7 @@ function report({id,rideId,type,topic,plate,fareCents,description,status,created
 export function adminOverview({rides,office,catalog=defaultCatalog},now) {
   const accounts = new Map()
   const trips = []
+  const wallet = transferView(office)
   for (const ride of rides) {
     const {driverHash} = ride
     if (driverHash && !accounts.has(driverHash)) {
@@ -76,8 +78,21 @@ export function adminOverview({rides,office,catalog=defaultCatalog},now) {
         account.last = ride
       }
     }
-    trips.push(trip(ride,account?.id,now))
+    const summary=trip(ride,account?.id,now)
+    trips.push(summary)
+    // Project the same receipt into the admin queue. Never copy it into
+    // office.topUps, which would also count it as a transfer in walletState.
+    if (ride.cashTopUp && cashEligible(ride)) {
+      const {amountCents,createdAt,reviewedAt,status}=ride.cashTopUp
+      const collector=cashCollector(ride.cashTopUp)
+      const {id,rider,riderId}=summary
+      wallet.topUps ??= []
+      wallet.topUps.push({id,rideId:id,method:'cashTopUp',reference:'Ride #'+id.slice(0,8).toUpperCase(),
+        rider,riderId,collector,amountCents,createdAt,reviewedAt,status,
+        ...(collector!=='company' && {plate:label(ride.driver?.plate,'Unknown')})})
+    }
   }
+  wallet.topUps?.sort((a,b)=>b.createdAt-a.createdAt)
   const {payments=[],cases=[]} = office ?? {}
   for (const entry of payments) accounts.get(entry.driverHash)?.payments.push(entry)
   const drivers = Array.from(accounts.values(),account=>{
@@ -90,5 +105,5 @@ export function adminOverview({rides,office,catalog=defaultCatalog},now) {
       dueCents:balanceCents,pendingCents,netCents,
     }
   })
-  return {now,...transferView(office),catalog:normalizeCatalog(catalog),rides:trips.sort((a,b)=>b.createdAt-a.createdAt),drivers,payments:payments.map(payment),cases:cases.map(report)}
+  return {now,...wallet,catalog:normalizeCatalog(catalog),rides:trips.sort((a,b)=>b.createdAt-a.createdAt),drivers,payments:payments.map(payment),cases:cases.map(report)}
 }

@@ -11,7 +11,7 @@ import { riderSession } from './rider-scope.mjs'
 import { dateStamp as stamp } from './time.js'
 import { RiderCases } from './TripCases.jsx'
 import { cashEntry, CashChange, RiderWallet, WalletCredit, WalletPayment } from './Wallet.jsx'
-import { CashTopUp } from './CashTopUp.jsx'
+import { CashTopUp, collectorLabel, visibleCashTopUp } from './CashTopUp.jsx'
 import { WalletTopUp } from './WalletTopUp.jsx'
 import { changeLabel, PassengerChangeReceipt, PassengerTransfer } from './PassengerChange.jsx'
 
@@ -219,6 +219,7 @@ export function ReceiptDialog({ride,driver,close,back,onUpdate,rebook,riderAcces
 
 function HistoryItem({ride,select,walletOnly,driver}) {
   const {plan,fare,cancellation} = ride
+  const deposit=visibleCashTopUp(ride,driver)
   const vehicle = vehicleFor(plan.vehicle,ride.category)
   const outgoing = ride.rating ?? ride.riderRating
   return <button className="history-item" onClick={select}>
@@ -248,7 +249,10 @@ function HistoryItem({ride,select,walletOnly,driver}) {
     {!!cancellation?.releasedCents && <span className="history-credit">Wallet hold released <b>{money(cancellation.releasedCents)}</b></span>}
     {!!fare?.walletPaidCents && <span className="history-credit history-debit">Wallet payment <b>−{money(fare.walletPaidCents)}</b></span>}
     {!!fare?.walletPaidCents && !fare.paidAt && <span className="history-credit">Cash due <b>{money(cashPortion(fare))}</b></span>}
-    {ride.cashTopUp && <span className="history-credit">Cash top-up · {ride.cashTopUp.status}<b>{ride.cashTopUp.status==='confirmed' && '+'}{money(ride.cashTopUp.amountCents)}</b></span>}
+    {deposit && <span className="history-credit">
+      Cash top-up · {collectorLabel(deposit) && collectorLabel(deposit)+' · '}{deposit.status==='pending' ? 'Pending admin approval' : deposit.status==='confirmed' ? 'Credited' : 'Rejected'}
+      <b>{!driver && deposit.status==='confirmed' && '+'}{money(deposit.amountCents)}</b>
+    </span>}
     {!!fare?.walletCreditCents && <span className="history-credit">Wallet credit <b>+{money(fare.walletCreditCents)}</b></span>}
     {fare?.passengerChange && <span className="history-credit">Passenger change · {changeLabel[fare.passengerChange.method]}
       <b>{money(fare.passengerChange.amountCents)}</b></span>}
@@ -319,9 +323,8 @@ function HistoryList({driver,onUpdate,rebook,latest,access,walletOnly,toggleWall
           setTopUps(result.topUps ?? [])
           setAccounts(result.topUpAccounts ?? {revision:0})
           // An admin credit can arrive without a pending transfer request.
-          pending = (!key && walletOnly && !!riderSession())
-            || !!result.topUps?.some(t=>t.status==='pending') || trips.some(r=>r.cashTopUp?.status==='pending')
-            || !!(key && choice && trips.some(r=>r.id===choice && r.fare?.paidAt && !r.guest && !r.cashTopUp))
+          pending = (!key && ((walletOnly && !!riderSession())
+            || !!result.topUps?.some(t=>t.status==='pending') || trips.some(r=>r.cashTopUp?.status==='pending')))
             || trips.slice(0,50).some(r=>r.fare && !r.fare.paidAt) || trips.some(r=>r.id===choice && (r.fare && !r.fare.paidAt || r.cases?.some(c=>c.status==='open')))
           setMore(!!cursor)
           setRides(trips)
@@ -371,7 +374,7 @@ function HistoryList({driver,onUpdate,rebook,latest,access,walletOnly,toggleWall
       signedIn={!!riderSession()} active={walletOnly} onRefresh={()=>setRefresh(n=>n+1)}/>}
     {!driver && pendingFee>pendingPenalty && <div className="history-fee">Cancellation fees for your next ride <strong>{money(pendingFee-pendingPenalty)}</strong></div>}
     {!driver && pendingPenalty>0 && <div className="history-fee">Dispute penalty for your next ride <strong>{money(pendingPenalty)}</strong></div>}
-    {walletOnly && !!rides?.length && <div className="history-wallet-note">Select a trip to review payments, change, penalties and cancellation charges.</div>}
+    {walletOnly && !!rides?.length && <div className="history-wallet-note">Select a trip to review payments, cash top-ups, change, penalties and cancellation charges.</div>}
     {rides?.length===0 && !(walletOnly && topUps.length) && <div className="history-empty">
       <span><History size={30}/></span>
       <h3>{walletOnly ? 'No wallet activity yet' : 'No past rides yet'}</h3>

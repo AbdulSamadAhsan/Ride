@@ -1,4 +1,4 @@
-import { confirmedCash, cashPortion, hasWalletCredit, paidTotals } from './totals.mjs'
+import { confirmedDriverCash, cashPortion, hasWalletCredit, paidTotals } from './totals.mjs'
 import { pakistanOffset } from './pakistan-time.mjs'
 
 const day = 86_400_000
@@ -25,15 +25,15 @@ function periods(paid, now, startOf) {
 }
 
 // The caller loads all rides and payments for one authenticated driver. A
-// wallet debit never enters the driver's hands. Cash added to the rider's
-// wallet does, so that separate amount must also be remitted to Roam.
+// driver holds cash credited as change and approved deposits collected on
+// Roam's behalf. Office deposits and wallet debits bypass the driver.
 export function driverFunds(rides, payments = [], now = Date.now()) {
   const paid = rides.filter(r=>r.status === 'completed' && r.fare?.paidAt && r.fare.paidAt <= now)
   const {netCents} = paidTotals(paid)
   let heldCents = 0
   for (const ride of paid) {
     if (ride.fare.method !== 'wallet') heldCents += cashPortion(ride.fare)
-    heldCents += confirmedCash(ride)
+    heldCents += confirmedDriverCash(ride)
     if (hasWalletCredit(ride)) heldCents += ride.fare.walletCreditCents
   }
   let confirmedCents = 0

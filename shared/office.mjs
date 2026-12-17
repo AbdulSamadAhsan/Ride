@@ -3,10 +3,10 @@ import {recordContradicts,reviewCase} from './case-review.mjs'
 import {walletState,maxCashCents} from './totals.mjs'
 import {driverFunds} from './funds.mjs'
 import {asciiDigits} from './phone.mjs'
-import {bankReferenceUsed,updateTransfers} from './top-ups.mjs'
+import {bankReferenceUsed,cashEligible,updateTransfers,validAmount,validCollector} from './top-ups.mjs'
 import {adminOverview} from './admin.mjs'
 
-export const companyActions=['office','reviewCase','reviewPayment','adminOverview','reviewTopUp','saveTopUpAccounts']
+export const companyActions=['office','reviewCase','reviewPayment','adminOverview','reviewTopUp','reviewCashTopUp','saveTopUpAccounts']
 export const driverOfficeActions=['driverCases','driverFunds','payCompany','caseReply']
 export const riderOfficeActions=['reportRide','resolveItem','requestTopUp']
 const topics={ride:['pickup','route','service'],fare:['wallet','amount','promo'],lost:['item']}
@@ -35,12 +35,40 @@ export function withCases(rides,office) {
   return rides.map(r=>byRide.has(r.id) ? {...r,cases:byRide.get(r.id)} : r)
 }
 
+// The receipt is the single ledger entry for cash. Update the original
+// document (including archived pages) so approval cannot credit twice.
+async function reviewCashTopUp(body,read,write,now) {
+  const {action,id,decision,amountCents,collector}=body
+  if (typeof id!=='string' || !/^[a-f0-9]{24}$/.test(id) ||
+      !['confirmed','rejected'].includes(decision) || !validAmount(amountCents) ||
+      (!validCollector(collector) && !(collector===undefined && decision==='rejected'))) {
+    return fail('Check the cash top-up amount, collector and decision.')
+  }
+  for (let attempt=0;attempt<6;attempt++) {
+    const snapshot=await read(true,{action,id})
+    const ride=snapshot.rides.find(r=>r.id===id)
+    if (!cashEligible(ride) || !ride.cashTopUp) return unavailable()
+    const deposit=ride.cashTopUp
+    if (deposit.status!=='pending') return fail('This cash top-up has already been reviewed.',409)
+    if (deposit.amountCents!==amountCents || (deposit.collector!==undefined && deposit.collector!==collector)) {
+      return fail('The amount or collector differs from the receipt. Refresh and check the request.',409)
+    }
+    // Only an older request with no recorded recipient can be assigned here.
+    if (decision==='confirmed') deposit.collector=collector
+    deposit.status=decision
+    deposit.reviewedAt=now()
+    if (await write(snapshot.rides,snapshot.version,snapshot)) return reply({ok:true})
+  }
+  return fail('Another update was saved. Refresh and try again.',409)
+}
+
 // Ledger writes share the root queue's ETag with bookings and wallet holds.
 // A losing write reloads balances and permissions, but reuses the provider
 // verdict only if the receipt facts are unchanged.
 export async function handleOffice({body,owner,profile,read,write,now,reviewEnv,reviewFetch}) {
   const {action,id}=body
   if (action==='adminOverview') return reply(adminOverview(await read(false,{action}),now()))
+  if (action==='reviewCashTopUp') return reviewCashTopUp(body,read,write,now)
   const writing=!['office','driverFunds','driverCases'].includes(action)
   let cached
   async function assess(report,ride) {
