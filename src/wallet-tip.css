@@ -2,7 +2,10 @@
 .tip-wallet .tip-toggle,.tip-wallet.tip-sent{display:flex;align-items:center;gap:9px;padding:14px;width:100%;font-weight:650;font-size:15px}
 .tip-wallet .tip-toggle{background:none;text-align:start}
 .tip-toggle svg:last-child,.tip-sent strong{margin-inline-start:auto}
-.tip-wallet.tip-sent{background:#e6f6ed;color:#186944}
+.tip-wallet.tip-sent{background:#e6f6ed;color:#186944;flex-wrap:wrap}
+.tip-wallet .tip-split{margin:0;width:100%;font-size:14px;line-height:1.5}
+.tip-split div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 8px}
+.tip-split dd{margin:0;font-weight:650}
 .tip-details,.tip-details label{display:grid;gap:9px;min-width:0}
 .tip-details{padding:0 14px 14px;text-align:start}
 .tip-details p{margin:0;line-height:1.45;font-size:14px}

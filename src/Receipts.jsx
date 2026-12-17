@@ -112,6 +112,10 @@ function ReceiptPaper({ride,driver}) {
       {!!fare.walletPaidCents && !!balance && fare.paidAt && <div><dt>Paid in cash</dt><dd>{money(balance)}</dd></div>}
       {!fare.paidAt && <div><dt>Amount due</dt><dd>{money(balance)}</dd></div>}
       {!driver && !!fare.tipCents && <div><dt>Separate wallet tip</dt><dd>{money(fare.tipCents)}</dd></div>}
+      {!driver && fare.driverTipPercent && <>
+        <div><dt>Driver’s tip share · {fare.driverTipPercent}%</dt><dd>{money(fare.driverTipCents)}</dd></div>
+        <div><dt>Roam’s tip share · {100-fare.driverTipPercent}%</dt><dd>{money(fare.tipCents-fare.driverTipCents)}</dd></div>
+      </>}
       {!!fare.cashReceivedCents && <div><dt>Cash received</dt><dd>{money(fare.cashReceivedCents)}</dd></div>}
       {!driver && !!fare.loyaltyCents && <div><dt>Loyalty credit to wallet</dt><dd>+{money(fare.loyaltyCents)}</dd></div>}
       {!driver && !!fare.referralRewardCents && <div><dt>Reward sent to referrer</dt><dd>{money(fare.referralRewardCents)}</dd></div>}
@@ -326,7 +330,7 @@ function HistoryItem({ride,select,walletOnly,driver}) {
     {!!cancellation?.walletPaidCents && <span className="history-credit history-debit">Cancellation fee from wallet <b>−{money(cancellation.walletPaidCents)}</b></span>}
     {!!cancellation?.deferredCents && <span className="history-credit history-debit">Fee carried to next ride <b>{money(cancellation.deferredCents)}</b></span>}
     {!!cancellation?.releasedCents && <span className="history-credit">Wallet hold released <b>{money(cancellation.releasedCents)}</b></span>}
-    {!!fare?.tipCents && <span className={driver?'history-credit':'history-credit history-debit'}>Wallet tip <b>{driver?'+':'−'}{money(fare.tipCents)}</b></span>}
+    {!!fare?.tipCents && <span className={driver?'history-credit':'history-credit history-debit'}>Wallet tip <b>{driver?'+':'−'}{money(driver ? fare.driverTipCents ?? fare.tipCents : fare.tipCents)}</b></span>}
     {!!fare?.walletPaidCents && <span className="history-credit history-debit">Wallet payment <b>−{money(fare.walletPaidCents)}</b></span>}
     {!!fare?.walletPaidCents && !fare.paidAt && <span className="history-credit">Cash due <b>{money(cashPortion(fare))}</b></span>}
     {deposit && <span className="history-credit">

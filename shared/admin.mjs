@@ -25,6 +25,7 @@ function trip(ride, driverId, now) {
     rider:label(ride.riderName,'Rider').split(/\s+/)[0],riderId,driverId,
     ...(ride.previousDrivers?.length && {cancelledDriverIds:ride.previousDrivers.map(d=>fleetDriverId(d.driverHash))}),
     ...(fare?.tipCents && {tipCents:fare.tipCents}),
+    ...(fare?.driverTipCents!==undefined && {driverTipCents:fare.driverTipCents,driverTipPercent:fare.driverTipPercent}),
     ...(fare?.discountCents && {discountCents:fare.discountCents}),
     ...(fare?.waitingCents && {waitingCents:fare.waitingCents,waitingMinutes:fare.waitingMinutes}),
     totalCents,netCents:earnings?.netCents ?? fare?.subtotalCents ?? totalCents,

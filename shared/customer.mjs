@@ -1,3 +1,5 @@
+import { pakistanOffset } from './pakistan-time.mjs'
+
 // Promotions are funded by the fleet. Never rewrite the fare components used
 // for tax, insurance, airport charges or driver earnings.
 export const offers = Object.freeze([
@@ -13,10 +15,27 @@ export const searchesContinuously = r => r.status==='searching' && Number.isSafe
 export const isLiveRide = (r,now) => searchesContinuously(r) ||
   (['searching','accepted','arrived','riding'].includes(r.status) && r.expiresAt>now)
 
-export function offerFor(input,custom=[]) {
+// Choose the rules in force at booking, independent of a scheduled pickup.
+// Only an older catalog without overrides falls back to the original offers.
+export function configuredOffers({builtInPromotions=offers,promotions=[]}={}) {
+  return [...builtInPromotions,...promotions].filter(p=>p.code!=='PASS')
+}
+
+export function promotionActive(offer,time) {
+  if (!offer) return false
+  const {schedule}=offer
+  if (schedule===undefined || schedule==='always') return true
+  const local=new Date(time+pakistanOffset)
+  if (schedule==='friday') return local.getUTCDay()===5
+  if (schedule==='august14') return local.getUTCMonth()===7 && local.getUTCDate()===14
+  return false
+}
+
+export function offerFor(input,rules) {
   if (typeof input !== 'string' || input.length > 32) return
   const code = input.trim().toUpperCase()
-  return offers.find(offer => offer.code === code) ?? custom.find(offer=>offer.code===code)
+  const choices = configuredOffers(Array.isArray(rules) ? {promotions:rules} : rules)
+  return choices.find(offer=>offer.code===code)
 }
 
 export function customerFare(fare, offer, priorFeeCents = 0, priorPenaltyCents = 0) {
@@ -48,7 +67,7 @@ export function checkoutState(records, now) {
       }
       pendingPenaltyCents -= r.fare?.priorPenaltyCents ?? 0
       pendingFeeCents -= r.fare?.priorFeeCents ?? 0
-      if (active && r.fare?.promoCode === 'WELCOME20') welcomeHeld = true
+      if (active && (r.firstPromo || r.fare?.promoCode === 'WELCOME20')) welcomeHeld = true
       if (active && r.fare?.priorFeeCents) feeHeld = true
     }
   }

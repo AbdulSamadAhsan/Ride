@@ -116,3 +116,43 @@ test('admin audit keeps only short references for 200 successful actions and omi
   assert.equal(activity.length,200)
   assert.deepEqual(activity[0],{role:'verification',staffRef:'bbbbbbbb',at:204,action:'reviewDocument',ref:'aaaaaaaa',result:'approved'})
 })
+
+test('Karachi pickup rates apply inside 20 km, exempt airport pickups and keep peak pricing independent',()=>{
+  const pickup={name:'Mazar-e-Quaid',lat:24.8745,lon:67.0404}
+  const airport={name:'Jinnah International Airport',lat:24.9011,lon:67.1679}
+  const zone={...pickup,name:'Karachi',radiusKm:20,percent:5,excludeAirports:true}
+  const rules=validateRules({areas:[zone],surgeStart:17,surgeEnd:20,surgePercent:10})
+  const category={...defaultCatalog.categories[0],baseCents:12000}
+  const rate=(point,when=start,policy=rules)=>effectiveCategory(category,{...plan,pickup:point,when},policy,start)
+  assert.equal(rate(pickup).baseCents,13860)
+  assert.equal(rate({...pickup,lat:pickup.lat+.179},start-1).baseCents,12600)
+  assert.equal(rate({...pickup,lat:pickup.lat+.181},start-1).baseCents,12000)
+  assert.equal(rate(airport).baseCents,13200)
+  assert.equal(rate(airport,start-1).baseCents,12000)
+  assert.equal(rate(airport,start-1,{...rules,areas:[{...zone,excludeAirports:false}]}).baseCents,12600)
+  assert.equal(rate(airport).riderAirportPercent,category.riderAirportPercent)
+  assert.equal(rate(pickup,start+3*3600000).baseCents,12600)
+  assert.equal(served(airport,{...rules,limitArea:true}),true)
+  assert.equal(served(plan.pickup,rules),true)
+  assert.throws(()=>validateRules({areas:[{...zone,excludeAirports:'yes'}]}))
+})
+
+test('admin settings keep schedules, airport exemptions and driver share on reload and prevent incomplete updates',async()=>{
+  const {send}=fixture()
+  const rules={driverTipPercent:85,builtInPromotions:emptyRules.builtInPromotions.map(p=>({...p,schedule:'always'})),
+    promotions:[{code:'EID15',percent:15,cap:20000,first:false,schedule:'paused'}],
+    areas:[{name:'Karachi',lat:24.8745,lon:67.0404,radiusKm:20,percent:5,excludeAirports:true}]}
+  const {catalog}=await send('saveRules',admin,{revision:0,rules})
+  assert.deepEqual((await send('adminOverview',admin)).catalog,catalog)
+  for(const missing of [{driverTipPercent:undefined},{builtInPromotions:undefined},
+    {promotions:[{...rules.promotions[0],schedule:undefined}]},{areas:[{...rules.areas[0],excludeAirports:undefined}]}]){
+    await send('saveRules',admin,{revision:1,rules:{...rules,...missing}},409)
+  }
+  const changed=await send('saveRules',admin,{revision:1,rules:{...rules,driverTipPercent:100,
+    promotions:[{...rules.promotions[0],schedule:'always'}]}})
+  assert.equal(changed.catalog.rules.promotions[0].schedule,'always')
+  assert.equal(changed.catalog.rules.driverTipPercent,100)
+  for(const override of [{driverTipPercent:0},{driverTipPercent:101},{driverTipPercent:30.5},
+    {builtInPromotions:[]},{builtInPromotions:[...rules.builtInPromotions].reverse()},
+    {promotions:[{...rules.promotions[0],schedule:'anyday'}]}])assert.throws(()=>validateRules({...rules,...override}))
+})

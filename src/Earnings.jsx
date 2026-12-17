@@ -15,7 +15,7 @@ export function DriverEarnings({amounts, paid=false,subtotalCents,offer=false}) 
     {amounts?.insuranceCents !== undefined && <div><dt>Driver insurance · {amounts.insurancePercent}%</dt><dd>−{money(amounts.insuranceCents)}</dd></div>}
     {amounts?.airportCents !== undefined && <div><dt>Driver airport fee · {amounts.airportPercent}%</dt><dd>{amounts.airportCents > 0 && '−'}{money(amounts.airportCents)}</dd></div>}
     {!!amounts?.waitingCents && <div><dt>Pickup waiting</dt><dd>+{money(amounts.waitingCents)}</dd></div>}
-    {!!amounts?.tipCents && <div><dt>Wallet tip</dt><dd>+{money(amounts.tipCents)}</dd></div>}
+    {!!amounts?.tipCents && <div><dt>Wallet tip{amounts.driverTipPercent && ' · '+amounts.driverTipPercent+'% share'}</dt><dd>+{money(amounts.tipCents)}</dd></div>}
     {!!amounts?.bonusCents && <div><dt>Ride bonus</dt><dd>+{money(amounts.bonusCents)}</dd></div>}
     <div className={offer ? 'dr-net' : undefined}>
       <dt>{offer ? <>Net earnings<small>After all deductions</small></> : paid ? 'Net earnings' : 'You keep after payment'}</dt>

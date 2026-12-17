@@ -41,6 +41,14 @@ export function confirmedDriverCash(ride) {
   return amount && cashCollector(ride.cashTopUp)==='driver' ? amount : 0
 }
 
+// Round the driver's share once in paisa. Roam keeps the exact remainder.
+// Older transfers omitted the split and always belong to the driver in full.
+export const driverTipAmount = (amountCents,percent) => Math.round(amountCents*percent/100)
+export function tipReceipt({amountCents,createdAt,driverTipPercent,driverTipCents}) {
+  return {tipCents:amountCents,tippedAt:createdAt,
+    ...(driverTipCents!==undefined && {driverTipPercent,driverTipCents})}
+}
+
 // A tip is one ledger entry shared by rider and driver. Join only onto
 // the paid assignment, with no changes to the original receipt or tax base.
 export function withTips(rides,office) {
@@ -50,11 +58,12 @@ export function withTips(rides,office) {
     const tip=tips.get(ride.id)
     if (!tip || ride.status!=='completed' || !ride.fare?.paidAt || ride.guest
       || tip.driverHash!==ride.driverHash || tip.profile!==(ride.historyOwner ?? ride.owner)) return ride
-    const {amountCents:tipCents,createdAt:tippedAt}=tip
+    const tipCents=tip.driverTipCents ?? tip.amountCents
     const base=ride.earnings?.netCents ?? ride.fare.subtotalCents ?? ride.fare.totalCents
     const netCents=base-(ride.earnings?.tipCents ?? 0)+tipCents
-    return {...ride,fare:{...ride.fare,tipCents,tippedAt},
-      earnings:{...ride.earnings,tipCents,netCents}}
+    return {...ride,fare:{...ride.fare,...tipReceipt(tip)},
+      earnings:{...ride.earnings,tipCents,netCents,
+        ...(tip.driverTipPercent && {driverTipPercent:tip.driverTipPercent})}}
   })
 }
 

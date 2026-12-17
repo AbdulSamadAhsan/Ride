@@ -3,7 +3,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 import { waitUntil } from '@vercel/functions'
 import { pushService, sanitizeSubscription } from '../shared/call-push.mjs'
 import { cashCollector, withTips, cashPortion, confirmedDriverCash, hasWalletCredit, maxCashCents, paidTotals, walletReservation, walletState } from '../shared/totals.mjs'
-import { canCancelRide, chargeFor, cancellation, checkoutState, customerFare, graceMs, isLiveRide, offerFor, searchesContinuously } from '../shared/customer.mjs'
+import { canCancelRide, chargeFor, cancellation, checkoutState, customerFare, graceMs, isLiveRide, offerFor, promotionActive, searchesContinuously } from '../shared/customer.mjs'
 import { cashEligible, creditWallet, transferView, validAmount, validCollector } from '../shared/top-ups.mjs'
 import { settleWaiting } from '../shared/waiting.mjs'
 import { driverFix, freshFix, pickupArrival, sharingLead } from '../shared/arrival.mjs'
@@ -16,7 +16,7 @@ import { makeStore, store } from '../shared/store.mjs'
 import { bridgeRequest, databasePool, postgresIO } from '../shared/postgres.mjs'
 import { driverPassRate } from '../shared/passes.mjs'
 import { canMatch, mountMatch, updatePresence } from '../shared/matching.mjs'
-import { validateRules, effectiveCategory, served } from '../shared/rules.mjs'
+import { validateRules, effectiveCategory, served, outdatedRuleEdit } from '../shared/rules.mjs'
 import { companyActions, readBulletin, driverOfficeActions, riderOfficeActions, handleOffice, withCases } from '../shared/office.mjs'
 import { isPakistanPoint } from '../shared/region.mjs'
 import { airportRestricted } from '../shared/airport.mjs'
@@ -493,6 +493,7 @@ async function editCategory(body,read,write) {
   for (let attempt=0;attempt<6;attempt++) {
     const snapshot=await read(true,{action:'list'})
     const current=snapshot.catalog ?? defaultCatalog
+    if (body.action==='saveRules' && outdatedRuleEdit(current.rules,body.rules)) return fail('Reload Roam Admin to keep the current promo schedules, tip share and airport settings.',409)
     if (body.revision!==current.revision) return fail('Rates changed. Refresh the categories and review your changes.',409)
     try {
       snapshot.catalog=body.action==='saveRules'
@@ -872,10 +873,11 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, reviewEn
           }
           const usingPass=typeof body.promoCode==='string' && body.promoCode.trim().toUpperCase()==='PASS'
           const offer = usingPass ? (riderAccount && riderPassView(snapshot.office,profile,catalog.rules,time)?.offer)
-            : offerFor(body.promoCode,catalog.rules?.promotions)
+            : offerFor(body.promoCode,catalog.rules)
           if (usingPass && !offer) return fail('PASS requires an active rider pass. Refresh your wallet and review the fare.',409)
           if (body.promoCode !== undefined && !offer) return fail('Enter a valid promo code.')
-          if (offer?.first && !welcomeEligible) return fail(offer.code+' is only available on your first ride. Try ROAM10 instead.',409)
+          if (offer && !promotionActive(offer,time)) return fail('This code is no longer available. Choose another offer or review the fare without a promo.',409)
+          if (offer?.first && !welcomeEligible) return fail(offer.code+' is only available on your first ride. Check the current offers.',409)
           const fare = customerFare(calculateFare(plan,category),offer,pendingFeeCents,pendingPenaltyCents)
           if (body.expectedTotalCents !== undefined && body.expectedTotalCents !== fare.totalCents) {
             return fail('The trip total changed. Please review the price and confirm again.',409)
@@ -883,6 +885,7 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, reviewEn
           ride = { id:targetId, owner, source, plan, category, status:'searching', cancellationTerms:true, legacyOwner,
             historyOwner:riderAccount || body.historyToken ? historyOwner : undefined,
             ...(riderAccount && {accountRequest:token}),
+            ...(offer?.first && {firstPromo:true}),
             fare, earnings:earningsFor(plan.vehicle, fare.subtotalCents, fare.airportCents !== undefined,category),
             riderName:clean(riderAccount ? identity.name : body.riderName,40) || undefined,
             createdAt:time, searchStartedAt:time }

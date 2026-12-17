@@ -34,19 +34,19 @@ The service validates upload sizes and file signatures and uses a separate AES-2
 - Use the owner account to change its password, enable authenticator codes and invite or revoke named team members. Verification staff can review pending documents, support staff handle pending driver reports and finance staff review pending payments and top-ups. The owner controls refunds, payouts, rates, staff and account suspension.
 - **Insights** shows a map of opt-in positions, demand by time and pickup area, driver activity, commission and cost estimates, possible anomalies, exports and a rolling log of the latest 200 sign-ins and changes. The log excludes passwords, document files, codes, chat and payment details. It is a recent activity view, not a permanent audit archive. Signals require human review. The forecast compares prior matching weekdays and hours. A fitted trend appears only with enough observations and better historical validation than the average.
 - The in-app announcement can target riders, drivers or both. It expires, can be dismissed and normally updates within a minute while the site is open.
-- **Ride categories → Operating rules → Edit rules** controls the optional programs below. An empty or zero configuration leaves new programs inactive. Existing fares, WELCOME20 and ROAM10 continue to work. Check the full summary before saving. A stale revision requires refreshing the settings.
+- **Ride categories → Operating rules → Edit rules** controls the optional programs below. An empty or zero configuration leaves new programs inactive. Built-in promo codes retain their names and first-ride eligibility. The owner can edit each discount, cap and schedule. Check the full summary before saving. A stale revision requires refreshing the settings.
 
 | Option | What happens when configured |
 | --- | --- |
 | Refund percentage | Upholding an eligible paid dispute credits the configured amount to the booking wallet once. A separate owner-approved refund on a paid receipt also prevents a second refund. |
-| Tips | A rider can confirm one wallet tip on a paid personal trip, up to the available balance and configured cap. The driver receives the full tip. |
+| Tips | A rider can confirm one wallet tip on a paid personal trip, up to the available balance and configured cap. The driver receives 100% by default. A reduced share is disclosed before confirmation. Posted tips keep their original split. |
 | Loyalty and referrals | Paid bookings earn configured wallet rewards. A qualifying new rider can enter a referral code for the referrer to earn a credit on the first paid personal trip. |
 | Driver bonus | A flat extra amount per paid ride appears in driver earnings. |
 | Group allowances | The confirmed amount moves from the owner’s available wallet to a group member, up to the per-transfer cap. |
 | Rider pass | A one-time wallet purchase gives a 30-day discount via PASS. Choose one code per booking. |
 | Driver pass | Admin confirmation of an external payment starts a 30-day commission cap. A lower regular rate stays lower. A replacement driver gets their own rate. Neither pass auto-renews. |
-| Pickup prices and coverage | The first matching area applies. Admins can limit pickup coverage, set percentage adjustments and choose PKT peak hours. Peak pricing follows the configured schedule. |
-| Custom promotions | Add percentage discounts with caps and optional first-ride eligibility. Roam funds the discount. |
+| Pickup prices and coverage | The first matching area applies. Admins can limit pickup coverage, set percentage adjustments and choose PKT peak hours. Peak pricing follows the configured PKT schedule. A pickup area can exempt airport pickups from its adjustment, keeping time and airport charges separate. |
+| Custom promotions | Add percentage discounts with caps and optional first-ride eligibility. Choose Every day, Fridays only, 14 August only or Paused for each promotion. Eligibility uses the booking date in Pakistan time. Select Every day to launch a paused campaign, then pause it again when the campaign ends. Roam funds the discount. |
 
 ## Operations and limits
 

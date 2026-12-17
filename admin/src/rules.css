@@ -31,3 +31,9 @@
   .rules-grid {grid-template-columns:minmax(0,1fr);gap:12px}
   .rules-actions button {flex:1 1 auto}
 }
+.rules-form fieldset {scroll-margin-top:82px}
+.rules-form h3 {font:700 15px var(--heading);margin:16px 0 6px}
+.rules-form .rule-timing {margin-top:10px}
+.rules-form label,.rules-facts dd,.rules-facts dt,.rules-form .rule-item {min-width:0;overflow-wrap:anywhere}
+.rules-form .rule-item small {color:var(--muted)}
+.rules-actions {position:sticky;bottom:0;background:white;box-shadow:0 -12px 12px -8px white;padding-bottom:8px}

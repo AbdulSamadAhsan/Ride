@@ -252,6 +252,7 @@ export function Details({selection,data,drivers,close,select}) {
     ]}/>}
     {paid(r)&&<Facts items={[['Paid',stamp(r.paidAt)],['Driver commission',money(r.commissionCents)],
       ...(r.riderCommissionCents?[['Rider commission',money(r.riderCommissionCents)]]:[]),
+      ...(r.tipCents?[['Wallet tip',money(r.tipCents)],['Driver share · '+(r.driverTipPercent??100)+'%',money(r.driverTipCents??r.tipCents)]]:[]),
       ...airportFee('Rider',r.riderAirportCents,r.riderAirportPercent),
       ...airportFee('Driver',r.driverAirportCents,r.driverAirportPercent),
       ['Driver net',money(r.netCents)]]}/>}

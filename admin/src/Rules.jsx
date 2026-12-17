@@ -2,7 +2,6 @@ import { useRef, useState } from 'react'
 import { ArrowUp, Check, Plus, SlidersHorizontal, Trash2 } from 'lucide-react'
 import { emptyRules, validateRules } from '../../shared/rules.mjs'
 import { parseCashCents } from '../../shared/totals.mjs'
-import { offers } from '../../shared/customer.mjs'
 import { Dialog } from './Dialog.jsx'
 import { money } from './model.js'
 import './rules.css'
@@ -20,20 +19,23 @@ const hours=Array.from({length:24},(_,hour)=>String(hour).padStart(2,'0')+':00')
 const change=n=>(n>0?'+':'')+n+'%'
 const rupees=cents=>String(cents/100)
 const number=value=>String(value).trim()===''?NaN:Number(value)
-const enabled=r=>[...amountKeys.map(key=>r[key]),r.refundPercent,r.surgePercent,r.areas.length,r.promotions.length].filter(Boolean).length
+const schedules={always:'Every day',friday:'Fridays only',august14:'14 August only',paused:'Paused'}
+const promoLists=['builtInPromotions','promotions']
+const sections=['Refunds, rewards and tips','Monthly passes','Peak hours','Pickup areas','Promo codes']
+const promoTiming=p=>schedules[p.schedule??'always']
 
 function toDraft(rules) {
   const draft={...rules}
   for(const key of amountKeys) draft[key]=rupees(rules[key])
-  draft.promotions=rules.promotions.map(p=>({...p,cap:rupees(p.cap)}))
+  for (const key of promoLists) draft[key]=rules[key].map(p=>({...p,schedule:p.schedule??'always',cap:rupees(p.cap)}))
   return draft
 }
 
 function toRules(draft) {
   const rules={...draft}
   for(const key of amountKeys) rules[key]=parseCashCents(draft[key])
-  for(const key of ['refundPercent','surgePercent','surgeStart','surgeEnd','riderPassPercent','driverPassPercent']) rules[key]=number(draft[key])
-  rules.promotions=rules.promotions.map(p=>({...p,percent:number(p.percent),cap:parseCashCents(p.cap)}))
+  for(const key of ['driverTipPercent','refundPercent','surgePercent','surgeStart','surgeEnd','riderPassPercent','driverPassPercent']) rules[key]=number(draft[key])
+  for (const key of promoLists) rules[key]=draft[key].map(p=>({...p,percent:number(p.percent),cap:parseCashCents(p.cap)}))
   rules.areas=rules.areas.map(a=>({...a,lat:number(a.lat),lon:number(a.lon),radiusKm:number(a.radiusKm),percent:number(a.percent)}))
   return validateRules(rules)
 }
@@ -44,14 +46,15 @@ function Summary({rules}) {
     <dl className="rules-facts">
       <div><dt>Dispute refund</dt><dd>{rules.refundPercent?rules.refundPercent+'%':'Off'}</dd></div>
       {amounts.map(([key,label])=><div key={key}><dt>{label}</dt><dd>{rules[key]?money(rules[key]):'Off'}</dd></div>)}
+      <div><dt>Driver share of tips</dt><dd>{rules.driverTipPercent}%</dd></div>
       <div><dt>Rider pass</dt><dd>{rules.riderPassCents?money(rules.riderPassCents)+'/month · '+rules.riderPassPercent+'% off':'Off'}</dd></div>
-      <div><dt>Driver pass</dt><dd>{rules.driverPassCents?money(rules.driverPassCents)+'/month · '+rules.driverPassPercent+'% commission':'Off'}</dd></div>
+      <div><dt>Driver pass</dt><dd>{rules.driverPassCents?money(rules.driverPassCents)+'/month · '+rules.driverPassPercent+'% commission cap':'Off'}</dd></div>
       <div><dt>Peak pricing</dt><dd>{rules.surgePercent?change(rules.surgePercent)+' · '+hours[rules.surgeStart]+'–'+hours[rules.surgeEnd]+' PKT':'Off'}</dd></div>
       <div><dt>Pickup restrictions</dt><dd>{rules.limitArea?'Listed areas only':'All service areas'}</dd></div>
       <div><dt>Area rates</dt><dd>{rules.areas.length||'Off'}</dd></div>
-      {rules.areas.map((a,i)=><div key={i}><dt>{i+1}. <bdi>{a.name}</bdi><small>{a.lat}, {a.lon}</small></dt><dd>{a.radiusKm} km · {change(a.percent)}</dd></div>)}
-      <div><dt>Custom promotions</dt><dd>{rules.promotions.length||'Off'}</dd></div>
-      {rules.promotions.map(p=><div key={p.code}><dt>{p.code}<small>{p.first?'First ride only':'All eligible rides'}</small></dt><dd>{p.percent}% off · up to {money(p.cap)}</dd></div>)}
+      {rules.areas.map((a,i)=><div key={i}><dt>{i+1}. <bdi>{a.name}</bdi><small>{a.lat}, {a.lon}{a.excludeAirports?' · Airport pickups exempt':''}</small></dt><dd>{a.radiusKm} km · {change(a.percent)}</dd></div>)}
+      <div><dt>Promo codes</dt><dd>Booking time in PKT</dd></div>
+      {[...rules.builtInPromotions,...rules.promotions].map(p=><div key={p.code}><dt>{p.code}<small>{promoTiming(p)}{p.first?' · First ride only':''}</small></dt><dd>{p.percent}% off · up to {money(p.cap)}</dd></div>)}
     </dl>
     {rules.limitArea&&<p className="rule-warning">Roam will block new pickups outside the listed circles.</p>}
   </>
@@ -112,7 +115,13 @@ function Editor({current,revision,busy,save,close}) {
   return <Dialog title={review?'Review operating rules':'Operating rules'} close={dismiss} busy={working}>
     <form ref={top} className="rules-form" onSubmit={submit} autoComplete="off" aria-busy={working}>
       {review?<Summary rules={review}/>:<>
-        <p>Optional rules are off by default. Enter amounts in PKR up to Rs 999,999.99 with at most two decimal places. Use whole percentages.</p>
+        <label>Jump to a setting
+          <select value="" onChange={e=>top.current.querySelectorAll('fieldset')[Number(e.target.value)]?.scrollIntoView({block:'start'})}>
+            <option disabled value="">Choose a section</option>
+            {sections.map((section,i)=><option key={section} value={i}>{section}</option>)}
+          </select>
+        </label>
+        <p>Enter amounts in PKR up to Rs 999,999.99 and use whole percentages. Existing bookings and paid passes keep their agreed rates.</p>
         <fieldset>
           <legend>Refunds, rewards and tips</legend>
           <p>Enter zero to disable a refund, reward or payment limit.</p>
@@ -128,6 +137,10 @@ function Editor({current,revision,busy,save,close}) {
               <p>{hint}</p>
             </div>)}
           </div>
+          <label>Driver share of tips (%)
+            <input type="number" min="1" max="100" step="1" required value={draft.driverTipPercent} onChange={e=>update('driverTipPercent',e.target.value)}/>
+          </label>
+          <p>At 100% the full tip goes to the driver. If you choose a lower share, the rider sees the amount Roam keeps before confirming.</p>
         </fieldset>
         <fieldset>
           <legend>Monthly passes</legend>
@@ -138,7 +151,7 @@ function Editor({current,revision,busy,save,close}) {
               <label>{i?'Driver':'Rider'} pass fee (PKR)
                 <input type="text" inputMode="decimal" required maxLength={9} value={draft[key]} onChange={e=>update(key,e.target.value)}/>
               </label>
-              <label>{i?'Driver commission':'Rider discount'} (%)
+              <label>{i?'Driver commission cap':'Rider discount'} (%)
                 <input type="number" min="0" max="99" step="1" required value={draft[percent]} onChange={e=>update(percent,e.target.value)}/>
               </label>
             </div>
@@ -183,9 +196,11 @@ function Editor({current,revision,busy,save,close}) {
                 <input type="number" min="-50" max="100" step="1" required value={area.percent} onChange={e=>edit('areas',i,'percent',e.target.value)}/>
               </label>
             </div>
-            <p>Use −50 to 100%. Zero keeps the regular area price.</p>
+            <label className="rule-checkbox"><input type="checkbox" checked={!!area.excludeAirports}
+              onChange={e=>edit('areas',i,'excludeAirports',e.target.checked)}/>Skip this adjustment for airport pickups</label>
+            <p>Use −50 to 100%. Airport fees and peak pricing are separate.</p>
           </div>)}
-          <button className="secondary" type="button" disabled={draft.areas.length>=12} onClick={()=>update('areas',[...draft.areas,{name:'',lat:'',lon:'',radiusKm:5,percent:0}])}>
+          <button className="secondary" type="button" disabled={draft.areas.length>=12} onClick={()=>update('areas',[...draft.areas,{name:'',lat:'',lon:'',radiusKm:5,percent:0,excludeAirports:true}])}>
             <Plus size={16}/>Add area
           </button>
           <label className="rule-checkbox">
@@ -195,27 +210,40 @@ function Editor({current,revision,busy,save,close}) {
           <p>With restrictions off, riders can book elsewhere in the service area. Removing the last area turns restrictions off.</p>
         </fieldset>
         <fieldset>
-          <legend>Custom promo codes</legend>
-          <p>Use up to 12 unique codes with 3–20 letters, numbers, dashes or underscores. Built-in codes {offers.map(o=>o.code).join(' and ')} stay available. Only one code applies per ride.</p>
-          {draft.promotions.map((promo,i)=><div className="rule-item" key={i}>
-            <div className="rule-item-head">
-              <b>Promotion {i+1}</b>
-              <button type="button" className="icon" aria-label={'Remove promotion '+(i+1)} onClick={()=>remove('promotions',i)}><Trash2 size={16}/></button>
+          <legend>Promo codes</legend>
+          <p>Availability uses the booking date in Pakistan, including for scheduled trips. Only one code applies per booking. Choose Paused to keep a code for later.</p>
+          {promoLists.map((list,index)=>{
+            const builtIn=index===0
+            return <div key={list}>
+              <h3>{builtIn?'Built-in codes':'Custom codes'}</h3>
+              {!builtIn&&<p>Add up to 12 unique codes using 3–20 letters, numbers, dashes or underscores.</p>}
+              {draft[list].map((promo,i)=><div className="rule-item" key={i} role="group" aria-label={promo.code||'New promotion'}>
+                <div className="rule-item-head">
+                  <b>{builtIn?promo.code:'Promotion '+(i+1)}</b>
+                  {builtIn?<small>{promo.first?'First ride only':'All eligible rides'}</small>:
+                    <button type="button" className="icon" aria-label={'Remove promotion '+(i+1)} onClick={()=>remove(list,i)}><Trash2 size={16}/></button>}
+                </div>
+                {!builtIn&&<label>Promo code
+                  <input type="text" minLength={3} maxLength={20} required value={promo.code} onChange={e=>edit(list,i,'code',e.target.value.toUpperCase())}/>
+                </label>}
+                <div className="rules-grid">
+                  <label>Discount (%)
+                    <input type="number" min="1" max="99" step="1" required value={promo.percent} onChange={e=>edit(list,i,'percent',e.target.value)}/>
+                  </label>
+                  <label>Maximum (PKR)
+                    <input type="text" inputMode="decimal" required maxLength={9} value={promo.cap} onChange={e=>edit(list,i,'cap',e.target.value)}/>
+                  </label>
+                </div>
+                <label className="rule-timing">Availability (PKT)
+                  <select value={promo.schedule} onChange={e=>edit(list,i,'schedule',e.target.value)}>
+                    {Object.entries(schedules).map(([key,label])=><option key={key} value={key}>{label}</option>)}
+                  </select>
+                </label>
+                {!builtIn&&<label className="rule-checkbox"><input type="checkbox" checked={promo.first} onChange={e=>edit(list,i,'first',e.target.checked)}/>First ride only</label>}
+              </div>)}
             </div>
-            <label>Promo code
-              <input type="text" minLength={3} maxLength={20} required value={promo.code} onChange={e=>edit('promotions',i,'code',e.target.value.toUpperCase())}/>
-            </label>
-            <div className="rules-grid">
-              <label>Discount (%)
-                <input type="number" min="1" max="99" step="1" required value={promo.percent} onChange={e=>edit('promotions',i,'percent',e.target.value)}/>
-              </label>
-              <label>Maximum (PKR)
-                <input type="text" inputMode="decimal" required maxLength={9} value={promo.cap} onChange={e=>edit('promotions',i,'cap',e.target.value)}/>
-              </label>
-            </div>
-            <label className="rule-checkbox"><input type="checkbox" checked={promo.first} onChange={e=>edit('promotions',i,'first',e.target.checked)}/>First ride only</label>
-          </div>)}
-          <button className="secondary" type="button" disabled={draft.promotions.length>=12} onClick={()=>update('promotions',[...draft.promotions,{code:'',percent:'',cap:'',first:false}])}>
+          })}
+          <button className="secondary" type="button" disabled={draft.promotions.length>=12} onClick={()=>update('promotions',[...draft.promotions,{code:'',percent:'',cap:'',first:false,schedule:'always'}])}>
             <Plus size={16}/>Add promo code
           </button>
         </fieldset>
@@ -232,11 +260,13 @@ function Editor({current,revision,busy,save,close}) {
 export function Rules({catalog,busy,save}) {
   const [open,setOpen]=useState(false)
   const rules={...emptyRules,...catalog.rules}
-  const count=enabled(rules)
+  const codes=[...rules.builtInPromotions,...rules.promotions]
+  const paused=codes.filter(p=>p.schedule==='paused').length
   return <>
     <section className="panel rules-launch">
       <div><h2>Operating rules</h2>
-        <p>{count?count+' of '+(amountKeys.length+4)+' settings active':'All optional rules are off'} · Refunds, rewards, passes, pricing and promotions</p>
+        <p>Refunds, rewards, tips, passes and pricing</p>
+        <p>{rules.surgePercent?'Peak +'+rules.surgePercent+'% · '+hours[rules.surgeStart]+'–'+hours[rules.surgeEnd]+' PKT':'Peak pricing off'} · {codes.length} promo codes{paused?' ('+paused+' paused)':''}</p>
       </div>
       <button type="button" className="secondary" aria-haspopup="dialog" disabled={busy} onClick={()=>setOpen(true)}><SlidersHorizontal size={17}/>Edit rules</button>
     </section>

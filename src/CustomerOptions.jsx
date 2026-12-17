@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ChevronRight, CircleCheck, TicketPercent } from 'lucide-react'
-import { cancellationPercent, offers, offerFor } from '../shared/customer.mjs'
+import { cancellationPercent, configuredOffers, promotionActive } from '../shared/customer.mjs'
+import { pakistanOffset } from '../shared/pakistan-time.mjs'
 import {rideRules} from './rides.js'
 import { money } from './Earnings.jsx'
 import { Modal } from './Shared.jsx'
@@ -10,35 +11,61 @@ export function PromoCode({plan,disabled}) {
   const [open,setOpen] = useState(false)
   const [code,setCode] = useState('')
   const [error,setError] = useState('')
-  const available=[...(plan.passOffer?[plan.passOffer]:[]),...offers,...rideRules.promotions.filter(p=>p.code!=='PASS')]
-  const active = plan.offer
+  // Refresh at midnight in Pakistan even if the rider leaves checkout open.
+  // Keep expired quotes in view until the rider reviews the replacement.
+  const [,setDay] = useState()
+  useEffect(()=>{
+    let timer
+    const schedule=()=>{
+      clearTimeout(timer)
+      const now=Date.now()
+      const day=86400000
+      setDay(Math.floor((now+pakistanOffset)/day))
+      timer=window.setTimeout(schedule,day-(now+pakistanOffset)%day)
+    }
+    schedule()
+    document.addEventListener('visibilitychange',schedule)
+    return ()=>{clearTimeout(timer);document.removeEventListener('visibilitychange',schedule)}
+  },[])
+  const choices=configuredOffers(rideRules)
+  if (plan.passOffer) choices.unshift(plan.passOffer)
+  const now=Date.now()
+  const available=choices.filter(o=>promotionActive(o,now) && (!o.first || plan.welcomeEligible))
+  const active=plan.offer
+  const current=active && available.find(o=>o.code===active.code)
+  const stale=active && (!current || current.percent!==active.percent || current.cap!==active.cap)
   const select = (offer) => {
-    if (!offer) return setError('This code isn’t valid. Choose an offer below or try another code.')
-    if (offer.first && !plan.welcomeEligible) return setError(offer.code+' is for your first ride only. Try ROAM10 instead.')
+    if (!offer) return setError('This code isn’t valid. Check the code and try again.')
+    if (!promotionActive(offer,Date.now())) return setError('This code is unavailable right now. Check the current offers.')
+    if (offer.first && !plan.welcomeEligible) return setError(offer.code+' is for your first ride only.')
     plan.apply(offer)
     setOpen(false)
   }
   return <>
-    <button className={'promo-trigger'+(active?' applied':'')} disabled={disabled || !plan.ready}
+    <button className={'promo-trigger'+(current && !stale?' applied':'')} disabled={disabled || !plan.ready}
       onClick={()=>{setCode('');setError('');setOpen(true)}}>
-      {active ? <CircleCheck size={20}/> : <TicketPercent size={21}/>}
-      <span>{active ? active.code + ' applied' : 'Promo code'}</span>
-      <b>{active ? 'Change' : plan.welcomeEligible ? available.length+' offers' : 'View offers'}</b><ChevronRight size={17}/>
+      {current && !stale ? <CircleCheck size={20}/> : <TicketPercent size={21}/>}
+      <span>{active ? active.code + (stale ? ' changed' : ' applied') : 'Promo code'}</span>
+      <b>{active ? 'Change' : available.length===1?'1 offer':available.length+' offers'}</b><ChevronRight size={17}/>
     </button>
+    {stale && <p className="error" role="alert">This discount changed or expired. Choose a current offer or remove the promo to review the new total.</p>}
     {open && <Modal title="Promo code" close={()=>setOpen(false)}>
-      <form className="promo-input" onSubmit={e=>{e.preventDefault();select(offerFor(code,available))}}>
+      <form className="promo-input" onSubmit={e=>{e.preventDefault();select(choices.find(o=>o.code===code.trim().toUpperCase()))}}>
         <input placeholder="Enter code" aria-label="Promo code" value={code} autoCapitalize="characters" autoComplete="off"
           aria-invalid={!!error} maxLength={32} onChange={e=>{setCode(e.target.value);setError('')}}/>
         <button disabled={!plan.ready || !code.trim()}>Apply</button>
       </form>
       {error && <p role="alert" className="error">{error}</p>}
       <div className="promo-list">
-        {available.filter(o=>!o.first || plan.welcomeEligible).map(o=>
-          <button type="button" key={o.code} aria-pressed={o===active} disabled={!plan.ready}
+        {!available.length && <p className="note">No promo codes are currently available for this ride.</p>}
+        {available.map(o=>
+          <button type="button" key={o.code} aria-pressed={!stale && o===current} disabled={!plan.ready}
             onClick={()=>select(o)}>
             <TicketPercent size={22}/><span><strong>{o.code}</strong>
               <small>{o.percent}% off {o.code==='PASS'?'with your monthly pass':(o.first?'your first ride':'any ride')+', up to '+money(o.cap)}</small>
-            </span>{active===o ? <CircleCheck size={19}/> : <ChevronRight size={19}/>}
+              {o.schedule==='friday' && <small>Book on Friday (PKT)</small>}
+              {o.schedule==='august14' && <small>Book on 14 August (PKT)</small>}
+            </span>{!stale && current===o ? <CircleCheck size={19}/> : <ChevronRight size={19}/>}
           </button>)}
       </div>
       <p className="note">Use one offer per ride. Discounts apply to the trip total, including taxes and insurance. Earlier cancellation fees stay separate.</p>
