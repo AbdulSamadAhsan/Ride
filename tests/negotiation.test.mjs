@@ -135,7 +135,7 @@ test('counteroffers preserve privacy and apply promo, tip, driver pass, bonus an
   assert.equal(pending.quoteCents,initial.totalCents)
   assert.equal(c.totalCents,revised.totalCents)
   assert.equal(c.walletCents,initial.totalCents)
-  assert.equal(c.expiresAt,start+30000)
+  assert.equal(c.expiresAt,start+60000)
   assert.equal(c.name,'Ahmed')
   assert.doesNotMatch(JSON.stringify(c),/plate|owner|driverHash|netCents|phone|email/)
   const other=await f.list(b)
@@ -183,6 +183,53 @@ test('a lower accepted counter releases reserved funds with no extra wallet debi
   assert.equal(wallet.walletBalanceCents,200000-ride.quoteCents)
 })
 
+test('a rider can accept until the last millisecond of a minute across driver request renewals',async()=>{
+  const f=await fixture()
+  const [a]=f.drivers
+  await f.book()
+  const request=await f.list(a)
+  assert.equal(request.acceptBy,start+30000)
+  f.advance(15000)
+  await f.counter(a,request)
+  const pending=await f.status()
+  const [offer]=pending.counterOffers
+  assert.equal(offer.expiresAt,start+75000)
+  f.advance(15000)
+  const next=await f.list(a)
+  assert.equal(next.offerRound,1)
+  assert.equal(next.acceptBy,start+60000)
+  assert.equal(next.myCounter.expiresAt,offer.expiresAt)
+  await f.counter(a,next,110,{},409)
+  f.advance(30000)
+  const renewed=await f.list(a)
+  assert.equal(renewed.offerRound,2)
+  assert.equal(renewed.myCounter.expiresAt,offer.expiresAt)
+  f.advance(14999)
+  assert.deepEqual((await f.status()).counterOffers,[offer])
+  const {ride}=await f.decide(pending,offer)
+  assert.equal(ride.status,'accepted')
+  assert.equal(ride.driver.plate,a.plate)
+  assert.equal(ride.quoteCents,offer.totalCents)
+})
+
+test('each counteroffer expires separately at 60 seconds without resetting on refresh',async()=>{
+  const f=await fixture()
+  const [a,b]=f.drivers
+  await f.book()
+  await f.counter(a,await f.list(a))
+  f.advance(20000)
+  await f.counter(b,await f.list(b),110)
+  const pending=await f.status()
+  const [first,second]=pending.counterOffers
+  f.advance(10000)
+  await f.list(a)
+  f.advance(30000)
+  assert.deepEqual((await f.status()).counterOffers,[second])
+  await f.decide(pending,first,'takeCounter',{},409)
+  const {ride}=await f.decide(pending,second)
+  assert.equal(ride.driver.plate,b.plate)
+})
+
 test('invalid, duplicate, declined and expired offers never change the original request',async()=>{
   const f=await fixture()
   const [a,b]=f.drivers
@@ -201,6 +248,8 @@ test('invalid, duplicate, declined and expired offers never change the original 
   assert.equal(after.counterOffers.length,1)
   assert.equal((await f.list(a)).myCounter.declined,true)
   await f.decide(pending,declined,'takeCounter',{},409)
+  f.advance(30000)
+  await f.list(b)
   f.advance(30000)
   await f.decide(pending,expired,'takeCounter',{},409)
   const current=await f.status()

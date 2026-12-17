@@ -1,11 +1,10 @@
 import {randomBytes} from 'node:crypto'
-import {bidFare,validBid} from './bids.mjs'
+import {bidFare,counterOfferSeconds,validBid} from './bids.mjs'
 import {customerFare,isLiveRide,withBookingTip} from './customer.mjs'
 import {label} from './driver-safety.mjs'
 import {canAssign,pendingOffer} from './live-dispatch.mjs'
 import {earningsWithBonus} from './rewards.mjs'
 
-const counterWindow=30000
 const open=(r,t)=>r.status==='searching' && validBid(r.fare?.bidPercent) &&
   isLiveRide(r,t) && !pendingOffer(r,t) && !r.driverHash && !r.plan.when
 const validCounters=(ride,time)=>(ride.counters??[]).filter(c=>c.expiresAt>time &&
@@ -75,7 +74,7 @@ export async function handleNegotiation({snapshot,ride,body,owner,identity,time,
     if(netCents!==expectedNetCents)return fail('Your earnings changed. Check your requests and try again.',409)
     ride.counters=[...counters,{id:randomBytes(16).toString('hex'),owner,plate:driver.plate,
       name:label(driver.name,'Driver').split(/\s+/)[0],round:matchRound,bidPercent,netCents,
-      totalCents:fare.totalCents,expiresAt:time+counterWindow}]
+      totalCents:fare.totalCents,expiresAt:time+counterOfferSeconds*1000}]
     return
   }
   if(ride.owner!==owner)return unavailable()

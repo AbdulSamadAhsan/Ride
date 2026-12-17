@@ -17,7 +17,7 @@ The service validates upload sizes and file signatures and uses a separate AES-2
 Choose the service under **Where to?** or change it when reviewing a fare. Each option has its own confirmation. The original **Ride** remains the default.
 
 - **Ride → Split fare** appears at checkout with two or more riders. Each passenger can pay by wallet, cash or a combination. The booker covers earlier debts, the tip and any unpaid balance. Use **My rides → History → Pay a fare share** for a passenger wallet code.
-- **Bid fare** lets riders offer 80–120% of the regular fare before taxes. Drivers see net earnings and can accept or counter within the same range. A counteroffer lasts 30 seconds and needs the rider’s approval.
+- **Bid fare** lets riders offer 80–120% of the regular fare before taxes. Drivers see net earnings and can accept or counter within the same range. Riders have up to 1 minute to accept each counteroffer while the driver remains available.
 - **Carpool** matches two signed-in bookings, publicly or by a single-use private invitation. Choose **Join a carpool** to browse or enter a code. Each booking receives 20% off its own ride fare. Both groups must fit in one vehicle. Each group has its own payment and end OTP.
 - **Hourly** reserves a vehicle for 1–9 whole hours. The quote uses the category’s per-minute rate for the reserved time plus base fare, planned distance and applicable charges. The clock starts at trip start.
 - **Parcel** sends an envelope, small bag or small box at the normal route fare. Only the assigned driver gets the recipient’s contact information. Share the end OTP privately with the recipient once they confirm delivery.
