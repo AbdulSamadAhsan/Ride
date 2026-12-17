@@ -175,7 +175,10 @@ export async function decide(key,decision) {
     return {catalog}
   }
   if(decision.action==='saveCategory') {
-    if(!isCatalog(result?.catalog)||result.catalog.revision<=decision.revision||!result.catalog.categories[decision.category.id]) {
+    const saved=result?.catalog?.categories?.[decision.category.id]
+    if(!isCatalog(result?.catalog)||result.catalog.revision<=decision.revision||!saved||
+      ['riderCounterSeconds','driverOfferSeconds'].some(key=>decision.category[key]!==undefined&&
+        (saved[key]??null)!==decision.category[key])) {
       throw new Error('Couldn’t confirm the update. Refresh the categories before trying again.')
     }
     return {catalog:result.catalog}

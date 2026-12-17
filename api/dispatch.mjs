@@ -1078,8 +1078,8 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, reviewEn
             createdAt:time, searchStartedAt:time }
           // Freeze both windows when the booking is created. A catalog edit
           // cannot renumber an existing offer round or reset a countdown.
-          ride.driverOfferSeconds=driverOfferSeconds(catalog.rules)
-          if(validBid(fare.bidPercent))ride.riderCounterSeconds=riderCounterSeconds(catalog.rules)
+          ride.driverOfferSeconds=driverOfferSeconds(category,catalog.rules)
+          if(validBid(fare.bidPercent))ride.riderCounterSeconds=riderCounterSeconds(category,catalog.rules)
           const program=await bookRewards({rules:programs,profile:riderAccount ? profile : undefined,
             guest,records,time,code:body.referralCode,resolve:accounts.referrer})
           if (program.error) return fail(program.error)

@@ -5,7 +5,7 @@ const headers = {'Content-Type':'application/json','Cache-Control':'private, no-
 const fail=(error,status)=>Response.json({error},{status,headers})
 const securityActions=['adminTeam','createStaff','revokeStaff','staffQueue','adminSecurity','startAdminTotp','confirmAdminTotp','disableAdminTotp','changeAdminPassword']
 const categoryFields=[
-  'id','template','title','description','story','seats','airportEligible',
+  'id','template','title','description','story','seats','airportEligible','riderCounterSeconds','driverOfferSeconds',
   'baseCents','perKmCents','perMinuteCents','waitFreeMinutes','waitPerMinuteCents','minimumCents','cancelPercent','cancelFlatCents',
   'riderCommissionPercent','riderGstPercent','riderInsurancePercent','riderAirportPercent',
   'driverCommissionPercent','driverGstPercent','driverInsurancePercent','driverAirportPercent',

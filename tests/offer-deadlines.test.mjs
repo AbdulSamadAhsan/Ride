@@ -11,9 +11,11 @@ const plan = {
   riders:1, vehicle:0, when:null,
 }
 
-async function setup(rules) {
+async function setup(rules,categoryTimers) {
   let time = Date.UTC(2026, 1, 1), rides = [], version = 0
-  let catalog = rules && {...defaultCatalog,rules}
+  let catalog = (rules || categoryTimers) && {...defaultCatalog,rules}
+  if (categoryTimers) catalog.categories = catalog.categories.map(c =>
+    c.id===plan.vehicle ? {...c,...categoryTimers} : c)
   const owners = new Map(), sessions = new Map()
   const post = makeDispatch({
     accounts: {authorize:async (_, body) => sessions.get(body.key)},
@@ -53,7 +55,11 @@ async function setup(rules) {
     status:async () => (await send({action:'status', token:rider})).ride,
     cancel:async () => (await send({action:'cancel', token:rider})).ride,
     setRules:next => {
-      catalog = {...defaultCatalog,revision:(catalog?.revision??0)+1,rules:next}
+      catalog = {...(catalog??defaultCatalog),revision:(catalog?.revision??0)+1,rules:next}
+      version++
+    },
+    clearCategoryTimers:() => {
+      catalog = {...catalog,revision:catalog.revision+1,categories:defaultCatalog.categories}
       version++
     },
     bookAnother:async () => (await send({action:'create', token:token(), plan, catalogRevision:catalog?.revision})).ride,
@@ -155,6 +161,23 @@ test('requests without timer rules keep the original deadline even before the fi
   checkOffer((await a('list')).rides[0], f.ride.id, f.now()+30_000)
   f.advance(30_000)
   checkOffer((await a('list')).rides[0], f.ride.id, f.now()+30_000, 1)
+})
+
+test('removing a category driver timer only affects later bookings, including renewal rounds', async () => {
+  const fleet = {driverOfferSeconds:45,riderCounterSeconds:80}
+  const f = await setup(fleet,{driverOfferSeconds:10})
+  const driver = f.login('A')
+  f.clearCategoryTimers()
+  const later = await f.bookAnother()
+  const first = (await driver('list')).rides
+  checkOffer(first.find(r=>r.id===f.ride.id), f.ride.id, f.now()+10_000)
+  checkOffer(first.find(r=>r.id===later.id), later.id, f.now()+45_000)
+  f.advance(10_000)
+  await driver('accept', {offerRound:0}, 409)
+  const renewed = (await driver('list')).rides
+  checkOffer(renewed.find(r=>r.id===f.ride.id), f.ride.id, f.now()+10_000, 1)
+  checkOffer(renewed.find(r=>r.id===later.id), later.id, f.now()+35_000)
+  assert.equal((await driver('accept', {offerRound:1})).ride.id, f.ride.id)
 })
 
 test('independent 30-second renewals keep the original booking beyond three minutes until one driver accepts', async () => {

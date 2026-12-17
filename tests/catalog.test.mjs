@@ -247,3 +247,26 @@ test('money is in whole paisa, with a positive tariff and exactly one late fee c
   assert.throws(()=>edit(defaultCatalog,0,{cancelPercent:10,cancelFlatCents:100}))
   assert.doesNotThrow(()=>edit(defaultCatalog,0,{...zero,minimumCents:1,cancelPercent:100}))
 })
+
+test('category timers support explicit resets, legacy rate edits and independent custom templates',()=>{
+  const first=edit(defaultCatalog,0,{driverOfferSeconds:10,riderCounterSeconds:600})
+  const next=add(first,0,{driverOfferSeconds:42})
+  const extra=defaults.length
+  assert.equal(next.categories[extra].driverOfferSeconds,42)
+  assert.equal(next.categories[extra].riderCounterSeconds,undefined)
+  assert.equal(next.categories[0].driverOfferSeconds,10)
+  assert.equal(next.categories[0].riderCounterSeconds,600)
+  // An old editor does not know about timers. Saving rates must not clear them.
+  const older=saveCategory(next,{...defaults[0],baseCents:13000})
+  assert.deepEqual(older.categories[0],{...first.categories[0],baseCents:13000})
+  const reset=saveCategory(older,{...defaults[0],riderCounterSeconds:null})
+  assert.deepEqual(reset.categories[0],{...defaults[0],driverOfferSeconds:10})
+  assert.deepEqual(edit(reset,0,{driverOfferSeconds:null}).categories[0],defaults[0])
+  assert.deepEqual(reset.categories[extra],next.categories[extra])
+  assert.equal(first.categories[0].riderCounterSeconds,600)
+  for(const field of ['riderCounterSeconds','driverOfferSeconds']) {
+    for(const value of [false,0,9,601,25.5,'60','',NaN,Infinity,[],{}]) {
+      assert.throws(()=>edit(first,0,{[field]:value}),/seconds/)
+    }
+  }
+})

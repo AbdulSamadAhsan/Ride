@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from 'react'
 import { Armchair, BusFront, CarFront, Check, Motorbike, Pencil, Plus, RefreshCw, Van, Zap } from 'lucide-react'
-import { defaultCatalog, saveCategory } from '../../shared/catalog.mjs'
+import { driverOfferSeconds, riderCounterSeconds } from '../../shared/rules.mjs'
+import { defaultCatalog, offerTimerLimits, saveCategory } from '../../shared/catalog.mjs'
 import { canServeAirport } from '../../shared/airport.mjs'
 import { ProgramButton } from './CategoryPrograms.jsx'
 import { Dialog } from './Dialog.jsx'
@@ -11,6 +12,10 @@ const vehicles=[CarFront,Armchair,Van,Zap,Motorbike,BusFront]
 const templates=defaultCatalog.categories
 const amounts=[
   ['baseCents','Base fare'],['perKmCents','Per km'],['perMinuteCents','Per minute'],['minimumCents','Minimum fare'],
+]
+const timers=[
+  ['riderCounterSeconds','Customer',riderCounterSeconds],
+  ['driverOfferSeconds','Driver',driverOfferSeconds],
 ]
 const charges=[
   ['Commission','riderCommissionPercent','driverCommissionPercent'],
@@ -68,6 +73,12 @@ export function Categories({catalog,busy,open,openPrograms}) {
             {amounts.map(([field,label])=><div key={field}><dt>{label}</dt><dd>{money(c[field])}</dd></div>)}
             <div><dt>Free wait</dt><dd>{c.waitFreeMinutes??0} min</dd></div>
             <div><dt>Wait per minute</dt><dd>{c.waitPerMinuteCents ? money(c.waitPerMinuteCents) : 'Off'}</dd></div>
+            {timers.map(([key,role,seconds])=><div key={key}>
+              <dt>{role} timer</dt>
+              <dd className="category-timer">{seconds(c,catalog.rules)}s
+                <small className={c[key]!=null?'custom':undefined}>{c[key]!=null?'Custom':'Fleet'}</small>
+              </dd>
+            </div>)}
             <div><dt>Cancellation fee</dt><dd>{cancellation(c)}</dd></div>
           </dl>
           <Fees category={c}/>
@@ -85,6 +96,33 @@ function hundredths(text) {
   if (!/^(?:\d+|\d*\.\d{1,2})$/.test(value)) return NaN
   const [whole,fraction='']=value.split('.')
   return Number(whole)*100+Number(fraction.padEnd(2,'0'))
+}
+
+function CategoryTimers({current,rules,busy}) {
+  const hint=useId()
+  const [values,setValues]=useState(()=>Object.fromEntries(timers.map(([key])=>[key,String(current?.[key]??'')])))
+  const change=(key,value)=>setValues(previous=>({...previous,[key]:value}))
+  return <fieldset className="category-timers" disabled={busy}>
+    <legend>Offer timers</legend>
+    <p id={hint}>Customers respond to fare counteroffers. Drivers respond to ride requests and admin offers. Enter {offerTimerLimits.min}–{offerTimerLimits.max} whole seconds or leave either field blank to follow the fleet setting. Changes apply to new bookings only.</p>
+    <div className="category-pair">
+      {timers.map(([key,role,seconds])=>{
+        const fleet=seconds(rules)
+        return <div key={key}>
+          <label>{role} response (seconds)
+            <input name={key} type="number" inputMode="numeric" min={offerTimerLimits.min} max={offerTimerLimits.max} step="1"
+              placeholder={String(fleet)} value={values[key]} aria-describedby={hint+' '+hint+key}
+              onChange={e=>change(key,e.target.value)}/>
+          </label>
+          <div className="timer-source" id={hint+key}>
+            {values[key]===''?<span>Fleet default · {fleet}s</span>:
+              <button type="button" className="link" aria-label={'Use fleet '+role.toLowerCase()+' timer, '+fleet+' seconds'}
+                onClick={()=>change(key,'')}>Use fleet default · {fleet}s</button>}
+          </div>
+        </div>
+      })}
+    </div>
+  </fieldset>
 }
 
 export function CategoryEditor({catalog,current,save,close,refresh}) {
@@ -114,6 +152,9 @@ export function CategoryEditor({catalog,current,save,close,refresh}) {
     if (sending.current) return
     const fields=new FormData(event.currentTarget)
     const read=(name)=>String(fields.get(name)??'').trim()
+    // Keep explicit resets for the gateway. The normalized category omits
+    // inherited fields, which older forms also omit when updating a rate.
+    const overrides=Object.fromEntries(timers.map(([key])=>[key,read(key)===''?null:Number(read(key))]))
     const freeMinutes=read('waitFreeMinutes')
     const fee=(name)=>hundredths(read(name))/100
     clearError()
@@ -122,7 +163,7 @@ export function CategoryEditor({catalog,current,save,close,refresh}) {
       // Use dispatch's validation and normalization before posting. Keep the
       // revision from when the dialog opened, even if a refresh was in flight.
       category=saveCategory(catalog,{
-        id,template,seats,airportEligible,title:read('title'),description:read('description'),story:read('story').replace(/\s*\n\s*/g,' '),
+        ...overrides,id,template,seats,airportEligible,title:read('title'),description:read('description'),story:read('story').replace(/\s*\n\s*/g,' '),
         baseCents:hundredths(rate('baseCents')),perKmCents:hundredths(rate('perKmCents')),
         perMinuteCents:hundredths(rate('perMinuteCents')),minimumCents:hundredths(rate('minimumCents')),
         waitFreeMinutes:/^\d+$/.test(freeMinutes)?Number(freeMinutes):NaN,
@@ -140,7 +181,7 @@ export function CategoryEditor({catalog,current,save,close,refresh}) {
     sending.current=true
     setBusy(true)
     try {
-      await save({action:'saveCategory',revision:catalog.revision,category})
+      await save({action:'saveCategory',revision:catalog.revision,category:{...category,...overrides}})
     } catch(e) {
       setError((e).message)
       setServerError(true)
@@ -192,6 +233,8 @@ export function CategoryEditor({catalog,current,save,close,refresh}) {
           <textarea name="story" maxLength={260} required defaultValue={current?.story} rows={3} placeholder={starter.story} dir="auto"/>
         </label>
       </fieldset>
+
+      <CategoryTimers current={current} rules={catalog.rules} busy={busy}/>
 
       <fieldset disabled={busy}>
         <legend>Fare rates</legend>

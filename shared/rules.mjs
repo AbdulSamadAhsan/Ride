@@ -1,17 +1,17 @@
 import {isAirport} from './airport.mjs'
 import {isPakistanPoint} from './region.mjs'
 import {offers} from './customer.mjs'
+import {offerTimerLimits,validOfferSeconds} from './catalog.mjs'
 
 const amountKeys=['groupLimitCents','riderPassCents','driverPassCents','tipLimitCents','loyaltyCents','referralCents','driverBonusCents']
-export const offerTimerLimits={min:10,max:600}
 export const emptyRules={driverOfferSeconds:30,riderCounterSeconds:60,
   driverTipPercent:100,builtInPromotions:offers,groupLimitCents:0,riderPassCents:0,riderPassPercent:0,driverPassCents:0,driverPassPercent:0,refundPercent:0,tipLimitCents:0,loyaltyCents:0,referralCents:0,driverBonusCents:0,
   surgePercent:0,surgeStart:17,surgeEnd:20,promotions:[],areas:[],limitArea:false}
 const range=(n,from,to)=>Number.isInteger(n)&&n>=from&&n<=to
-// Old bookings and catalogs have neither timer. Use the original durations
-// for these records, independent of any later edits to the fleet rules.
-export const driverOfferSeconds=terms=>terms?.driverOfferSeconds??emptyRules.driverOfferSeconds
-export const riderCounterSeconds=terms=>terms?.riderCounterSeconds??emptyRules.riderCounterSeconds
+// Pass fleet rules only when resolving terms for a category. Already-booked
+// rides use their saved durations, falling back to the original defaults.
+export const driverOfferSeconds=(terms,fleet)=>terms?.driverOfferSeconds??fleet?.driverOfferSeconds??emptyRules.driverOfferSeconds
+export const riderCounterSeconds=(terms,fleet)=>terms?.riderCounterSeconds??fleet?.riderCounterSeconds??emptyRules.riderCounterSeconds
 
 // Reject older full-form submissions that would silently reset a saved rule.
 export function outdatedRuleEdit(previous,next) {
@@ -32,7 +32,7 @@ export function validateRules(input) {
   const r={...emptyRules,...input}
   if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!Object.hasOwn(emptyRules,k)))throw Error('Check the settings and refresh.')
   const {min,max}=offerTimerLimits
-  if(!range(r.driverOfferSeconds,min,max)||!range(r.riderCounterSeconds,min,max))
+  if(!validOfferSeconds(r.driverOfferSeconds)||!validOfferSeconds(r.riderCounterSeconds))
     throw Error('Use whole seconds from '+min+' to '+max+' for both offer timers.')
   if(!range(r.driverTipPercent,1,100))throw Error('The driver share of each tip must be a whole percentage from 1 to 100.')
   if(!range(r.refundPercent,0,100)||!range(r.surgePercent,0,100))throw Error('Use a whole percentage between 0 and 100.')

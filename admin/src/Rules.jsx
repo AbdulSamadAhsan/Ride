@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { ArrowUp, Check, Plus, SlidersHorizontal, Trash2 } from 'lucide-react'
-import { emptyRules, offerTimerLimits, validateRules } from '../../shared/rules.mjs'
+import { offerTimerLimits } from '../../shared/catalog.mjs'
+import { emptyRules, validateRules } from '../../shared/rules.mjs'
 import { parseCashCents } from '../../shared/totals.mjs'
 import { Dialog } from './Dialog.jsx'
 import { money } from './model.js'
@@ -129,7 +130,7 @@ function Editor({current,revision,busy,save,close}) {
         </label>
         <fieldset>
           <legend>Offer timers</legend>
-          <p id="timer-limits">Enter {offerTimerLimits.min}–{offerTimerLimits.max} whole seconds for each timer. Changes apply to new bookings only.</p>
+          <p id="timer-limits">Enter {offerTimerLimits.min}–{offerTimerLimits.max} whole seconds for each fleet timer. Categories with their own timers keep them. Changes apply to new bookings only.</p>
           <div className="rules-grid">
             {timers.map(([key,label,hint])=><div key={key}>
               <label>{label} (seconds)
@@ -284,8 +285,8 @@ export function Rules({catalog,busy,save}) {
   return <>
     <section className="panel rules-launch">
       <div><h2>Operating rules</h2>
-        <p><strong>Offer timers</strong> · Customer {rules.riderCounterSeconds}s · Driver {rules.driverOfferSeconds}s</p>
-        <p>Fleet defaults for rewards, tips, passes, refunds and pricing. Use Rewards &amp; promos on a category to set its own amounts.</p>
+        <p><strong>Fleet offer timers</strong> · Customer {rules.riderCounterSeconds}s · Driver {rules.driverOfferSeconds}s</p>
+        <p>Edit a category below to set its own timers. Use Rewards &amp; promos to set category discounts and rewards.</p>
         <p>{rules.surgePercent?'Peak +'+rules.surgePercent+'% · '+hours[rules.surgeStart]+'–'+hours[rules.surgeEnd]+' PKT':'Peak pricing off'} · {codes.length} promo codes{paused?' ('+paused+' paused)':''}</p>
       </div>
       <button type="button" className="secondary" aria-haspopup="dialog" disabled={busy} onClick={()=>setOpen(true)}><SlidersHorizontal size={17}/>Edit rules</button>

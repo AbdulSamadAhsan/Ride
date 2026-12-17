@@ -184,3 +184,40 @@ test('offer timers validate independently and an outdated form cannot reset cust
   assert.equal(restored.catalog.rules.driverBonusCents,500)
   assert.deepEqual((await send('adminOverview',admin)).catalog,restored.catalog)
 })
+
+test('admin category timers independently follow fleet revisions, with explicit resets and no change to booked fares',async()=>{
+  const {send}=fixture()
+  const rules={driverOfferSeconds:25,riderCounterSeconds:85,driverBonusCents:900}
+  await send('saveRules',admin,{revision:0,rules})
+  const standard=defaultCatalog.categories[0]
+  const category={...standard,driverOfferSeconds:25}
+  await send('saveCategory',a,{revision:1,category},403)
+  await send('saveCategory',admin,{revision:1,category:{...category,riderCounterSeconds:0}},400)
+  await send('saveCategory',admin,{revision:1,category})
+  const changed={...rules,driverOfferSeconds:90,riderCounterSeconds:130}
+  await send('saveRules',admin,{revision:2,rules:changed})
+  const extra={...standard,id:defaultCatalog.categories.length,title:'City Plus',riderCounterSeconds:55}
+  const {catalog}=await send('saveCategory',admin,{revision:3,category:extra})
+  assert.deepEqual((await send('adminOverview',admin)).catalog,catalog)
+  assert.equal(catalog.categories[0].driverOfferSeconds,25)
+  assert.equal(catalog.rules.driverOfferSeconds,90)
+  assert.equal(catalog.categories[1].driverOfferSeconds,undefined)
+  const book=async(vehicle,catalogRevision,who={token:secret()})=>(await send('create',who,{
+    plan:{...plan,vehicle},catalogRevision,bidPercent:100,driverOfferSeconds:600,riderCounterSeconds:10,
+  })).ride
+  const check=(ride,driver,customer)=>assert.deepEqual([ride.driverOfferSeconds,ride.riderCounterSeconds],[driver,customer])
+  const original=await book(0,4,rider)
+  check(original,25,130)
+  check(await book(1,4),90,130)
+  check(await book(extra.id,4),90,55)
+  const reset={...category,driverOfferSeconds:null,riderCounterSeconds:72}
+  await send('saveCategory',admin,{revision:3,category:reset},409)
+  const {catalog:after}=await send('saveCategory',admin,{revision:4,category:reset})
+  assert.deepEqual(after.rules,catalog.rules)
+  assert.deepEqual(after.categories[0],{...standard,riderCounterSeconds:72})
+  assert.deepEqual(after.categories.slice(1),catalog.categories.slice(1))
+  check((await send('status',rider)).ride,25,130)
+  const fresh=await book(0,5)
+  check(fresh,90,72)
+  assert.equal(fresh.quoteCents,original.quoteCents)
+})

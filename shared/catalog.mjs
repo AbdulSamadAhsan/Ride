@@ -45,6 +45,27 @@ export const defaultCatalog = Object.freeze({
   }))),
 })
 
+export const offerTimerLimits = Object.freeze({min:10, max:600})
+export const validOfferSeconds = value => Number.isInteger(value) &&
+  value >= offerTimerLimits.min && value <= offerTimerLimits.max
+
+// Older editors omit these fields. Only an explicit null clears an override.
+// A number equal to the fleet value is still a deliberate category setting.
+function categoryTimers(input, existing) {
+  const timers = {}
+  for (const field of ['riderCounterSeconds','driverOfferSeconds']) {
+    const value = input[field] === undefined ? existing?.[field] : input[field]
+    if (value == null) continue
+    if (!validOfferSeconds(value)) {
+      const label = field === 'riderCounterSeconds' ? 'customer' : 'driver'
+      const {min,max} = offerTimerLimits
+      throw new Error(`Enter ${min}–${max} whole seconds for the ${label} timer or leave it blank to use the fleet setting.`)
+    }
+    timers[field] = value
+  }
+  return timers
+}
+
 const percentageFields = {
   riderCommissionPercent: 'customer commission', riderGstPercent: 'customer GST', riderInsurancePercent: 'customer insurance',
   driverCommissionPercent: 'driver commission', driverGstPercent: 'driver GST', driverInsurancePercent: 'driver insurance',
@@ -158,6 +179,7 @@ export function saveCategory(catalog, category) {
   const next = categories.map(c => ({...c}))
   next[id] = {id, template, airportEligible:airportEligibility(category, categories[id]),
     title, description, story, seats, baseCents, perKmCents, perMinuteCents,
+    ...categoryTimers(category, categories[id]),
     minimumCents, ...waitingRates(category, categories[id]), ...percentages(category, categories[id]),
     cancelPercent, ...(cancelFlatCents !== undefined && {cancelFlatCents})}
   return {...(catalog.rules && {rules:catalog.rules}),

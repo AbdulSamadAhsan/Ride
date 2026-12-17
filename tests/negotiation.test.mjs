@@ -244,6 +244,35 @@ test('short rider window expires during a longer driver offer and replacements g
   assert.equal(ride.quoteCents,second.totalCents)
 })
 
+test('each category timer independently overrides its fleet setting for the lifetime of a bid',async()=>{
+  for (const [overrides,driverSeconds,riderSeconds] of [
+    [{riderCounterSeconds:10},45,10],
+    [{driverOfferSeconds:15},15,25],
+    [{driverOfferSeconds:600,riderCounterSeconds:20},600,20],
+  ]) {
+    const f=await fixture()
+    const [a]=f.drivers
+    const catalog=f.queue().catalog
+    catalog.rules={...rules,driverOfferSeconds:45,riderCounterSeconds:25}
+    catalog.categories=catalog.categories.map(c=>c.id===plan.vehicle?{...c,...overrides}:c)
+    await f.book()
+    f.queue().catalog={...defaultCatalog,revision:1,rules:{...rules,driverOfferSeconds:90,riderCounterSeconds:120}}
+    const request=await f.list(a)
+    assert.equal(request.acceptBy,start+driverSeconds*1000)
+    assert.equal(request.riderCounterSeconds,riderSeconds)
+    f.advance(2000)
+    await f.counter(a,request)
+    const pending=await f.status()
+    assert.equal(pending.driverOfferSeconds,driverSeconds)
+    assert.equal(pending.riderCounterSeconds,riderSeconds)
+    const [offer]=pending.counterOffers
+    assert.equal(offer.expiresAt,start+2000+riderSeconds*1000)
+    f.advance(riderSeconds*1000)
+    await f.decide(pending,offer,'takeCounter',{},409)
+    assert.deepEqual((await f.status()).counterOffers,[])
+  }
+})
+
 test('changing only the rider window preserves 30-second driver renewals throughout a long counteroffer',async()=>{
   const f=await fixture()
   const [a]=f.drivers
