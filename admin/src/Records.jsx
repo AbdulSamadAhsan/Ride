@@ -235,7 +235,8 @@ export function Details({selection,data,drivers,close,select}) {
     <Facts items={[
       ['Requested',stamp(r.createdAt)],['Rider',r.rider],['Driver',driver?driver.name+' · '+driver.plate:'Unassigned'],
       ...(r.km!=null?[['Trip distance',r.km+' km']]:[]),
-      ['Booked fare',money(r.totalCents-(r.waitingCents??0))],
+      [r.bookingTipCents?'Booked total including tip':'Booked fare',money(r.totalCents-(r.waitingCents??0))],
+      ...(r.bookingTipCents?[['Tip included',money(r.bookingTipCents)],['Driver share · '+r.driverTipPercent+'%',money(r.driverTipCents)]]:[]),
       ...(r.waitingCents?[
         ['Waiting · '+r.waitingMinutes+' min',money(r.waitingCents)],
         ['Total fare',money(r.totalCents)],

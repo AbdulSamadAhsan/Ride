@@ -91,13 +91,14 @@ export function RideScreen({plan, request, tracking, saved, update, storageError
   const estimate = booking && !needsChoice ? getEstimate(plan) : undefined
   const payment = useWalletPlan(request.active ? undefined : estimate, request.walletVersion, !!guest, plan.vehicle)
   const changePassenger = (next) => {
-    // A wallet choice belongs to this passenger, even when the fare is unchanged.
-    if (next?.name !== guest?.name || next?.phone !== guest?.phone) payment.select(false)
+    // A tip and wallet choice belong only to the passenger who was selected.
+    if (next?.name !== guest?.name || next?.phone !== guest?.phone) payment.resetPassenger()
     chooseGuest(next)
   }
   const reviewedFare = payment.fare ?? estimate
+  const canSubmit = !request.busy && payment.ready && !payment.tip?.error
   const submit = () => {
-    if (!payment.ready) return
+    if (!canSubmit) return
     callSounds.prime()
     confirm({...payment.choice,...match,priority:match.priority==='favourite'&&!payment.favourites?'all':match.priority})
   }
@@ -105,6 +106,7 @@ export function RideScreen({plan, request, tracking, saved, update, storageError
   const charges = reviewedFare ?? {
     promoCode:ride?.quotePromoCode, discountCents:ride?.quoteDiscountCents, priorFeeCents:ride?.quotePriorFeeCents,
     priorPenaltyCents:ride?.quotePriorPenaltyCents,
+    bookingTipCents:ride?.quoteTipCents,
     subtotalCents:ride?.quoteSubtotalCents,
     commissionCents:ride?.quoteCommissionCents, commissionPercent:ride?.quoteCommissionPercent,
     gstCents:ride?.quoteGstCents, gstPercent:ride?.quoteGstPercent,
@@ -165,8 +167,8 @@ export function RideScreen({plan, request, tracking, saved, update, storageError
           : 'This request is closed. You can search again when you’re ready.'}</p>}
         {status === 'completed' && (ride?.fare ? <RiderFare fare={ride.fare} forGuest={!!ride.guest}/> :
           <p className="rs-note">Your driver marked this trip complete. Thanks for riding with Roam.</p>)}
+        {status==='completed' && <WalletTip ride={ride}/>}
         {status==='completed' && ride.fare && <PrintReceipt ride={ride}/>}
-        {ride && status==='completed' && <WalletTip key={'tip-'+ride.id} ride={ride} onUpdate={request.onRated}/>}
         {ride && status==='completed' && <CashTopUp key={ride.id} ride={ride}/>}
         {driver && <div className="rs-driver">
           <span className="rs-initial">{driver.name.slice(0,1).toUpperCase()}</span>
@@ -220,6 +222,10 @@ export function RideScreen({plan, request, tracking, saved, update, storageError
         {request.error && <div className="error" role="alert">{tr(request.error)} {tracking && request.active &&
           <button className="text-link" onClick={request.retry}>{tr('Reconnect')}</button>}</div>}
         {estimate && !request.active && <CancellationTerms category={vehicle}/>}
+        {!!reviewedFare?.bookingTipCents && <div className="tip-total" aria-live="polite"
+          lang={currentLanguage()} dir={currentLanguage()==='ur'?'rtl':'ltr'}>
+          {tr('Total including tip')} <strong><bdi>{money(reviewedFare.totalCents)}</bdi></strong>
+        </div>}
         {needsChoice && <button className="primary" disabled={request.busy} onClick={validTime ? chooseAgain : edit}>
           {!validTime ? 'Change pickup time' : 'Choose another ride'} <ArrowRight size={19}/>
         </button>}
@@ -227,7 +233,7 @@ export function RideScreen({plan, request, tracking, saved, update, storageError
           {tr('View active request')} <ArrowRight size={19}/>
         </button>}
         {!tracking && !request.active && !needsChoice && <>
-          <button className="primary" disabled={request.busy || !payment.ready} onClick={submit}>
+          <button className="primary" disabled={!canSubmit} onClick={submit}>
             {request.busy ? <><LoaderCircle size={19} className="spin"/>{tr('Sending request…')}</> :
               <>{tr(guest ? 'Confirm guest ride' : 'Confirm ride')} <ArrowRight size={20}/></>}
           </button>
@@ -246,8 +252,8 @@ export function RideScreen({plan, request, tracking, saved, update, storageError
           <button className="primary" onClick={close}>{tr('Done')} <Check size={18}/></button>
           <button className="past-rides-link text-link" onClick={showRides}>{tr('View past rides')}</button>
         </>}
-        {canRetry && !needsChoice && <button className="primary" disabled={request.busy || (validTime && !payment.ready)} onClick={validTime ? submit : edit}>
-          <RotateCcw size={18}/>{!validTime ? 'Change pickup time' : 'Search again'}
+        {canRetry && !needsChoice && <button className="primary" disabled={validTime ? !canSubmit : request.busy} onClick={validTime ? submit : edit}>
+          <RotateCcw size={18}/>{!validTime ? 'Change pickup time' : tr('Search again')}
         </button>}
         {(!tracking || canRetry || (plan.when && driver)) && <div className="rs-links">
           {(!tracking || canRetry) && <a href={directionsLink(plan)} target="_blank" rel="noreferrer">View route in Google Maps <ArrowUpRight size={16}/></a>}

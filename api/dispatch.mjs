@@ -3,7 +3,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 import { waitUntil } from '@vercel/functions'
 import { pushService, sanitizeSubscription } from '../shared/call-push.mjs'
 import { cashCollector, withTips, cashPortion, confirmedDriverCash, hasWalletCredit, maxCashCents, paidTotals, walletReservation, walletState } from '../shared/totals.mjs'
-import { canCancelRide, chargeFor, cancellation, checkoutState, customerFare, graceMs, isLiveRide, offerFor, promotionActive, searchesContinuously } from '../shared/customer.mjs'
+import { canCancelRide, chargeFor, cancellation, checkoutState, customerFare, withBookingTip, graceMs, isLiveRide, offerFor, promotionActive, searchesContinuously } from '../shared/customer.mjs'
 import { cashEligible, creditWallet, transferView, validAmount, validCollector } from '../shared/top-ups.mjs'
 import { settleWaiting } from '../shared/waiting.mjs'
 import { driverFix, freshFix, pickupArrival, sharingLead } from '../shared/arrival.mjs'
@@ -103,6 +103,17 @@ function clearCoordination(ride) {
     delete ride.adminEndLockedUntil
     delete ride.tripShare
     delete ride.shareVersion
+    if (ride.status!=='completed' && ride.fare?.bookingTipCents) {
+      const {bookingTipCents,driverTipCents,driverTipPercent,...fare}=ride.fare
+      fare.totalCents-=bookingTipCents
+      fare.price='Rs '+(fare.totalCents/100).toFixed(2)
+      ride.fare=fare
+      if (ride.earnings?.tipCents) {
+        ride.earnings.netCents-=ride.earnings.tipCents
+        delete ride.earnings.tipCents
+        delete ride.earnings.driverTipPercent
+      }
+    }
     delete ride.walletReservedCents
     delete ride.legacyOwner
     delete ride.messages
@@ -133,13 +144,20 @@ function driverRecords(rides,owner) {
   return records
 }
 
+function bookedEarnings(vehicle,fare,category) {
+  const base=earningsFor(vehicle,fare.subtotalCents,fare.airportCents!==undefined,category)
+  if (!fare.bookingTipCents) return base
+  return {...base,tipCents:fare.driverTipCents,driverTipPercent:fare.driverTipPercent,
+    netCents:base.netCents+fare.driverTipCents}
+}
+
 // A pass belongs to one driver. Restore the fare snapshot on reassignment.
 function withPass(ride,book,owner,time) {
   const cap=driverPassRate(book,owner,time)
   if (cap==null || !ride.earnings || !ride.category || ride.earnings.percent<=cap) return ride
   const category={...ride.category,driverCommissionPercent:cap}
   return {...ride,category,priorTerms:{category:ride.category,earnings:ride.earnings},
-    earnings:earningsFor(ride.plan.vehicle,ride.fare.subtotalCents,ride.fare.airportCents!==undefined,category)}
+    earnings:bookedEarnings(ride.plan.vehicle,ride.fare,category)}
 }
 
 function reopenSearch(ride,time) {
@@ -280,6 +298,8 @@ function view(r, isRider = false, serverNow) {
     call: callView(r, isRider ? 'rider' : 'driver'),
     walletReservedCents: !closed(r) && (isRider || driver) ? r.walletReservedCents : undefined,
     quoteCents: !closed(r) ? r.fare?.totalCents : undefined,
+    ...(!closed(r) && r.fare?.bookingTipCents && {quoteTipCents:r.fare.bookingTipCents,
+      quoteDriverTipCents:r.fare.driverTipCents,quoteDriverTipPercent:r.fare.driverTipPercent}),
     quotePromoCode: !closed(r) && (isRider || driver) ? r.fare?.promoCode : undefined,
     quoteDiscountCents: !closed(r) && (isRider || driver) ? r.fare?.discountCents : undefined,
     quotePriorFeeCents: !closed(r) && (isRider || driver) ? r.fare?.priorFeeCents : undefined,
@@ -695,7 +715,9 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, reviewEn
     const targetId = ['create','cancel','cancelQuote','status'].includes(action) ? hash('trip:' + (riderAccount?owner:token)).slice(0,24)
       : ['list','wallet','riderHistory','driverHistory','followTrip'].includes(action) ? undefined : id
     try {
-      if (action==='tipDriver' && !riderAccount) return fail('Sign in to tip your driver.',403)
+      // Older clients may still offer a transfer on a receipt. A closed
+      // trip is read-only for tipping, including retries from those clients.
+      if (action==='tipDriver') return fail('Choose a tip before requesting your ride.',riderAccount ? 409 : 403)
       if (action==='requestTopUp' && !riderAccount) return fail('Sign in to top up by transfer.',403)
       if (catalogEdit) return await editCategory(body,read,write)
       if (adminRide) return await adminCompletion(body,read,write,now)
@@ -832,7 +854,7 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, reviewEn
         let ride = rides.find(r => ['rate','requestCashTopUp','cashTopUpStatus'].includes(action) ? r.id === id && inRiderHistory(r) :
           isDriver ? r.id === id : r.owner === owner && (!(alerts || sharing || signalling || action === 'messageRider' || action === 'shareTrip' || action === 'endOtp') || r.id === id))
         if (action === 'create') {
-          if (ride) return reply({ride:riderView(ride,time)})
+          if (ride) return reply({ride:receiptView(ride)})
           if (riderAccount) {
             const active=rides.find(r=>!closed(r) && r.historyOwner===profile)
             if (active) return reply({error:'You have a ride in progress.',activeToken:active.accountRequest},409)
@@ -886,7 +908,20 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, reviewEn
           if (body.promoCode !== undefined && !offer) return fail('Enter a valid promo code.')
           if (offer && !promotionActive(offer,time)) return fail('This code is no longer available. Choose another offer or review the fare without a promo.',409)
           if (offer?.first && !welcomeEligible) return fail(offer.code+' is only available on your first ride. Check the current offers.',409)
-          const fare = customerFare(calculateFare(plan,category),offer,pendingFeeCents,pendingPenaltyCents)
+          let fare = customerFare(calculateFare(plan,category),offer,pendingFeeCents,pendingPenaltyCents)
+          if (body.tipCents!==undefined && body.tipCents!==0) {
+            const {tipCents,expectedDriverTipPercent,expectedTotalCents,expectedWalletCents}=body
+            if (!validAmount(tipCents)) return fail('Enter a valid tip amount.')
+            const {tipLimitCents,driverTipPercent=100}=catalog.rules ?? {}
+            if (!validAmount(tipLimitCents)) return fail('Tips are currently unavailable.',409)
+            if (tipCents>tipLimitCents || !Number.isInteger(driverTipPercent) || driverTipPercent<1 ||
+                driverTipPercent>100 || driverTipPercent!==expectedDriverTipPercent ||
+                !Number.isSafeInteger(expectedTotalCents) || !Number.isSafeInteger(expectedWalletCents)) {
+              return fail('Review the updated tip limit and driver share.',409)
+            }
+            fare=withBookingTip(fare,tipCents,driverTipPercent)
+            if (!fare.driverTipCents) return fail('Enter a valid tip amount.')
+          }
           if (body.expectedTotalCents !== undefined && body.expectedTotalCents !== fare.totalCents) {
             return fail('The trip total changed. Please review the price and confirm again.',409)
           }
@@ -894,7 +929,7 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, reviewEn
             historyOwner:riderAccount || body.historyToken ? historyOwner : undefined,
             ...(riderAccount && {accountRequest:token}),
             ...(offer?.first && {firstPromo:true}),
-            fare, earnings:earningsFor(plan.vehicle, fare.subtotalCents, fare.airportCents !== undefined,category),
+            fare, earnings:bookedEarnings(plan.vehicle,fare,category),
             riderName:clean(riderAccount ? identity.name : body.riderName,40) || undefined,
             createdAt:time, searchStartedAt:time }
           const program=await bookRewards({rules:programs,profile:riderAccount ? profile : undefined,
@@ -927,7 +962,7 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, reviewEn
           }
           if (action==='cashTopUpStatus') {
             if (ride.status!=='completed' || !ride.cashTopUp) return fail('No top-up found.',404)
-            return reply({ride:riderView(ride,time)})
+            return reply({ride:receiptView(ride)})
           }
           if (action === 'status') return reply({ride:receiptView(ride),...(searchesContinuously(ride) && {now:time})})
           if (action === 'endOtp') {
@@ -1058,7 +1093,7 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, reviewEn
             if (ride.status === 'riding') return fail('This ride has already started.',409)
             if (!canCancelRide(ride.status)) {
               if (action === 'cancelQuote') return fail('This request is already closed.',409)
-              return reply({ride:riderView(ride,time)})
+              return reply({ride:receiptView(ride)})
             }
             const chargeCents = chargeFor(ride,time)
             let available = 0

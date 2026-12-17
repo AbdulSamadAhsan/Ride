@@ -22,6 +22,7 @@ ${help.map(([title,answer])=>title+' '+answer).join('\n')}`
 function guide(role,question) {
   const choices = [
     [/suspend|suspension|account (?:blocked|disabled)/i,/account is suspended/],
+    [/\b(?:tips?|tipping|tipped|gratuity)\b|ٹپ\s*(?:دیں|دینا|کیسے|ملے)/i,/tip my driver/],
     [/top[ -]?up|add (?:money|funds|cash|credit)|wallet deposit|recharge/i,/top up my wallet/],
     [/waiting (?:time|fees?|cost|charges?|rates?)|free (?:wait|minutes)|pickup wait|wait (?:fee|time)/i,/pickup waiting work/],
     [/sign(?:ed)? ?out|log(?:ged)? ?out|stay (?:signed|logged) in|keep me (?:signed|logged) in|go offline/i,/stay signed in or sign out/],

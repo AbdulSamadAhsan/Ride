@@ -121,6 +121,7 @@ function RequestCard({ ride:bookedRide, pending, act, chat, auth }) {
         {ride.quoteInsuranceCents !== undefined && <small>Rider insurance {money(ride.quoteInsuranceCents)}</small>}
         {!!ride.waitingCents && <small>Pickup waiting · {ride.waitingMinutes} min · {money(ride.waitingCents)}</small>}
         {!!ride.quoteDiscountCents && <small>Roam discount −{money(ride.quoteDiscountCents)}</small>}
+        {!!ride.quoteTipCents && <small>{tr('Tip included')} · {money(ride.quoteTipCents)}</small>}
         {!!ride.quotePriorFeeCents && <small>Earlier fees {money(ride.quotePriorFeeCents)}</small>}
         {ride.quoteAirportCents !== undefined && <small>Rider airport fee{ride.quoteAirportPercent !== undefined && <> · {ride.quoteAirportPercent}%</>} <span className="dr-airport-amount">{money(ride.quoteAirportCents)}</span></small>}
       </span>

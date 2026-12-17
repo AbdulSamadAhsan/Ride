@@ -43,7 +43,8 @@ export function confirmedDriverCash(ride) {
 
 // Round the driver's share once in paisa. Roam keeps the exact remainder.
 // Older transfers omitted the split and always belong to the driver in full.
-export const driverTipAmount = (amountCents,percent) => Math.round(amountCents*percent/100)
+export {driverTipAmount} from './customer.mjs'
+
 export function tipReceipt({amountCents,createdAt,driverTipPercent,driverTipCents}) {
   return {tipCents:amountCents,tippedAt:createdAt,
     ...(driverTipCents!==undefined && {driverTipPercent,driverTipCents})}
@@ -56,7 +57,7 @@ export function withTips(rides,office) {
   const tips=new Map(office.tips.map(t=>[t.rideId,t]))
   return rides.map(ride=>{
     const tip=tips.get(ride.id)
-    if (!tip || ride.status!=='completed' || !ride.fare?.paidAt || ride.guest
+    if (!tip || ride.status!=='completed' || !ride.fare?.paidAt || ride.guest || ride.fare.bookingTipCents
       || tip.driverHash!==ride.driverHash || tip.profile!==(ride.historyOwner ?? ride.owner)) return ride
     const tipCents=tip.driverTipCents ?? tip.amountCents
     const base=ride.earnings?.netCents ?? ride.fare.subtotalCents ?? ride.fare.totalCents
@@ -84,6 +85,7 @@ export function walletState(rides, now, transfers=[], profile) {
       balance += confirmedCash(ride)
       if (hasWalletCredit(ride)) balance += ride.fare.walletCreditCents
       balance -= ride.fare?.walletPaidCents ?? 0
+      // Only a legacy, separately sent tip is an additional wallet debit.
       balance -= ride.fare?.tipCents ?? 0
     } else if (ride.status === 'cancelled') {
       balance -= ride.cancellation?.walletPaidCents ?? 0

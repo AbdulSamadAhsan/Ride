@@ -23,7 +23,7 @@ export class DispatchError extends Error {
 const riderActions=new Set(['cashTopUpStatus','requestTopUp','requestCashTopUp','create','status','cancel','cancelQuote','wallet','riderHistory','rate',
   'riderGroups','createGroup','joinGroup','leaveGroup','rotateGroupInvite','removeGroupMember','allocateGroupFunds',
   'messageRider','callRider','contactRider','shareTrip','endOtp','alertsRider','reportRide','resolveItem',
-  'buyRiderPass','tipDriver','driverSafety','reportDriver','setDriverBlock','setDriverFavourite'])
+  'buyRiderPass','driverSafety','reportDriver','setDriverBlock','setDriverFavourite'])
 export async function dispatch(body) {
   try {
     const session=riderActions.has(body.action) ? riderSession() : undefined

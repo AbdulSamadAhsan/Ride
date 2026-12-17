@@ -5,6 +5,7 @@ import {adminGateway} from '../admin/api/admin.mjs'
 import {makeDispatch} from '../api/dispatch.mjs'
 import {defaultCatalog} from '../shared/catalog.mjs'
 import {calculateFare,earningsFor} from '../shared/fare.mjs'
+import {effectiveCategory} from '../shared/rules.mjs'
 import {referralCode} from '../shared/rewards.mjs'
 
 // All amounts are paisa. The pickup area is a test fixture only.
@@ -127,11 +128,18 @@ test('an approved refund, full tip and group allowance reconcile once alongside 
   await f.save(rules)
   await f.passes()
   const token=secret()
-  const {ride:{id,quoteCents}}=await f.book(token,{useWallet:true,promoCode:'PASS'})
+  const route={...plan,vehicle:1}
+  const category=effectiveCategory(categories[1],route,rules,start)
+  const gross=calculateFare(route,category).totalCents
+  const quoteCents=gross-Math.round(gross*rules.riderPassPercent/100)
+  const total=quoteCents+30000
+  const {ride:{id}}=await f.book(token,{useWallet:true,promoCode:'PASS',tipCents:30000,
+    expectedDriverTipPercent:100,expectedTotalCents:total,expectedWalletCents:total})
   await f.send(driver,'accept',{id})
   const paid=await f.finish(id,token)
-  await f.send(rider,'tipDriver',{id,amountCents:30001},409)
-  await f.send(rider,'tipDriver',{id,amountCents:30000})
+  assert.equal(paid.fare.walletPaidCents,total)
+  assert.equal(paid.earnings.tipCents,30000)
+  await f.send(rider,'tipDriver',{id,amountCents:30000},409)
   const {groups:[group]}=await f.send(rider,'createGroup',{name:'Family',type:'family'})
   const {groups:[member]}=await f.send(friend,'joinGroup',{inviteCode:group.inviteCode})
   const expectedBalanceCents=balance-19900-quoteCents+300-30000
@@ -140,13 +148,16 @@ test('an approved refund, full tip and group allowance reconcile once alongside 
   await f.send(rider,'allocateGroupFunds',transfer)
   await f.send(rider,'allocateGroupFunds',transfer)
   const {report}=await f.send(rider,'reportRide',{id,type:'fare',topic:'amount',consent:true,description:'The fare needs a review.'})
+  const overview=await f.send(admin,"adminOverview")
+  assert.equal(overview.cases.find(c=>c.id===report.id).fareCents,quoteCents)
+  assert.equal(overview.rides.find(r=>r.id===id).bookingTipCents,30000)
   const approve={id:report.id,decision:'supported',replyAt:null,resolution:'Verified fare issue during review.',expectedRefundCents:quoteCents}
   await f.send(admin,'reviewCase',{...approve,expectedRefundCents:quoteCents+30000},409)
   await f.send(admin,'reviewCase',approve)
   await f.send(admin,'reviewCase',approve,409)
   assert.equal((await f.wallet()).walletBalanceCents,expectedBalanceCents-200000+quoteCents)
   assert.equal((await f.wallet(friend)).walletBalanceCents,200000)
-  assert.equal((await f.send(driver,'driverFunds')).netCents,paid.earnings.netCents+30000)
+  assert.equal((await f.send(driver,'driverFunds')).netCents,paid.earnings.netCents)
 })
 
 test('PKT cutoff rejects stale totals and scheduled pickups use their own hour',async()=>{

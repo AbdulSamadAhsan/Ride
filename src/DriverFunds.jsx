@@ -1,3 +1,4 @@
+import { tr } from './language.mjs'
 import { useEffect, useRef, useState } from 'react'
 import { Banknote, ChartNoAxesCombined, Check, ChevronRight, Landmark, RefreshCw } from 'lucide-react'
 import { maxCashCents, parseCashCents } from '../shared/totals.mjs'
@@ -41,7 +42,7 @@ function Statement({periods,weekly}) {
       <div><dt>Driver insurance</dt><dd>{minus(period.driverInsuranceCents)}</dd></div>
       <div><dt>Driver airport fees</dt><dd>{minus(period.driverAirportCents)}</dd></div>
       {!!period.waitingCents && <div><dt>Pickup waiting</dt><dd>+{money(period.waitingCents)}</dd></div>}
-      {!!period.tipCents && <div><dt>Wallet tips</dt><dd>+{money(period.tipCents)}</dd></div>}
+      {!!period.tipCents && <div><dt>{tr('Tips')}</dt><dd>+{money(period.tipCents)}</dd></div>}
       {!!period.bonusCents && <div><dt>Ride bonuses</dt><dd>+{money(period.bonusCents)}</dd></div>}
       <div><dt>Net earnings</dt><dd>{money(period.netCents)}</dd></div>
     </dl>

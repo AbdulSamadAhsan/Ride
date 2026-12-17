@@ -189,6 +189,14 @@ The owner can change program values in **Roam Admin → Ride categories → Oper
 - **Cancel ride** shows the exact fee, wallet debit, released amount and any remainder before confirmation. A changed charge or wallet split requires another review. Unused reserved funds become available immediately. The wallet is an internal ledger, so a release is not an additional credit or a bank refund. Roam only collects cash or direct transfers after completion.
 - Any unpaid fee is included in the next booking total and stays due if that booking expires or is cancelled. A reservation prevents double billing. A completed ride carries this charge on its receipt without changing driver earnings. The fleet reconciles charges and discounts with the driver. **My rides** shows each cancellation, and **View wallet activity** includes debited fees.
 
+## Tipping your driver
+
+On **Confirm your ride**, select **Add a tip (optional)** before submitting the request. Leave **No tip** selected, choose a suggested amount or enter a custom amount within the displayed limit. Review the driver’s share and the total including the tip. The usual wallet, cash and direct transfer rules apply. For a guest booking the passenger pays whatever the booking wallet does not cover.
+
+The driver sees the tip in the request and the final receipt. Their net earnings include the booked share once the fare is paid. A replacement driver sees the same tip. A cancellation or expiry removes it. Discounts, taxes, commission, percentage cancellation fees, dispute penalties and fare refunds exclude tips.
+
+Once the ride is requested, the tip cannot be changed or added later. Receipts for earlier, separate wallet tips retain the original transfer and split.
+
 ## Wallet top-ups
 
 Riders can see direct credits under **My rides → History → View wallet activity → Wallet top-ups**. Each **Admin credit** shows the amount, date and reference. Internal notes stay in the admin panel. Direct credits add funds only inside Roam and leave existing ride reservations unchanged. Verify and confirm a rider's pending transfer separately through its original request to avoid crediting the same deposit twice.

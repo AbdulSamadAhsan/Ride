@@ -46,6 +46,22 @@ export function customerFare(fare, offer, priorFeeCents = 0, priorPenaltyCents =
     totalCents, price:'Rs '+(totalCents/100).toFixed(2)}
 }
 
+// Apply a voluntary tip last. Its gross amount is part of the payment,
+// while the driver earns only the share locked in when the rider confirms.
+export const driverTipAmount = (amountCents,percent) => Math.round(amountCents*percent/100)
+
+export function withBookingTip(fare,tipCents,driverTipPercent=100) {
+  if (!tipCents) return fare
+  const totalCents=fare.totalCents+tipCents
+  return {...fare,bookingTipCents:tipCents,driverTipPercent,
+    driverTipCents:driverTipAmount(tipCents,driverTipPercent),totalCents,
+    price:'Rs '+(totalCents/100).toFixed(2)}
+}
+
+// Percentage cancellation fees, dispute penalties and fare refunds all
+// use the price of this trip alone, excluding earlier debts and tips.
+export const tripFareCents = fare => (fare?.totalCents ?? 0) - (fare?.priorFeeCents ?? 0) - (fare?.bookingTipCents ?? 0)
+
 // Each late cancellation posts its outstanding amount exactly once. An active
 // booking holds the debt. Expiry or cancellation returns it to the next quote.
 // A completed booking owns the debt permanently, even if cash is still due.
@@ -86,7 +102,7 @@ export function chargeFor(ride, now) {
   if (!ride.feeStartsAt) return 0
   if (ride.status !== 'arrived' && !(ride.status === 'accepted' && now >= ride.feeStartsAt)) return 0
   if (ride.category?.cancelFlatCents != null) return ride.category.cancelFlatCents
-  const trip = ride.fare.totalCents - (ride.fare.priorFeeCents ?? 0)
+  const trip = tripFareCents(ride.fare)
   // Charge the terms accepted at booking, excluding any earlier debt.
   const basisPoints = Math.round((ride.category?.cancelPercent ?? cancellationPercent) * 100)
   return Math.round(trip * basisPoints / 10_000)

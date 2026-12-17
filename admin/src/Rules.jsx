@@ -10,7 +10,7 @@ const amounts=[
   ['loyaltyCents','Rider loyalty reward','Wallet credit per paid ride.'],
   ['driverBonusCents','Driver bonus','Extra driver earnings per paid ride.'],
   ['referralCents','Referral reward','For the referrer after the new rider’s first paid ride.'],
-  ['tipLimitCents','Maximum wallet tip','Per ride, subject to the rider’s available wallet balance.'],
+  ['tipLimitCents','Maximum tip','Customers choose a tip before requesting a ride. It is included in the payment total.'],
   ['groupLimitCents','Group allowance limit','Maximum transfer to a family or business group member.'],
 ]
 const passAmounts=['riderPassCents','driverPassCents']
@@ -128,7 +128,7 @@ function Editor({current,revision,busy,save,close}) {
           <label>Dispute refund (%)
             <input type="number" min="0" max="100" step="1" required value={draft.refundPercent} onChange={e=>update('refundPercent',e.target.value)}/>
           </label>
-          <p>When an admin supports a ride or fare dispute, credit this share of the eligible paid fare to the original booking wallet. One refund per ride. Earlier debts are excluded.</p>
+          <p>When an admin supports a ride or fare dispute, credit this share of the eligible paid fare to the original booking wallet. One refund per ride. Earlier debts and tips are excluded.</p>
           <div className="rules-grid">
             {amounts.map(([key,label,hint])=><div key={key}>
               <label>{label} (PKR)

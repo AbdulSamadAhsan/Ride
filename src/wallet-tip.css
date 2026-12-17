@@ -1,14 +1,24 @@
-.tip-wallet{width:100%;min-width:0;border-radius:16px;background:#fff7df;overflow-wrap:anywhere}
-.tip-wallet .tip-toggle,.tip-wallet.tip-sent{display:flex;align-items:center;gap:9px;padding:14px;width:100%;font-weight:650;font-size:15px}
-.tip-wallet .tip-toggle{background:none;text-align:start}
-.tip-toggle svg:last-child,.tip-sent strong{margin-inline-start:auto}
-.tip-wallet.tip-sent{background:#e6f6ed;color:#186944;flex-wrap:wrap}
-.tip-wallet .tip-split{margin:0;width:100%;font-size:14px;line-height:1.5}
-.tip-split div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 8px}
-.tip-split dd{margin:0;font-weight:650}
-.tip-details,.tip-details label{display:grid;gap:9px;min-width:0}
-.tip-details{padding:0 14px 14px;text-align:start}
-.tip-details p{margin:0;line-height:1.45;font-size:14px}
-.tip-details label{font-size:14px;font-weight:650}
-.tip-details input{min-width:0;width:100%;background:white;color:#171717;padding:12px;font-size:16px;border:1px solid #cdcac2;border-radius:12px}
-.tip-details .text-link{min-height:42px}
+.tip-wallet{width:100%;min-width:0;overflow-wrap:anywhere;border-radius:16px;padding:14px;text-align:start}
+.booking-tip{display:grid;gap:10px;margin-top:16px;background:#fff7df;font-size:14px;line-height:1.45}
+.booking-tip>strong,.tip-wallet.tip-sent,.tip-entry,.tip-entry span,.tip-total{display:flex;align-items:center;gap:9px;font-weight:650}
+.booking-tip>strong,.tip-wallet.tip-sent{font-size:15px}
+.booking-tip>strong svg{color:#b53547;fill:#ffeaec}
+.booking-tip p{font-size:14px;line-height:1.45;margin:0;color:#524925}
+.booking-tip .tip-error{color:#aa291f}
+.tip-options{display:flex;gap:6px;flex-wrap:wrap}
+.tip-options button{min-height:44px;flex:1 1 58px;padding:6px 2px;border:1px solid #d4ccae;border-radius:12px;background:white;font-weight:650;white-space:nowrap}
+.tip-options button:hover{background:#ffefc3}
+.tip-options button[aria-pressed=true]{color:white;background:var(--ink);border-color:var(--ink)}
+.tip-entry,.tip-total,.tip-split div{justify-content:space-between;flex-wrap:wrap}
+.tip-entry span{white-space:nowrap;padding:0 10px;color:#605b4a;background:white;border:1px solid #cdcac2;border-radius:12px;width:min(100%,152px)}
+.tip-entry span:focus-within{outline:2px solid #755815;outline-offset:1px}
+.tip-entry input{min-width:0;flex:1;min-height:44px;padding:0;background:none;color:#171717;font-size:16px;font-weight:600;border:0}
+.tip-entry input:focus-visible{outline:none}
+.tip-total{margin-top:16px;gap:6px 12px;font-size:16px;font-variant-numeric:tabular-nums}
+.tip-total strong{font-size:20px}
+.tip-wallet.tip-sent{background:#e6f6ed;color:#186944;flex-wrap:wrap;margin-top:12px}
+.tip-sent strong{margin-inline-start:auto}
+.tip-wallet .tip-split{margin:0;width:100%;font-size:14px;line-height:1.5;font-weight:400}
+.tip-split div{display:flex;gap:2px 8px}
+.tip-split dd{margin:0;font-weight:650;font-variant-numeric:tabular-nums}
+@media(max-width:380px){.booking-tip{padding:12px}.tip-options button{font-size:13px}.tip-entry span{width:min(100%,138px)}}

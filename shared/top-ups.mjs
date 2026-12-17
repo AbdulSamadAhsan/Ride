@@ -1,6 +1,7 @@
 import {createHash, randomBytes} from 'node:crypto'
 import {mobileRecipient,bankRecipient} from './change-recipient.mjs'
 import {maxCashCents} from './totals.mjs'
+import {tripFareCents} from './customer.mjs'
 
 const methods=['easypaisa','jazzcash','bank']
 const label=value=>typeof value==='string' && value.trim().length<=80 && !/[\x00-\x1f\x7f-\x9f]/.test(value) ? value.trim() : ''
@@ -56,7 +57,8 @@ export function refundableFare(ride) {
   if (![totalCents,priorFeeCents,walletPaidCents].every(n=>Number.isSafeInteger(n) && n>=0)
       || priorFeeCents>=totalCents || walletPaidCents>totalCents
       || (fare.method==='wallet' && walletPaidCents!==totalCents)) return 0
-  return totalCents-priorFeeCents
+  const eligible=tripFareCents(fare)
+  return Number.isSafeInteger(eligible) && eligible>0 && eligible<=totalCents-priorFeeCents ? eligible : 0
 }
 
 export function refundRide(book,ride,amountCents,reason,time,automatic=false) {

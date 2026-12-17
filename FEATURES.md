@@ -40,7 +40,7 @@ The service validates upload sizes and file signatures and uses a separate AES-2
 | Option | What happens when configured |
 | --- | --- |
 | Refund percentage | Upholding an eligible paid dispute credits the configured amount to the booking wallet once. A separate owner-approved refund on a paid receipt also prevents a second refund. |
-| Tips | A rider can confirm one wallet tip on a paid personal trip, up to the available balance and configured cap. The driver receives 100% by default. A reduced share is disclosed before confirmation. Posted tips keep their original split. |
+| Tips | Riders can add an optional tip on **Confirm your ride** before requesting. The total follows the ride’s normal payment split. The driver sees the tip on the offer and receipt. The driver receives the booked share after payment. Cancellations carry no tip. Historical wallet tips keep their original split. |
 | Loyalty and referrals | Paid bookings earn configured wallet rewards. A qualifying new rider can enter a referral code for the referrer to earn a credit on the first paid personal trip. |
 | Driver bonus | A flat extra amount per paid ride appears in driver earnings. |
 | Group allowances | The confirmed amount moves from the owner’s available wallet to a group member, up to the per-transfer cap. |

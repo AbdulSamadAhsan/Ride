@@ -1,11 +1,12 @@
-import {tr} from './language.mjs'
+import {currentLanguage,tr} from './language.mjs'
 import { useEffect, useId, useState } from 'react'
 import { ArrowLeft, ArrowRightLeft, Banknote, Check, ChevronDown, ChevronRight, Wallet } from 'lucide-react'
 import { dispatch, historyToken } from './dispatch.js'
 import { money } from './Earnings.jsx'
-import { cashPortion, maxCashCents, parseCashCents, walletReservation } from '../shared/totals.mjs'
-import { customerFare } from '../shared/customer.mjs'
-import { catalogRevision } from './rides.js'
+import { cashPortion, driverTipAmount, maxCashCents, parseCashCents, walletReservation } from '../shared/totals.mjs'
+import { customerFare, withBookingTip } from '../shared/customer.mjs'
+import { catalogRevision, rideRules } from './rides.js'
+import { BookingTip } from './WalletTip.jsx'
 import './wallet.css'
 
 // An undefined input means the driver is recording the exact amount due.
@@ -65,6 +66,17 @@ export function RiderWallet({balance,held,active,toggle}) {
   </section>
 }
 
+function tipQuote(input='',{tipLimitCents:limit,driverTipPercent:percent=100}) {
+  if (!limit) return
+  const amount=input.trim() ? parseCashCents(input) : 0
+  if (amount===undefined || amount>limit) {
+    return {input,limit,percent,error:'Enter an amount within the limit with up to two decimal places.'}
+  }
+  const share=driverTipAmount(amount,percent)
+  if (amount && !share) return {input,limit,percent,error:'Increase the tip so the driver receives at least one paisa.'}
+  return {input,amount,limit,percent,share}
+}
+
 export function useWalletPlan(estimate,version,forGuest,vehicle) {
   const [attempt,retry] = useState(0)
   const [state,setState] = useState()
@@ -97,7 +109,11 @@ export function useWalletPlan(estimate,version,forGuest,vehicle) {
   const current = state?.key === key ? state : undefined
   const balance = current?.balance ?? 0
   const priorFees = current?.pendingFeeCents ?? 0
-  const fare = estimate && customerFare(estimate,current?.offer,priorFees,current?.pendingPenaltyCents)
+  // Compute discounts and taxes on the ride first. Only then include a tip
+  // in the total used for wallet reservations and the cash remainder.
+  const tip = tipQuote(current?.tipInput,rideRules)
+  const base = estimate && customerFare(estimate,current?.offer,priorFees,current?.pendingPenaltyCents)
+  const fare = base && tip?.amount ? withBookingTip(base,tip.amount,tip.percent) : base
   const total = fare?.totalCents
   const canChoose = total !== undefined && balance > 0 && (forGuest || balance >= total)
   const useWallet = canChoose && !!current?.chosen
@@ -111,7 +127,11 @@ export function useWalletPlan(estimate,version,forGuest,vehicle) {
     passOffer:current?.riderPass?.offer,
     referral:current?.referral ?? '',
     refer:(referral)=>setState(old=>old?.key===key ? {...old,referral} : old),
+    tip,
+    editTip:(tipInput)=>setState(old=>old?.key===key ? {...old,tipInput} : old),
+    resetPassenger:()=>setState(old=>old?.key===key ? {...old,tipInput:'',chosen:false} : old),
     choice:{...(!forGuest && current?.rewards?.eligible && current.referral?.trim() && {referralCode:current.referral.trim()}),
+      ...(tip?.amount && {tipCents:tip.amount,expectedDriverTipPercent:tip.percent}),
       useWallet,expectedWalletCents,promoCode:current?.offer?.code,expectedPriorFeeCents:priorFees,expectedTotalCents:total},
     select:(chosen)=>setState(old=>old?.key === key ? {...old,chosen} : old),
     retry:()=>retry(n=>n+1),
@@ -131,6 +151,7 @@ export function PaymentPlan(props) {
         <span>After your first personal ride is paid, your friend gets {money(rewards.referralCents)}. Your fare stays the same.</span>
       </label>}
     </section>}
+    <BookingTip plan={plan} disabled={disabled}/>
     <PaymentDetails {...props}/>
   </>
 }
@@ -142,8 +163,9 @@ function PaymentDetails({plan,total,disabled,waitingEnabled}) {
   if (!plan.ready) return <div className="rs-pay" role="status"><Wallet size={20}/>{tr('Checking your wallet…')}</div>
   if (!balance) return <div className="rs-pay">
     <Banknote size={22}/><div><strong>{tr(forGuest ? 'Passenger pays the driver' : 'Pay the driver directly')}</strong>
-      <p>{forGuest ? <>Your wallet is empty. Your passenger pays {money(total)} in cash or by transfer at drop-off.</>
-        : 'Pay by cash or transfer after the ride. You can ask your driver to credit cash change to your wallet.'}</p>
+      {currentLanguage()==='ur' ? <p lang="ur" dir="rtl">{forGuest?'مسافر':'آپ'} سفر کے اختتام پر <bdi>{money(total)}</bdi> نقد یا ٹرانسفر کے ذریعے ادا کریں گے۔</p>
+        : <p>{forGuest ? <>Your wallet is empty. Your passenger pays {money(total)} in cash or by transfer at drop-off.</>
+          : 'Pay by cash or transfer after the ride. You can ask your driver to credit cash change to your wallet.'}</p>}
     </div>
   </div>
   return <section className="wallet-plan" aria-label="Ride payment">

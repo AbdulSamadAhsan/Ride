@@ -60,3 +60,17 @@ test('language catalogue uses English by default and preserves unknown text',()=
   assert.equal(translate('Lahore','ur'),'Lahore')
   assert.equal(translate('__proto__','ur'),'__proto__')
 })
+
+test('booking tips are separated from ride spending without charging the wallet or cash twice',()=>{
+  for (const walletPaidCents of [0,3000,14000,15501]) {
+    const fare={...ride.fare,bookingTipCents:2500,walletPaidCents}
+    const rows=financeRows([{...ride,fare}])
+    const totals=spending(rows,[])
+    assert.equal(totals.total,15501)
+    assert.equal(totals.rides,13001)
+    assert.equal(totals.tips,2500)
+    assert.equal(totals.wallet,walletPaidCents)
+    assert.equal(rows.find(row=>row.kind==='Tip').wallet,Math.max(0,walletPaidCents-13001))
+    assert.match(historyCSV(rows,[]),/,Tip,,Paid,25.00,/)
+  }
+})

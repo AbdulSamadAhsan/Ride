@@ -38,8 +38,13 @@ export function financeRows(rides) {
     const ref=ride.id.slice(0,16)
     const fare=ride.fare
     if (ride.status==='completed' && fare) {
-      rows.push({ref,kind:'Ride',at:fare.paidAt || ride.expiresAt,paid:!!fare.paidAt,
-        total:fare.totalCents,wallet:fare.walletPaidCents,transfer:fare.method==='transfer',earlier:fare.priorFeeCents})
+      // Split one payment for reporting. Apply wallet funds to the fare
+      // first and allocate the remainder to the tip, including on mixed rides.
+      const tip=amount(fare.bookingTipCents)
+      const total=fare.totalCents-tip
+      const payment={ref,at:fare.paidAt || ride.expiresAt,paid:!!fare.paidAt,transfer:fare.method==='transfer'}
+      rows.push({...payment,kind:'Ride',total,wallet:fare.walletPaidCents,earlier:fare.priorFeeCents})
+      if (tip) rows.push({...payment,kind:'Tip',total:tip,wallet:Math.max(0,amount(fare.walletPaidCents)-total)})
     }
     if (ride.status==='completed' && fare?.tipCents && fare.tippedAt) {
       rows.push({ref,kind:'Tip',at:fare.tippedAt,paid:true,total:fare.tipCents,wallet:fare.tipCents})

@@ -20,11 +20,17 @@ const paid={id,owner:'f'.repeat(64),historyOwner:profile,driverHash,
   earnings:{netCents:11000,percent:15,feeCents:2400,gstCents:1500,insuranceCents:1100}}
 const hold={id:'8'.repeat(24),status:'searching',searchStartedAt:now-300_000,
   historyOwner:profile,walletReservedCents:4000}
-function setup({ride=paid,archived=false,limit=15000,balance=15000,holdFirst=false,changeShare}={}) {
+
+// Previous releases stored completed wallet tips separately from the immutable
+// fare. Seed that precise ledger format without using the retired write path.
+const legacy=(amountCents,fields={})=>({rideId:id,driverHash,profile,amountCents,createdAt:now-100,...fields})
+const split=legacy(13001,{driverTipCents:9751,driverTipPercent:75})
+function setup({ride=paid,archived=false,limit=15000,balance=15000,tip,held=false}={}) {
   let version=0
-  let root={rides:archived?[]:[ride],archives:archived?[{ids:[id]}]:[],
-    office:{payments:[],cases:[],topUps:[{method:'bank',status:'confirmed',amountCents:balance,profile}]},
-    catalog:{...defaultCatalog,rules:{tipLimitCents:limit}}}
+  let root={rides:[...(archived?[]:[ride]),...(held?[hold]:[])],archives:archived?[{ids:[id]}]:[],
+    office:{payments:[],cases:[],topUps:[{method:'bank',status:'confirmed',amountCents:balance,profile}],
+      ...(tip && {tips:[tip]})},
+    catalog:{...defaultCatalog,rules:{tipLimitCents:limit,driverTipPercent:100}}}
   const post=makeDispatch({sourceSalt:'test',now:()=>now,
     accounts:{authorize:async(role,body)=>{
       if(role==='admin')return {owner:'admin'}
@@ -34,20 +40,12 @@ function setup({ride=paid,archived=false,limit=15000,balance=15000,holdFirst=fal
     read:async(_,query)=>{
       const data=structuredClone({...root,version})
       if(archived && ['riderHistory','driverHistory','adminOverview'].includes(query.action))data.rides.unshift(structuredClone(ride))
+      if(archived && query.action==='cashTopUpStatus' && query.id===id)
+        return {rides:[structuredClone(ride)],office:{tips:data.office.tips},version}
       return data
     },
     write:async(rides,expected,snapshot)=>{
       if(version!==expected)return false
-      if(changeShare && !version){
-        root.catalog.rules.driverTipPercent=changeShare
-        version++
-        return false
-      }
-      if(holdFirst && !version) {
-        root.rides.push(hold)
-        version++
-        return false
-      }
       version++
       root=structuredClone({...snapshot,rides})
       return true
@@ -61,43 +59,33 @@ function setup({ride=paid,archived=false,limit=15000,balance=15000,holdFirst=fal
     assert.equal(res.status,expected,action+' '+body)
     return JSON.parse(body)
   }
-  const tip=(amountCents,expected,fields={})=>send('tipDriver',{id,amountCents,...fields},expected)
-  return {send,tip,data:()=>root,version:()=>version}
+  return {send,data:()=>root,version:()=>version}
 }
 
-test('tip requires enabled policy, signed-in active owner and a paid personal receipt',async()=>{
-  const f=setup()
-  await f.tip(100,403,{riderId:undefined,riderKey:undefined})
-  await f.tip(100,403,{riderKey:'suspended'})
-  await f.tip(100,403,{token:'1'.repeat(64)})
-  await f.tip(100,404,{riderKey:'other'})
-  await f.tip(100,404,{id:'3'.repeat(24)})
-  for(const amount of [undefined,0,-10,1.5,'200',1e20])await f.tip(amount,400)
-  await f.tip(15001,409)
-  assert.equal(f.version(),0)
-  for(const options of [{limit:0},{balance:99},{ride:{...paid,guest:{name:'Someone else'}}},
-    {ride:{...paid,status:'riding'}},{ride:{...paid,fare:{totalCents:20000}}},{ride:{...paid,driverHash:null}}]) {
-    const g=setup(options)
-    await g.tip(100,409)
-    assert.equal(g.version(),0)
+test('retired post-ride tip action cannot add, replay or replace a wallet transfer',async()=>{
+  for(const tip of [undefined,legacy(100),split]) {
+    const f=setup({tip})
+    const before=structuredClone(f.data())
+    const request={id,amountCents:100,expectedDriverTipPercent:100}
+    await f.send('tipDriver',{...request,riderId:undefined,riderKey:undefined},403)
+    await Promise.all([f.send('tipDriver',request,409),f.send('tipDriver',{...request,amountCents:500},409)])
+    assert.equal(f.version(),0)
+    assert.deepEqual(f.data(),before)
+    assert.equal((await f.send('wallet')).walletBalanceCents,15000-(tip?.amountCents??0))
   }
 })
 
-test('the original fare, ratings and deductions survive a final tip with simultaneous retries',async()=>{
-  const f=setup()
-  const tips=await Promise.all([f.tip(10001),f.tip(10001)])
-  assert.deepEqual(tips,[{tipCents:10001,tippedAt:now},{tipCents:10001,tippedAt:now}])
-  await f.tip(10000,409)
-  assert.equal(f.version(),1)
-  assert.equal(f.data().office.tips.length,1)
-  assert.deepEqual(f.data().rides,[paid])
+test('legacy full tip survives rate changes, preserving fare, ratings, taxes and spending history',async()=>{
+  const tip=legacy(10001)
+  const f=setup({tip})
+  f.data().catalog.rules.driverTipPercent=40
   assert.equal((await f.send('wallet')).walletBalanceCents,4999)
   const history=await f.send('riderHistory',{walletOnly:true})
   const receipt=history.rides[0]
   assert.equal(history.walletBalanceCents,4999)
   assert.equal(receipt.rating,4)
   assert.equal(receipt.earnings,undefined)
-  assert.deepEqual(receipt.fare,{...paid.fare,tipCents:10001,tippedAt:now})
+  assert.deepEqual(receipt.fare,{...paid.fare,tipCents:10001,tippedAt:tip.createdAt})
   const rows=financeRows([receipt])
   assert.equal(spending(rows,[]).total,30001)
   assert.equal(spending(rows,[]).tips,10001)
@@ -111,43 +99,35 @@ test('the original fare, ratings and deductions survive a final tip with simulta
   assert.equal(prior.earnings,undefined)
   const projected=withTips(f.data().rides,f.data().office)
   assert.deepEqual(withTips(projected,f.data().office),projected)
+  assert.deepEqual(f.data().rides,[paid])
+  assert.equal(f.version(),0)
 })
 
-test('concurrent live booking with a wallet hold prevents overspending and keeps the hold intact',async()=>{
-  const f=setup({holdFirst:true})
-  await f.tip(11001,409)
-  assert.equal(f.data().office.tips,undefined)
-  await f.tip(11000)
-  const wallet=await f.send('wallet')
-  assert.equal(wallet.walletReservedCents,4000)
-  assert.equal(wallet.walletBalanceCents,0)
-})
-
-test('rider must review the current tip share, even after a concurrent rate edit',async()=>{
-  const f=setup({changeShare:75})
-  await f.tip(10001,409)
-  for (const expectedDriverTipPercent of [undefined,null,0,100,'75',74,101]) {
-    await f.tip(10001,409,{expectedDriverTipPercent})
+test('legacy transfer joins only its original paid personal assignment',async()=>{
+  for(const ride of [{...paid,driverHash:previous},{...paid,historyOwner:previous},{...paid,guest:{name:'Guest'}},
+    {...paid,status:'riding'},{...paid,fare:{totalCents:20000}}]) {
+    assert.deepEqual(withTips([ride],{tips:[split]}),[ride])
   }
-  assert.equal(f.data().office.tips,undefined)
-  assert.equal((await f.send('wallet')).walletBalanceCents,15000)
-  f.data().catalog.rules.driverTipPercent=25
-  await f.tip(1,400,{expectedDriverTipPercent:25})
-  const receipt=await f.tip(2,200,{expectedDriverTipPercent:25})
-  assert.equal(receipt.driverTipCents,1)
-  assert.equal(receipt.tipCents,2)
+  const f=setup({tip:split,archived:true})
+  const history=await f.send('riderHistory',{riderKey:'other'})
+  assert.deepEqual(history.rides,[])
+  assert.equal((await f.send('wallet',{riderKey:'other'})).walletBalanceCents,0)
 })
 
-test('a split tip records one gross debit and only the approved driver share, including after archiving',async()=>{
-  const f=setup({archived:true})
-  f.data().catalog.rules.driverTipPercent=75
-  const submit=()=>f.tip(13001,200,{expectedDriverTipPercent:75,driverTipCents:13001,driverTipPercent:100})
-  const receipt={tipCents:13001,tippedAt:now,driverTipCents:9751,driverTipPercent:75}
-  assert.deepEqual(await Promise.all([submit(),submit()]),[receipt,receipt])
-  f.data().catalog.rules.driverTipPercent=100
-  assert.deepEqual(await submit(),receipt)
-  await f.tip(13001,409)
-  assert.equal(f.data().office.tips.length,1)
+test('legacy tip remains a single debit alongside a current wallet hold when tipping is disabled',async()=>{
+  const f=setup({held:true,tip:legacy(11000),limit:0,archived:true})
+  for(let n=0;n<2;n++) {
+    const wallet=await f.send('wallet')
+    assert.equal(wallet.walletReservedCents,4000)
+    assert.equal(wallet.walletBalanceCents,0)
+  }
+  assert.deepEqual(f.data().rides,[hold])
+  assert.equal(f.version(),0)
+})
+
+test('archived split tip keeps its original gross debit and only the recorded driver share is withdrawable',async()=>{
+  const f=setup({archived:true,tip:split})
+  const receipt={tipCents:13001,tippedAt:split.createdAt,driverTipCents:9751,driverTipPercent:75}
   const ledger=await f.send('riderHistory',{walletOnly:true})
   assert.equal(ledger.walletBalanceCents,1999)
   assert.deepEqual(ledger.rides[0].fare,{...paid.fare,...receipt})
@@ -166,21 +146,12 @@ test('a split tip records one gross debit and only the approved driver share, in
   assert.equal((await f.send('requestPayout',{...request,amountCents:751})).pendingPayoutCents,751)
   const overview=await f.send('adminOverview',{riderId:undefined,riderKey:undefined})
   assert.equal(overview.drivers[0].netCents,20751)
+  assert.deepEqual(f.data().office.tips,[split])
+  assert.equal((await f.send('wallet')).walletBalanceCents,1999)
 })
 
-test('a new split never reduces historical full tips',async()=>{
-  const f=setup()
-  await f.tip(5000)
-  f.data().catalog.rules.driverTipPercent=40
-  assert.deepEqual(await f.tip(5000),{tipCents:5000,tippedAt:now})
-  assert.equal((await f.send('driverFunds',driver)).netCents,16000)
-  assert.equal((await f.send('wallet')).walletBalanceCents,10000)
-})
-
-test('archived tip is credited once to driver funds and payout even after the ride leaves the live queue',async()=>{
-  const f=setup({archived:true})
-  assert.equal((await f.send('driverFunds',driver)).balanceCents,9000)
-  await f.tip(10500)
+test('archived full tip is credited once to driver funds and payout after the ride leaves the live queue',async()=>{
+  const f=setup({archived:true,tip:legacy(10500)})
   assert.deepEqual(f.data().rides,[])
   assert.equal((await f.send('wallet')).walletBalanceCents,4500)
   const funds=await f.send('driverFunds',driver)
@@ -201,4 +172,21 @@ test('archived tip is credited once to driver funds and payout even after the ri
   const overview=await f.send('adminOverview',{riderId:undefined,riderKey:undefined})
   assert.equal(overview.drivers[0].dueCents,-1500)
   assert.equal(overview.drivers[0].netCents,21500)
+})
+
+test('historical cash, mixed and wallet receipts retain their tip during a cash deposit status check',async()=>{
+  for(const [method,walletPaidCents] of [['cash',0],['cash',5000],['wallet',20000]]) {
+    const ride={...paid,fare:{...paid.fare,method,walletPaidCents},
+      cashTopUp:{status:'pending',amountCents:3000,createdAt:now,collector:'company'}}
+    for(const archived of [false,true]) {
+      const tip=legacy(5000)
+      const f=setup({ride,balance:40000,tip,archived})
+      const refresh=await f.send('cashTopUpStatus',{id})
+      assert.deepEqual(refresh.ride.fare,{...ride.fare,tipCents:5000,tippedAt:tip.createdAt})
+      assert.equal(refresh.ride.cashTopUp.status,'pending')
+      assert.equal((await f.send('wallet')).walletBalanceCents,35000-walletPaidCents)
+      assert.equal((await f.send('driverFunds',driver)).netCents,16000)
+      assert.equal(f.version(),0)
+    }
+  }
 })

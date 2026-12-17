@@ -1,7 +1,8 @@
 import {recentActivity} from './audit.mjs'
 import {randomBytes} from 'node:crypto'
 import {recordContradicts,reviewCase} from './case-review.mjs'
-import {walletState,withTips,maxCashCents,driverTipAmount,tipReceipt} from './totals.mjs'
+import {walletState,withTips,maxCashCents} from './totals.mjs'
+import {tripFareCents} from './customer.mjs'
 import {driverFunds} from './funds.mjs'
 import {asciiDigits} from './phone.mjs'
 import {driverPassView,requestPass,reviewPass} from './passes.mjs'
@@ -190,41 +191,6 @@ export async function handleOffice({body,owner,profile,driver,staffRole,read,wri
         book.bulletin={id:ref(),message:message.trim().replace(/\s+/g,' '),audience,createdAt:time,expiresAt:time+minutes*60_000}
       }
       result={ok:true,...readBulletin(book,'all',time)}
-    } else if (action==='tipDriver') {
-      const {amountCents,expectedDriverTipPercent=100}=body
-      if (typeof id!=='string' || !/^[a-f0-9]{24}$/.test(id)) return fail('Select a valid ride.')
-      if (!Number.isSafeInteger(amountCents) || amountCents<=0 || amountCents>maxCashCents) return fail('Enter a valid tip.')
-      const rides=await history(false)
-      const ride=rides.find(r=>r.id===id)
-      if (!ride) return unavailable()
-      if (ride.status!=='completed' || !ride.fare?.paidAt || ride.guest || !ride.driverHash)
-        return fail('Only paid personal rides can receive a wallet tip.',409)
-      const prior=book.tips?.find(t=>t.rideId===id)
-      if (prior) {
-        if (ride.fare.tipCents!==amountCents || expectedDriverTipPercent!==(prior.driverTipPercent ?? 100))
-          return fail('This ride already has a tip. Refresh the receipt.',409)
-        return reply(tipReceipt(prior))
-      }
-      const limit=snapshot.catalog?.rules?.tipLimitCents
-      if (!Number.isSafeInteger(limit) || limit<=0) return fail('Wallet tips are currently unavailable.',409)
-      if (amountCents>limit) return fail('The amount exceeds the tip limit. Refresh and check the amount.',409)
-      // A previous client only ever promised a 100% driver share. Never
-      // accept a smaller payout without the rider reviewing the new split.
-      const driverTipPercent=snapshot.catalog.rules.driverTipPercent ?? 100
-      if (!Number.isInteger(driverTipPercent) || driverTipPercent<1 || driverTipPercent>100 ||
-          driverTipPercent!==expectedDriverTipPercent)
-        return fail('The driver’s share changed. Refresh and review the tip again.',409)
-      const driverTipCents=driverTipAmount(amountCents,driverTipPercent)
-      if (!driverTipCents) return fail('Enter a larger tip so the driver receives at least one paisa.')
-      const wallet=walletState(rides,time,book.topUps,profile)
-      if (amountCents>wallet.walletBalanceCents) return fail('Your available wallet balance is too low.',409)
-      // One root write, including for archived rides. A racing wallet hold,
-      // tip, or withdrawal forces a complete recheck on the next attempt.
-      book.tips ??= []
-      const transfer={rideId:id,driverHash:ride.driverHash,profile:ride.historyOwner ?? ride.owner,amountCents,createdAt:time,
-        ...(driverTipPercent<100 && {driverTipPercent,driverTipCents})}
-      book.tips.push(transfer)
-      result=tipReceipt(transfer)
     } else if (action==='adminRefundRide') {
       if (typeof id!=='string' || !/^[a-f0-9]{24}$/.test(id)) return fail('Select a valid ride.')
       if (!text(body.reason,5,300) || personal(body.reason)) return fail('Explain the refund in 5–300 characters without contact details or codes.')
@@ -363,7 +329,7 @@ export async function handleOffice({body,owner,profile,driver,staffRole,read,wri
       const ride=rides.find(r=>r.id===id && r.status==='completed' && r.driverHash)
       if (!ride) return unavailable()
       if (cases.some(c=>c.rideId===id && (c.type==='lost')===(type==='lost'))) return fail('A report of this kind already exists for this ride.',409)
-      const fareCents=Math.max(0,(ride.fare?.totalCents ?? 0) - (ride.fare?.priorFeeCents ?? 0))
+      const fareCents=Math.max(0,tripFareCents(ride.fare))
       const report={id:ref(),rideId:id,type,topic,description:description.trim(),createdAt:time,status:'open',
         driverHash:ride.driverHash,plate:ride.driver?.plate ?? 'Unknown',fareCents}
       report.assessment=await assess(report,ride)

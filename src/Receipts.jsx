@@ -34,9 +34,9 @@ function PaymentStatus({fare}) {
 
 function Total({fare,driver=false}) {
   const partial = !!fare.walletPaidCents && !fare.paidAt
-  const label = partial ? (driver ? 'Cash to collect' : 'Cash due to driver') : (driver ? 'Rider total' : 'Total fare')
+  const label = partial ? (driver ? 'Cash to collect' : 'Cash due to driver') : (fare.bookingTipCents ? 'Total including tip' : driver ? 'Rider total' : 'Total fare')
   return <div className={'fare-total' + (fare.paidAt ? ' settled' : '')} aria-live="polite">
-    <div><span>{label} · PKR</span><strong>{money(partial ? cashPortion(fare) : fare.totalCents)}</strong></div>
+    <div><span>{tr(label)} · PKR</span><strong>{money(partial ? cashPortion(fare) : fare.totalCents)}</strong></div>
     <PaymentStatus fare={fare}/>
   </div>
 }
@@ -58,6 +58,7 @@ export function RiderCharges({fare,driver=false,print=false}) {
       <div className="receipt-discount"><dt>{print ? 'Discount' : 'Promo · '+fare.promoCode}</dt><dd>−{money(fare.discountCents)}</dd></div>}
     {!!fare.priorFeeCents && (fare.priorFeeCents > (fare.priorPenaltyCents ?? 0)) &&
       <div><dt>{driver ? 'Earlier fees' : 'Earlier cancellation fees'}</dt><dd>{money(fare.priorFeeCents - (fare.priorPenaltyCents ?? 0))}</dd></div>}
+    {!!fare.bookingTipCents && <div><dt>{tr(driver?'Tip included':'Driver tip')}</dt><dd>{money(fare.bookingTipCents)}</dd></div>}
     {!!fare.priorPenaltyCents && <div><dt>{driver ? 'Earlier fees' : 'Dispute penalty'}</dt><dd>{money(fare.priorPenaltyCents)}</dd></div>}
   </>
 }
@@ -107,14 +108,14 @@ function ReceiptPaper({ride,driver}) {
     <h2>Fare breakdown · PKR</h2>
     <Breakdown fare={fare} driver={driver} print/>
     <dl className="rp-totals">
-      <div><dt>{tr('Total fare')}</dt><dd>{money(fare.totalCents)}</dd></div>
+      <div><dt>{tr(fare.bookingTipCents?'Total including tip':'Total fare')}</dt><dd>{money(fare.totalCents)}</dd></div>
       {!!fare.walletPaidCents && <div><dt>{tr('Paid from wallet')}</dt><dd>{money(fare.walletPaidCents)}</dd></div>}
       {!!fare.walletPaidCents && !!balance && fare.paidAt && <div><dt>Paid in cash</dt><dd>{money(balance)}</dd></div>}
       {!fare.paidAt && <div><dt>Amount due</dt><dd>{money(balance)}</dd></div>}
-      {!driver && !!fare.tipCents && <div><dt>Separate wallet tip</dt><dd>{money(fare.tipCents)}</dd></div>}
+      {!driver && !!fare.tipCents && <div><dt>{tr('Separate wallet tip')}</dt><dd>{money(fare.tipCents)}</dd></div>}
       {!driver && fare.driverTipPercent && <>
-        <div><dt>Driver’s tip share · {fare.driverTipPercent}%</dt><dd>{money(fare.driverTipCents)}</dd></div>
-        <div><dt>Roam’s tip share · {100-fare.driverTipPercent}%</dt><dd>{money(fare.tipCents-fare.driverTipCents)}</dd></div>
+        <div><dt>{tr('Driver’s tip share')} · {fare.driverTipPercent}%</dt><dd>{money(fare.driverTipCents)}</dd></div>
+        <div><dt>{tr('Roam’s tip share')} · {100-fare.driverTipPercent}%</dt><dd>{money((fare.bookingTipCents ?? fare.tipCents)-fare.driverTipCents)}</dd></div>
       </>}
       {!!fare.cashReceivedCents && <div><dt>Cash received</dt><dd>{money(fare.cashReceivedCents)}</dd></div>}
       {!driver && !!fare.loyaltyCents && <div><dt>Loyalty credit to wallet</dt><dd>+{money(fare.loyaltyCents)}</dd></div>}
@@ -247,6 +248,7 @@ export function ReceiptDialog({ride,driver,close,back,onUpdate,rebook,riderAcces
     <div className="receipt">
       {fare ? <Total fare={fare} driver={!!driver}/> : !driver && ride.cancellation ? <CancellationSummary ride={ride}/>
         : <b>{ride.status === 'expired' ? 'Expired' : ride.status === 'cancelled' ? 'Cancelled' : 'Completed'}</b>}
+      {!driver && <WalletTip ride={ride}/>}
       {fare && <WalletPayment fare={fare}/>}
       {ride.status==='completed' && !driver && riderAccess && refreshCases &&
         <RiderCases ride={ride} token={riderAccess} onChange={refreshCases}/>}
@@ -279,7 +281,6 @@ export function ReceiptDialog({ride,driver,close,back,onUpdate,rebook,riderAcces
           {(!driver || fare.paidAt) && <PaymentNote fare={fare} forGuest={!!ride.guest}/>}
           <WalletCredit fare={fare} driver={!!driver}/>
           <PassengerChangeReceipt fare={fare}/>
-          {!driver && <WalletTip ride={ride} access={riderAccess} onUpdate={onUpdate}/>}
           <CashTopUp ride={ride} driver={driver} access={riderAccess} onUpdate={onUpdate}/>
           <Breakdown fare={fare} driver={!!driver}/>
           {!driver && <p className="payment-note">Based on the distance and time estimated at booking.</p>}
@@ -330,7 +331,8 @@ function HistoryItem({ride,select,walletOnly,driver}) {
     {!!cancellation?.walletPaidCents && <span className="history-credit history-debit">Cancellation fee from wallet <b>−{money(cancellation.walletPaidCents)}</b></span>}
     {!!cancellation?.deferredCents && <span className="history-credit history-debit">Fee carried to next ride <b>{money(cancellation.deferredCents)}</b></span>}
     {!!cancellation?.releasedCents && <span className="history-credit">Wallet hold released <b>{money(cancellation.releasedCents)}</b></span>}
-    {!!fare?.tipCents && <span className={driver?'history-credit':'history-credit history-debit'}>Wallet tip <b>{driver?'+':'−'}{money(driver ? fare.driverTipCents ?? fare.tipCents : fare.tipCents)}</b></span>}
+    {!!fare?.bookingTipCents && <span className="history-credit">{tr('Tip included')} <b>{money(fare.bookingTipCents)}</b></span>}
+    {!!fare?.tipCents && <span className={driver?'history-credit':'history-credit history-debit'}>{tr('Wallet tip')} <b>{driver?'+':'−'}{money(driver ? fare.driverTipCents ?? fare.tipCents : fare.tipCents)}</b></span>}
     {!!fare?.walletPaidCents && <span className="history-credit history-debit">Wallet payment <b>−{money(fare.walletPaidCents)}</b></span>}
     {!!fare?.walletPaidCents && !fare.paidAt && <span className="history-credit">Cash due <b>{money(cashPortion(fare))}</b></span>}
     {deposit && <span className="history-credit">

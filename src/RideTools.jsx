@@ -152,7 +152,7 @@ function ToolsPanel({access}) {
         <dl>
           <div><dt>{tr('Ride payments')}</dt><dd>{money(totals.rides)}</dd></div>
           <div><dt>{tr('Fees paid separately')}</dt><dd>{money(totals.fees)}</dd></div>
-          {!!totals.tips && <div><dt>{tr('Wallet tips')}</dt><dd>{money(totals.tips)}</dd></div>}
+          {!!totals.tips && <div><dt>{tr('Tips')}</dt><dd>{money(totals.tips)}</dd></div>}
           <div><dt>{tr('Paid from wallet')}</dt><dd>{money(totals.wallet)}</dd></div>
           <div><dt>{tr('Business ride payments')}</dt><dd>{money(totals.business)}</dd></div>
           {!!totals.due && <div><dt>{tr('Still due')}</dt><dd>{money(totals.due)}</dd></div>}

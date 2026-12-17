@@ -121,6 +121,16 @@ test('emergencies are directed to local services without waiting for Gemini', as
   assert.equal(calls.length, 0)
 })
 
+test('the guide explains tipping before request and driver credit on payment',async()=>{
+  const {send,calls}=fixture({env:{}})
+  for (const [role,question] of [['rider','How can I tip my driver from the wallet?'],['driver','Do tips show up in earnings?']]) {
+    const {data}=await send({role,question})
+    assert.equal(data.mode,'guide')
+    assert.match(data.answer,/Confirm your ride.*Add a tip.*before requesting.*driver sees.*earnings.*cannot be added/)
+  }
+  assert.equal(calls.length,0)
+})
+
 test('without a key the guide answers rider and driver questions locally', async () => {
   const { send, calls } = fixture({ env: {} })
   for (const [input, topic] of [[rider, /My rides.*wallet balance/i], [driver, /Ride history.*earnings/i]]) {
