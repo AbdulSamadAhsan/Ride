@@ -41,7 +41,7 @@ export function EarningsSummary({rides,ratings,totals}) {
     {driverAirportCents>0 && <div><span>Driver airport fees</span><b>−{money(driverAirportCents)}</b></div>}
     {!!returnWaitCents && <div><span>Return wait</span><b>+{money(returnWaitCents)}</b></div>}
     {!!waitingCents && <div><span>Pickup waiting</span><b>+{money(waitingCents)}</b></div>}
-    {!!tipCents && <div><span>Wallet tips</span><b>+{money(tipCents)}</b></div>}
+    {!!tipCents && <div><span>{tr('Tips')}</span><b>+{money(tipCents)}</b></div>}
     {!!bonusCents && <div><span>Ride bonuses</span><b>+{money(bonusCents)}</b></div>}
     <p>{count} paid {count===1 ? 'ride' : 'rides'} · Settle taxes and fees separately.</p>
   </section>

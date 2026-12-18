@@ -1,3 +1,4 @@
+import {claimingPlate,protectBusPlate} from './fleet-guard.mjs'
 import {accessStatus,isSuspended,suspensionDeadline} from './suspension.mjs'
 import {trackingSession} from './bus-tracking.mjs'
 import {sanitizeSubscription} from './call-push.mjs'
@@ -377,8 +378,8 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
       signedIn.get(s.id).push(s.hash)
     }
     return data.users.filter(user=>!user.driver.busOnly && signedIn.has(user.id) && !isSuspended(user,time))
-      .map(user=>({owner:user.owner,driver:user.driver,
-        ...(forAdmin && {driverId:fleetId('driver',user),sessions:signedIn.get(user.id)})}))
+      .map(user=>({owner:user.owner,driver:user.driver,sessions:signedIn.get(user.id),
+        ...(forAdmin && {driverId:fleetId('driver',user)})}))
   }
   function directory(data) {
     const time=now()
@@ -389,19 +390,28 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
     })))
     return respond({now:time,accounts:accounts.sort((a,b)=>b.createdAt-a.createdAt)})
   }
-  // Resolve a public directory ID only inside a verified admin session.
-  // Never take the wallet owner or a customer login token from the client.
-  async function repeatAccess(profile) {
+  // One directory read per dispatch attempt, even if many due riders are
+  // temporarily suspended. A retry always gets a fresh access check.
+  async function repeatAccessFor(profiles) {
     const {data}=await storage.read(false)
-    const rider=data.riders.find(r=>r.profile===profile)
-    if(!rider)return false
-    const access=accessStatus(rider,now())
-    if(access.suspendedUntil)return 'paused'
-    return !access.suspended
+    const requested=new Set(profiles), statuses=new Map(), time=now()
+    for(const rider of data.riders) {
+      if(!requested.has(rider.profile))continue
+      const access=accessStatus(rider,time)
+      statuses.set(rider.profile,access.suspendedUntil?'paused':!access.suspended)
+      if(statuses.size===requested.size)break
+    }
+    return profile=>statuses.get(profile)??false
+  }
+  async function repeatAccess(profile) {
+    const access=await repeatAccessFor([profile])
+    return access(profile)
   }
   async function activeRider(profile) {
     return await repeatAccess(profile)===true
   }
+  // Resolve a public directory ID only inside a verified admin session.
+  // Never take the wallet owner or a customer login token from the client.
   async function walletRecipient(body,request) {
     const {data}=await storage.read(false)
     const access=session(data,'admin',body,now(),request)
@@ -415,11 +425,14 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
     if (!identifier(user.profile) || !identifier(user.owner)) return fail('Couldn’t verify this wallet.',409)
     return {owner:user.owner,profile:user.profile}
   }
+  function plateInUse(data,plate,editing) {
+    return claimingPlate(data,plate,now()) || plateTaken(data,plate,editing)
+  }
   function driverTaken(data,email,driver,legacyOwner) {
-    return email===admin || (!driver.busOnly && plateTaken(data,driver.plate)) ||
+    return email===admin || (!driver.busOnly && plateInUse(data,driver.plate)) ||
       data.users.some(u=>u.email===email || (legacyOwner && u.owner===legacyOwner))
   }
-  async function garage(body,request,hasTrip,catalog,busPlateTaken) {
+  async function garage(body,request,hasTrip,catalog,busPlateTaken,protect) {
     const {action,expectedPlate,plate}=body
     const writing=action!=='driverVehicles'
     for (let attempt=0;attempt<6;attempt++) {
@@ -436,14 +449,17 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
       if (action==='addVehicle') {
         const next=driverDetails({...body.driver,name:user.driver.name},catalog)
         if (!next) return fail('Check your vehicle, number plate and ride type.')
-        if (plateTaken(data,next.plate) || await busPlateTaken?.(next.plate)) return fail('This number plate is already registered.',409)
+        if (plateInUse(data,next.plate) || await busPlateTaken?.(next.plate)) return fail('This number plate is already registered.',409)
         parkVehicle(user,next)
       } else {
         const change=selectVehicle(user,plate,action==='removeVehicle')
         if (!change) return fail('Choose one of your inactive vehicles. Refresh to see the current list.',409)
         removed=change.removed
       }
-      if (await storage.write(data,version)) {
+      const save=()=>storage.write(data,version)
+      const saved=action==='switchVehicle' && protect ? await protect(user.owner,true,save) : await save()
+      if(saved==='unavailable')return fail('Your assignment changed. Refresh before switching cars.',409)
+      if (saved) {
         if (removed) await discardDocument(archive,removed)
         return respond(vehicleList(user))
       }
@@ -455,7 +471,7 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
     data.users.push(user)
     return user
   }
-  async function manage(body,request,loadCatalog,busPlateTaken) {
+  async function manage(body,request,loadCatalog,busPlateTaken,protect) {
     const {action,role,accountId,suspended,reason}=body
     const register=action==='adminRegisterDriver'
     const writing=register || action==='setSuspension'
@@ -508,7 +524,10 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
       if (suspended) user.suspensionReason=reason.trim()
       else delete user.suspensionReason
       audit(data,body,user.suspensionChangedAt)
-      if (await storage.write(data,version)) return directory(data)
+      const save=()=>storage.write(data,version)
+      const saved=role==='driver' && suspended && protect ? await protect(user.owner,false,save) : await save()
+      if(saved==='unavailable')return fail('The driver profile is changing. Refresh and try again.',409)
+      if(saved)return directory(data)
     }
     return fail('Account changed. Refresh before trying again.',409)
   }
@@ -693,11 +712,11 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
     }
     return fail('Account changed. Refresh and try again.',409)
   }
-  async function handle(body,ip,hasTrip,findRide,request,catalog=defaultCatalog,busPlateTaken) {
+  async function handle(body,ip,hasTrip,findRide,request,catalog=defaultCatalog,busPlateTaken,protect) {
     const {action,password,legacyToken}=body
     if (!accountActions.includes(action)) return fail('Invalid account action.')
     if (action==='loginAdmin'||securityActions.includes(action)) return adminAccess(body,ip,request)
-    if (garageActions.includes(action)) return garage(body,request,hasTrip,catalog,busPlateTaken)
+    if (garageActions.includes(action)) return garage(body,request,hasTrip,catalog,busPlateTaken,protect)
     const role=roles[action]
     const signup=action.startsWith('register'),update=action.startsWith('update')
     const logout=action.startsWith('logout'),resume=action.startsWith('resume')
@@ -724,7 +743,7 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
       const time=now()
       data.sessions=data.sessions.filter(s=>s.until>time)
       data.failures=data.failures.filter(f=>f.until>time)
-      let result,removedDocument
+      let result,removedDocument,editedDriver
       if(resume||logout||update) {
         const auth=session(data,role,body,time,request)
         if(!auth) return expired()
@@ -757,13 +776,14 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
           const previous=auth.user.driver
           if ((auth.user.otherVehicles?.length || body.expectedPlate!==undefined) &&
               previous.plate!==body.expectedPlate) return fail(staleVehicle,409)
-          if (plateTaken(data,driver.plate,auth.user) ||
+          if (plateInUse(data,driver.plate,auth.user) ||
               (plateId(previous.plate)!==plateId(driver.plate) && await busPlateTaken?.(driver.plate)))
             return fail('This number plate is already registered.',409)
           if(auth.user.documents?.vehicle && (plateId(previous.plate)!==plateId(driver.plate) || previous.car!==driver.car)) {
             removedDocument=auth.user.documents.vehicle.id
             delete auth.user.documents.vehicle
           }
+          editedDriver=auth.user.owner
           auth.user.driver=driver
           result=respond({driver})
         }
@@ -811,7 +831,10 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
           result=issue(data,role,user,time,current?.accountRequest,remember,request)
         }
       }
-      if(await storage.write(data,version)) {
+      const save=()=>storage.write(data,version)
+      const saved=editedDriver && protect ? await protect(editedDriver,true,save) : await save()
+      if(saved==='unavailable')return fail('Your assignment changed. Refresh before editing your vehicle.',409)
+      if(saved) {
         if(removedDocument) await discardDocument(archive,removedDocument)
         return result
       }
@@ -823,6 +846,6 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
     const matches=data.riders.filter(r=>identifier(r.profile) && referralCode(r.profile)===code)
     if (matches.length===1 && !isSuspended(matches[0],now())) return matches[0].profile
   }
-  return {handle,authorize,claimed,manage,busDrivers,busDriverActive,activeBusDrivers,ridePlateTaken,dispatchDrivers,activeDriver,activeRider,repeatAccess,walletRecipient,documents,referrer,
+  return {protectBusPlate:protectBusPlate(storage,now),handle,authorize,claimed,manage,busDrivers,busDriverActive,activeBusDrivers,ridePlateTaken,dispatchDrivers,activeDriver,activeRider,repeatAccess,repeatAccessFor,walletRecipient,documents,referrer,
     offerDrivers,rideAlerts,rideRecipients,retireRideAlerts}
 }

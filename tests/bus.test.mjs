@@ -72,15 +72,25 @@ async function fixture({legacyPlate}={}) {
   const {settings,records,key,staffKey,drivers,riders}=await seed
   const storage=memoryAccounts()
   await storage.write(records,0)
-  let time=start,queue={rides:[],archives:[],version:0},conflicts=0
+  let time=start,queue={rides:[],archives:[],version:0},conflicts=0,beforeRead,onReservation
   const now=()=>time
   const dispatch=makeDispatch({
     accounts:makeAccounts({storage,now,...settings}),now,
-    read:async()=>structuredClone(queue),
+    read:async()=>{
+      const intervene=beforeRead
+      beforeRead=undefined
+      if(intervene)await intervene()
+      return structuredClone(queue)
+    },
     write:async(rides,version,snapshot)=>{
       if(conflicts>0) {conflicts--;return false}
       if(version!==queue.version)return false
       queue=structuredClone({...snapshot,rides,version:version+1})
+      if(onReservation && queue.office?.fleetReservations?.length) {
+        const intervene=onReservation
+        onReservation=undefined
+        await intervene()
+      }
       return true
     },
   })
@@ -108,6 +118,7 @@ async function fixture({legacyPlate}={}) {
   const next=(trip,stopIndex,expected)=>drive(crew[0],'nextBusStop',{id:trip.id,stopIndex},expected)
   const board=(ticket,fields={},expected)=>drive(crew[0],'boardBus',{...boarding(ticket),...fields},expected)
   return {send,admin,drive,rider,schedule,book,tickets,save,publish,begin,next,board,crew,riders,staffKey,
+    beforeRead:fn=>{beforeRead=fn},onReservation:fn=>{onReservation=fn},
     version:()=>queue.version,lose:n=>{conflicts=n},now,advance:minutes=>{time+=minutes*minute},tick:ms=>{time+=ms}}
 }
 
@@ -217,6 +228,22 @@ test('seat and leg validation rejects forged prices, bad selections and duplicat
   await f.book(rider,trip,{seats:[3]},409)
   assert.equal((await f.tickets(rider)).length,1)
   assert.deepEqual((await f.schedule()).trips[0].taken,[[1,2],[1,2]])
+})
+
+test('signed timetable flags a duplicate booking only for the holder until cancellation',async()=>{
+  const f=await fixture()
+  const trip=await f.publish()
+  const [rider,other]=f.riders
+  const ticket=await f.book(rider,trip)
+  await f.book(rider,trip,{seats:[2]},409)
+  const listed=async user=>(await f.rider(user,'busSchedule')).trips[0]
+  const guest=(await f.schedule()).trips[0]
+  assert.equal(guest.hasTicket,undefined)
+  assert.deepEqual(await listed(other),guest)
+  assert.deepEqual(await listed(rider),{...guest,hasTicket:true})
+  await f.rider(rider,'cancelBusTicket',{id:ticket.id})
+  assert.equal((await listed(rider)).hasTicket,undefined)
+  await f.book(rider,trip,{seats:[2]})
 })
 
 test('concurrent riders cannot oversell a seat, but disjoint legs can reuse the same seat',async()=>{
@@ -349,6 +376,45 @@ test('active bus service and regular rides exclude each other, then matching res
   await f.begin(next,driver,409)
 })
 
+test('early boarding respects departure order for the same driver or physical bus',async()=>{
+  for(const share of ['driver','plate']) {
+    const f=await fixture()
+    const [first,other]=f.crew
+    const driver=share==='driver'?first:other
+    const early=await f.publish({departsAt:start+minute})
+    const late=await f.publish({driverId:driver.id,plate:share==='plate'?'BUS 101':'BUS-202',departsAt:start+29*minute})
+    await f.book(f.riders[0],early)
+    const ticket=await f.book(f.riders[1],late)
+    const pending=async()=> (await f.drive(driver,'driverBusTrips')).trips.find(t=>t.id===late.id).earlierDeparturePending
+    assert.equal(await pending(),true)
+    assert.match((await f.begin(late,driver,409)).error,/earlier departure/i)
+    await f.drive(driver,'boardBus',boarding(ticket),409)
+    await f.begin(early)
+    await f.begin(late,driver,409)
+    f.advance(1)
+    await f.next(early,0)
+    f.advance(10)
+    await f.next(early,1)
+    assert.equal(await pending(),undefined)
+    await f.begin(late,driver)
+    await f.drive(driver,'boardBus',boarding(ticket))
+  }
+})
+
+test('cancellation clears the earlier duty and an admin cannot schedule before a bus already boarding',async()=>{
+  const f=await fixture()
+  const [first,other]=f.crew
+  const early=await f.publish({departsAt:start+minute})
+  const late=await f.publish({departsAt:start+29*minute})
+  const independent=await f.publish({driverId:other.id,plate:'BUS-202',departsAt:start+29*minute})
+  await f.begin(independent,other)
+  await f.begin(late,first,409)
+  await f.admin('cancelBusTrip',{id:early.id,revision:early.revision})
+  await f.begin(late)
+  await f.admin('saveBusTrip',{trip:route(first.id,{departsAt:start+minute})},409)
+  assert.equal((await f.admin('adminBusTrips')).trips.length,3)
+})
+
 test('driver blocks and account suspensions also apply to new bus reservations and check-ins',async()=>{
   const f=await fixture()
   const [driver]=f.crew
@@ -358,8 +424,15 @@ test('driver blocks and account suspensions also apply to new bus reservations a
   await f.drive(driver,'list',{sessionAvailability:true,expectedPlate:driver.plate})
   await f.drive(driver,'accept',{id})
   await f.rider(rider,'setDriverBlock',{id,driverId:driver.id,blocked:true})
+  const guest=(await f.schedule()).trips
+  assert.deepEqual(guest.map(t=>t.id),[trip.id])
+  assert.deepEqual((await f.rider(rider,'busSchedule')).trips,[])
+  assert.deepEqual((await f.rider(other,'busSchedule')).trips,guest)
+  await f.rider(rider,'busSchedule',{token:other.auth.token},403)
+  await f.rider(rider,'busSchedule',{riderKey:undefined},401)
   await f.book(rider,trip,{},403)
   await f.rider(rider,'setDriverBlock',{id,driverId:driver.id,blocked:false})
+  assert.deepEqual((await f.rider(rider,'busSchedule')).trips,guest)
   const ticket=await f.book(rider,trip)
   const account=(await f.admin('adminAccounts')).accounts.find(a=>a.role==='rider' && a.name===rider.name)
   const suspend=(role,accountId)=>f.admin('setSuspension',{role,accountId,suspended:true,reason:'Registration review'})
@@ -583,6 +656,25 @@ test('passenger and operator cancellations immediately hide even a fresh fix',as
   await f.admin('cancelBusTrip',{id:trip.id,revision:trip.revision})
   noTracking(await f.tickets(second))
   await f.drive(f.crew[0],'busLocation',tracking(trip),409)
+})
+
+test('one physical bus has only one live position when two drivers share its schedule',async()=>{
+  const f=await fixture()
+  const [first,other]=f.crew
+  const early=await f.publish({departsAt:start+minute})
+  const late=await f.publish({driverId:other.id,plate:'BUS 101',departsAt:start+29*minute})
+  await f.book(f.riders[0],late)
+  const live=async()=> (await f.admin('adminLiveBuses')).trips.filter(t=>t.busPosition).map(t=>t.id)
+  const share=(d,trip,expected)=>f.drive(d,'busLocation',tracking(trip,{
+    shareWithFleet:true,lat:d===first?24.8662:24.9022}),expected)
+  await share(other,late)
+  await share(first,early,409)
+  assert.deepEqual(await live(),[late.id])
+  await f.begin(early)
+  assert.equal((await f.tickets(f.riders[0]))[0].busPosition,undefined)
+  await share(first,early)
+  assert.deepEqual(await live(),[early.id])
+  await share(other,late,409)
 })
 
 test('drivers may not transmit another rider’s trip or another active bus location',async()=>{
@@ -1112,6 +1204,45 @@ test('calendar plans, offline choices and eligibility survive unrelated driver c
   f.advance(2)
   await list(online)
   assert.deepEqual(await calendar(),rest)
+})
+
+test('suspension after initial bus authorization prevents opening boarding or assigning a driver',async()=>{
+  for(const operation of ['start','assign','register']) {
+    const f=await fixture()
+    const driver=operation==='register'?await captain(f,'Hira'):f.crew[0]
+    const trip=operation==='start'?await f.publish():route(driver.id)
+    f.beforeRead(()=>f.admin('setSuspension',{role:'driver',accountId:driver.id,suspended:true,reason:'Registration review'}))
+    if(operation==='start')await f.begin(trip,driver,[403,409])
+    if(operation==='assign')await f.admin('saveBusTrip',{trip},[400,409])
+    if(operation==='register')await f.admin('saveBus',{bus:{id:trip.id,revision:0,capacity:8,plate:trip.plate,driverId:driver.id}},[400,409])
+    const state=await f.admin('adminBusTrips')
+    assert.equal(state.buses.length,0)
+    assert.deepEqual(state.trips.map(t=>t.status),operation==='start'?['scheduled']:[])
+  }
+})
+
+test('a pending driver suspension protects boarding, seat payments and admin assignments until release',async()=>{
+  const f=await fixture()
+  const [driver,other]=f.crew
+  const [rider]=f.riders
+  const trip=await f.publish()
+  await fund(f,rider,5500)
+  let checked=false
+  f.onReservation(async()=>{
+    await f.begin(trip,driver,409)
+    await f.book(rider,trip,payWallet(5500),409)
+    await f.admin('saveBusTrip',{trip:route(driver.id,{departsAt:start+60*minute})},409)
+    await f.publish({driverId:other.id,plate:'OTHER-123'})
+    checked=true
+  })
+  await f.admin('setSuspension',{role:'driver',accountId:driver.id,suspended:true,reason:'Registration review'})
+  assert.equal(checked,true)
+  assert.equal(await balance(f,rider),5500)
+  assert.deepEqual(await f.tickets(rider),[])
+  assert.deepEqual((await f.admin('adminBusTrips')).trips.map(t=>t.status),['scheduled','scheduled'])
+  await f.admin('setSuspension',{role:'driver',accountId:driver.id,suspended:false})
+  await f.book(rider,trip,payWallet(5500))
+  await f.begin(trip,driver)
 })
 
 test('suspended bus drivers pause public bookings while preserving existing tickets and unrelated departures',async()=>{

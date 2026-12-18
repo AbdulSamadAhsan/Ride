@@ -10,6 +10,7 @@ import {audit} from './audit.mjs'
 import {isLiveRide} from './customer.mjs'
 import {isDriverBlocked,label} from './driver-safety.mjs'
 import {plateId} from './garage.mjs'
+import {changingDriver} from './fleet-guard.mjs'
 import {pauseOffers} from './live-dispatch.mjs'
 import {reservedNext} from './next-ride.mjs'
 
@@ -27,6 +28,10 @@ const end=trip=>stamp(trip,trip.stops.length-1)
 const running=trip=>trip.status==='boarding'
 const published=trip=>trip.status==='scheduled'||running(trip)
 const order=(a,b)=>a.departsAt-b.departsAt
+const sameDuty=(a,b)=>a.driverHash===b.driverHash || plateId(a.plate)===plateId(b.plate)
+// Boarding can open well before the published time. Keep a later service
+// from taking the driver or bus needed for an earlier departure.
+const earlierDeparture=(trips,trip)=>trips.some(t=>published(t) && t.departsAt<trip.departsAt && sameDuty(t,trip))
 const boardingCutoff=trip=>trip.departsAt+120*minute
 const expired=(trip,time)=>trip.status==='scheduled' && time>boardingCutoff(trip)
 export function busPlateTaken(office,plate,time) {
@@ -118,13 +123,12 @@ function overview(trips,buses,role,identity,time,office,walletTickets) {
   if(role==='driver') {
     const session=trackingSession(identity.sessionHash)
     return {now:time,...driverPayroll(office,identity,time),trips:trips.filter(t=>t.status!=='draft' && t.driverHash===identity.owner)
-      .map(t=>manifest(t,false,time,session,walletTickets)).sort(order),
+      .map(t=>({...manifest(t,false,time,session,walletTickets),
+        ...(t.status==='scheduled' && time>=t.departsAt-30*minute && earlierDeparture(trips,t) && {earlierDeparturePending:true})})).sort(order),
       buses:buses.filter(b=>b.driverHash===identity.owner).map(({plate,capacity})=>({plate,capacity}))}
   }
-  if(role==='rider')return {now:time,tickets:trips.flatMap(trip=>trip.tickets
+  return {now:time,tickets:trips.flatMap(trip=>trip.tickets
     .filter(t=>t.profile===identity.profile).map(t=>myTicket(trip,t,identity,time))).sort((a,b)=>b.bookedAt-a.bookedAt)}
-  return {now:time,trips:trips.filter(t=>published(t) && stamp(t,t.stops.length-2)>time && identity.has(t.driverHash))
-    .map(t=>({...routeView(t),taken:taken(t)})).sort(order)}
 }
 
 // Default assignments belong to vehicles. Each departure retains its own
@@ -237,7 +241,7 @@ function saveOne(trips,buses,input,drivers,time) {
     ...(bus && !unchangedLegacy && {busId:bus.id,busRevision:bus.revision}),
     driverId:assigned?.id??'',driverName:assigned?.name??'',driverHash:assigned?.owner}
   if(status==='scheduled' && trips.some(t=>t!==old && published(t) &&
-    (assigned.owner===t.driverHash || (bus && t.busId===bus.id) || plateId(plate)===plateId(t.plate)) && departsAt<end(t) && t.departsAt<end(next)))
+    (sameDuty(next,t) || (bus && t.busId===bus.id)) && departsAt<end(t) && (running(t) || t.departsAt<end(next))))
     return conflict('The driver or bus is already scheduled at that time.')
   if(old)trips[trips.indexOf(old)]=next
   else trips.push(next)
@@ -370,15 +374,14 @@ function change(snapshot,trips,buses,body,role,identity,time,available) {
   // versioned queue, even if the other service just won a concurrent write.
   const occupiesBus=(owner,driver)=>owner===trip.driverHash ||
     (driver?.plate && plateId(driver.plate)===plateId(trip.plate))
-  const otherDuty=()=>trips.some(t=>t!==trip && running(t) &&
-    (t.driverHash===trip.driverHash || plateId(t.plate)===plateId(trip.plate))) ||
+  const otherDuty=()=>trips.some(t=>t!==trip && running(t) && sameDuty(t,trip)) ||
     snapshot.rides.some(r=>{
       const next=reservedNext(r,time)
       return (r.driverHash && isLiveRide(r,time) && occupiesBus(r.driverHash,r.driver)) ||
         (next && occupiesBus(next.owner,next.driver))
     })
   if(action==='busLocation') {
-    const otherShares=trips.filter(t=>t!==trip && t.driverHash===trip.driverHash && t.locationSession)
+    const otherShares=trips.filter(t=>t!==trip && sameDuty(t,trip) && t.locationSession)
     const result=updateLocation(trip,body,time,identity,()=>otherDuty() || otherShares.some(t=>freshFix(t.busPosition,time)))
     if(result.changed && body.stop!==true)for(const prior of otherShares)revokeLocation(prior)
     return result
@@ -401,7 +404,11 @@ function change(snapshot,trips,buses,body,role,identity,time,available) {
       return conflict('Open boarding from 30 minutes before until two hours after departure.')
     if(otherDuty())
       return conflict('Finish the current ride or bus journey before starting another one.')
+    if(earlierDeparture(trips,trip))
+      return conflict('An earlier departure needs this bus or driver. Complete it first or contact your fleet admin.')
     pauseOffers(snapshot,identity.owner,trip.id)
+    // A different driver may have shared this same vehicle for a later run.
+    for(const t of trips)if(t!==trip && t.locationSession && sameDuty(t,trip))revokeLocation(t)
     // Once boarding opens, a paid ticket stays debited until cancellation
     // or a missed pickup, even if the journey lasts more than two hours.
     const tickets=new Set(trip.tickets.filter(t=>t.walletPaidCents).map(t=>t.id))
@@ -418,7 +425,8 @@ function change(snapshot,trips,buses,body,role,identity,time,available) {
 
 export async function handleBus({body,request,accounts,read,write,now,fail,reply,matchingRides}) {
   const {action,token,riderId,riderKey}=body
-  const role=admin.includes(action)?'admin':driver.includes(action)?'driver':rider.includes(action)?'rider':'public'
+  const signedSchedule=action==='busSchedule' && (riderId!==undefined || riderKey!==undefined)
+  const role=admin.includes(action)?'admin':driver.includes(action)?'driver':(rider.includes(action)||signedSchedule)?'rider':'public'
   const writing=!reads.includes(action)
   for(let attempt=0;attempt<6;attempt++) {
     let identity
@@ -436,7 +444,7 @@ export async function handleBus({body,request,accounts,read,write,now,fail,reply
       identity=await accounts.authorize(role,passenger?{action,token:riderId,key:riderKey}:body,request)
       if(identity instanceof Response)return identity
       if(!identity?.owner || (passenger?!identity.profile:!identity.driver))return fail('Sign in to continue.',401)
-      if(identity.suspended && !['busTickets','cancelBusTicket'].includes(action))return fail('This account is suspended.',403)
+      if(identity.suspended && !['busSchedule','busTickets','cancelBusTicket'].includes(action))return fail('This account is suspended.',403)
     }
     const snapshot=await read(writing,{action:'list'})
     const time=now()
@@ -454,16 +462,35 @@ export async function handleBus({body,request,accounts,read,write,now,fail,reply
     }
     if(action==='adminLiveBuses')return reply(liveBuses(trips,identity,time))
     if(action==='busSchedule') {
-      if(!trips.some(t=>published(t) && stamp(t,t.stops.length-2)>time))return reply({now:time,trips:[]})
-      identity=await accounts.activeBusDrivers()
+      const visible=trips.filter(t=>published(t) && stamp(t,t.stops.length-2)>time && !changingDriver(snapshot,t.driverHash,time) &&
+        (!signedSchedule || !isDriverBlocked(snapshot.office,{historyOwner:identity.profile},t.driverHash)))
+      if(!visible.length)return reply({now:time,trips:[]})
+      const active=await accounts.activeBusDrivers()
+      return reply({now:time,trips:visible.filter(t=>active.has(t.driverHash))
+        .map(t=>({...routeView(t),taken:taken(t),
+          ...(signedSchedule && t.tickets.some(x=>x.profile===identity.profile && x.status!=='cancelled') && {hasTicket:true})})).sort(order)})
     }
+    // A suspension reserves the driver in this queue before updating the
+    // directory. Check both in this order on every conditional write retry.
+    const unavailable=async owner=>changingDriver(snapshot,owner,time) || !await accounts.busDriverActive(owner)
+    if(action==='startBusTrip' && trips.some(t=>t.id===body.id && t.driverHash===identity.owner) &&
+        await unavailable(identity.owner))
+      return fail('Driver access changed. Refresh your departures.',409)
+    if(action==='saveBus' || action==='saveBusTrip') {
+      let driverId=action==='saveBusTrip'?body.trip?.driverId:body.bus?.driverId
+      if(action==='saveBus' && driverId===undefined)driverId=buses.find(b=>b.id===body.bus?.id)?.driverId
+      const driver=identity.find(d=>d.id===driverId)
+      if(driver && await unavailable(driver.owner))return fail('The driver is unavailable. Refresh and choose another driver.',409)
+    }
+    let claim
     if(action==='saveBus' || (action==='saveBusTrip' && body.trip?.status==='scheduled')) {
       const fleet=action==='saveBus'
       const input=fleet?body.bus:body.trip
       const old=(fleet?buses:trips).find(item=>item.id===input?.id)
       const plate=clean(input?.plate,20)
       const existing=old && (fleet || published(old)) && plateId(old.plate)===plateId(plate)
-      if(plate && !existing && await accounts.ridePlateTaken?.(plate))
+      if(plate && !existing)claim=plate
+      if(claim && !accounts.protectBusPlate && await accounts.ridePlateTaken?.(plate))
         return fail('This plate belongs to a registered ride vehicle. Choose another bus plate.',409)
     }
     const payroll=payrollActions.includes(action)
@@ -472,7 +499,7 @@ export async function handleBus({body,request,accounts,read,write,now,fail,reply
     let available=0
     if(action==='bookBus') {
       const trip=trips.find(t=>t.id===body.id && published(t))
-      if(trip && !await accounts.busDriverActive(trip.driverHash))return fail('This driver is unavailable. Choose another departure.',409)
+      if(trip && await unavailable(trip.driverHash))return fail('This driver is unavailable. Choose another departure.',409)
       if(body.useWallet===true) {
         const records=await matchingRides(read,{action:'riderHistory',owner:identity.owner,profile:identity.profile},snapshot)
         available=walletState(records,time,snapshot.office?.topUps,identity.profile).walletBalanceCents
@@ -484,7 +511,10 @@ export async function handleBus({body,request,accounts,read,write,now,fail,reply
       office.busTrips=trips
       if(action==='saveBus')office.buses=buses
       if(role==='admin')audit(office,{action,id:payroll?body.driverId:action==='saveBus'?body.bus.id:body.trip?.id??body.id},time)
-      if(!await write(snapshot.rides,snapshot.version,snapshot))continue
+      const save=()=>write(snapshot.rides,snapshot.version,snapshot)
+      const saved=claim && !result.error && accounts.protectBusPlate ? await accounts.protectBusPlate(claim,save) : await save()
+      if(saved==='unavailable')return fail('This plate is already in use. Choose another bus plate.',409)
+      if(!saved)continue
     }
     if(result.error)return fail(result.error,result.status)
     if(result.location)return reply(result.location)

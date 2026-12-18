@@ -5,6 +5,7 @@ import {createElement} from 'react'
 import {renderToStaticMarkup} from 'react-dom/server'
 import {createServer} from 'vite'
 import {makeDispatch} from '../api/dispatch.mjs'
+import {adminOverview} from '../shared/admin.mjs'
 import {defaultCatalog} from '../shared/catalog.mjs'
 import {calculateFare,earningsFor} from '../shared/fare.mjs'
 import {outboundRoute,roundTripRoute,returnWindow} from '../shared/round-trip.mjs'
@@ -351,6 +352,34 @@ test('round trips validate a PKT return time against the whole route, accept sch
   assert.equal((await f.rider('status')).ride.status,'expired')
 })
 
+test('expired round-trip searches keep their original return deadline in history and admin, including old records',async()=>{
+  const f=fixture()
+  const service={type:'roundTrip',returnAt:f.now()+60*60000}
+  await f.rider('create',{plan,service})
+  f.advance(59*60000)
+  assert.equal((await f.rider('status')).ride.status,'searching')
+  f.advance(24*3600000)
+  const check=async()=>{
+    const ride=(await f.rider('riderHistory')).rides[0]
+    assert.equal(ride.status,'expired')
+    assert.equal(ride.expiresAt,service.returnAt)
+    assert.equal(ride.cancellation.chargeCents,0)
+    assert.equal(adminOverview(f.state(),f.now()).rides[0].expiresAt,service.returnAt)
+  }
+  await check()
+  // A previously expired search had no searchStartedAt or expiresAt.
+  const legacy=f.state().rides[0]
+  legacy.status='expired'
+  delete legacy.searchStartedAt
+  legacy.cancellation={by:'expiry',chargeCents:0}
+  await check()
+  // A normal dispatch write persists the recovered date for archiving.
+  await f.rider('create',{token:id(),plan})
+  assert.equal(f.state().rides[0].expiresAt,service.returnAt)
+  f.state().rides[0].expiresAt=service.returnAt+60000
+  assert.equal((await f.rider('riderHistory')).rides[0].expiresAt,service.returnAt+60000)
+})
+
 test('the driver waits once at the last stop and the return leg unlocks completion for the same ride',async()=>{
   const f=fixture()
   const service={type:'roundTrip',returnAt:f.now()+90*60000}
@@ -592,4 +621,20 @@ test('the rider can retry a cancelled parcel with its package size and driver pr
   assert.equal(ride.womenOnly,true)
   assert.equal(ride.priority,'nearby')
   assert.doesNotMatch(JSON.stringify(ride),/0300|Aleeza|School books|confirmed/)
+})
+
+test('only the rider can recover the completed booking’s driver preferences for Book again',async()=>{
+  const f=fixture()
+  await f.driver('presence',{women:true,nearby:false})
+  await f.rider('create',{plan,service:rental,priority:'nearby',womenOnly:true})
+  for(const action of ['accept','arrive','start'])await f.driver(action)
+  const {otp}=await f.rider('endOtp')
+  await f.driver('finish',{otp})
+  const [receipt]=(await f.rider('riderHistory')).rides
+  assert.equal(receipt.womenOnly,true)
+  assert.equal(receipt.priority,'nearby')
+  assert.equal(receipt.service.hours,rental.hours)
+  const [driverReceipt]=(await f.driver('driverHistory')).rides
+  assert.equal(driverReceipt.womenOnly,undefined)
+  assert.equal(driverReceipt.priority,undefined)
 })

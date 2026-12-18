@@ -396,7 +396,9 @@ test('counter acceptance rechecks driver session, vehicle, suspension, block and
     if(mode==='block')f.queue().office.driverBlocks=[{profile:f.data.riders[0].profile,driverHash:f.data.users[0].owner}]
     if(mode==='reject')await f.drive(a,'reject',{id:request.id})
     await f.decide(pending,pending.counterOffers[0],'takeCounter',{},409)
-    assert.equal((await f.status()).status,'searching')
+    const refreshed=await f.status()
+    assert.equal(refreshed.status,'searching')
+    assert.deepEqual(refreshed.counterOffers,[],mode)
   }
 })
 
@@ -452,5 +454,6 @@ test('an expired driver pass never binds a driver to lower than reviewed net ear
   await f.decide(request,request.counterOffers[0],'takeCounter',{},409)
   const fresh=await f.status()
   assert.equal(fresh.status,'searching')
+  assert.deepEqual(fresh.counterOffers,[])
   assert.equal(fresh.quoteCents,ride.quoteCents)
 })

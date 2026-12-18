@@ -1,3 +1,4 @@
+import {changingDriver} from './fleet-guard.mjs'
 import {returnSchedule} from './round-trip.mjs'
 import {revokeLocation,trackingSession} from './bus-tracking.mjs'
 import {reservedNext} from './next-ride.mjs'
@@ -72,9 +73,30 @@ export function setAvailability(snapshot,identity,time,online,{signingOut=false}
 }
 
 export function onlineFor(snapshot,owner,driver,sessions,time) {
-  const valid=new Set(sessions.map(s=>sessionId(s.hash)))
+  const valid=new Set(sessions.map(s=>sessionId(typeof s==='string'?s:s.hash)))
   return available(snapshot,time).some(d=>d.owner===owner && valid.has(d.session) &&
     d.vehicle===driver.vehicle && d.plate===driver.plate)
+}
+
+// A GPS check-in can outlive a suspension, sign-out or vehicle switch.
+// Rank only drivers who can still receive requests in that vehicle.
+export function refreshPresence(snapshot,directory,time) {
+  if(!snapshot.office?.available?.length)return
+  const active=new Map(directory.map(d=>[d.owner,d]))
+  snapshot.office.available=snapshot.office.available.filter(row=>{
+    const current=active.get(row.driverHash)
+    if(!current || time-row.at>=90000)return false
+    const {owner,driver,sessions}=current
+    if(driver.vehicle!==row.vehicle || (row.plate && driver.plate!==row.plate) ||
+       onBusDuty(snapshot,owner,driver.plate))return false
+    if(onlineFor(snapshot,owner,driver,sessions,time))return true
+    // A legacy inbox can briefly close and reopen during a valid opt-in.
+    // Drop its old position without changing its matching preferences.
+    if(!row.women)return false
+    delete row.lat
+    delete row.lon
+    return true
+  })
 }
 
 // Stale counteroffers cannot become actionable again when a driver
@@ -127,7 +149,7 @@ export function onBusDuty(snapshot,owner,plate) {
 }
 
 export function canAssign(snapshot,ride,owner,driver,time) {
-  if(onBusDuty(snapshot,owner,driver?.plate))return false
+  if(changingDriver(snapshot,owner,time) || onBusDuty(snapshot,owner,driver?.plate))return false
   if(!allowed(ride.status) || !isLiveRide(ride,time) || reservedNext(ride,time) || !poolEligible(snapshot,ride,owner,time) || ride.driverHash===owner ||
     ride.plan.vehicle!==driver?.vehicle || ride.rejectedBy?.includes(owner) ||
     ride.previousDrivers?.some(d=>d.driverHash===owner) || airportRestricted(ride.plan,ride.category))return false
@@ -246,10 +268,11 @@ export async function manageDispatch({body,request,accounts,read,write,now,assig
   const {action,id,mode,driverId,expectedVersion,expectedPlate}=body
   const viewing=action==='adminLiveRides'
   for(let attempt=0;attempt<6;attempt++) {
+    const snapshot=await read(!viewing,{action:'list'})
     const directory=await accounts.dispatchDrivers(body,request)
     if(directory instanceof Response)return directory
-    const snapshot=await read(!viewing,{action:'list'})
     const time=now()
+    refreshPresence(snapshot,directory,time)
     releaseInvalidOffers(snapshot,directory,time)
     const drivers=inventory(snapshot,directory,time)
     if(viewing)return reply(liveView(snapshot,drivers,time))
@@ -268,6 +291,10 @@ export async function manageDispatch({body,request,accounts,read,write,now,assig
         return fail('This driver or vehicle is no longer eligible. Refresh Live rides.',409)
       if(mode==='offer') {
         delete ride.counters
+        // Private dispatch invalidates the original public notification.
+        // If the driver takes a different ride or the offer ends, the next
+        // dispatch poll can notify replacements once. Assignment clears it.
+        if(notify && ride.status==='searching')ride.deferredAlert={...ride.deferredAlert,at:time}
         ride.manualOffer={id:randomBytes(16).toString('hex'),owner:chosen.owner,plate:chosen.driver.plate,
           name:chosen.driver.name,routeVersion:ride.routeVersion??0,expiresAt:time+driverOfferSeconds(ride)*1000}
       } else {

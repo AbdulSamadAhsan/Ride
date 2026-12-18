@@ -537,3 +537,38 @@ test('hourly trips preserve the wallet hold through ten hours and settle once vi
     assert.equal((await f.customer('wallet')).walletReservedCents,0)
   }
 })
+
+test('delayed round trips retain their original capped fare and hold across ten hours for both end codes',async()=>{
+  for(const admin of [false,true]) {
+    const f=fixture()
+    const hold=15000
+    const seed=await f.book()
+    for(const action of ['accept','arrive','start'])await seed.drive(action)
+    await seed.finish()
+    await seed.drive('collect',{method:'cash',cashReceivedCents:seed.ride.quoteCents+hold})
+    const {latest:returnAt}=returnWindow(route,f.now())
+    const r=await f.book({service:{type:'roundTrip',returnAt},expectedWalletCents:hold})
+    for(const action of ['accept','arrive','start'])await r.drive(action)
+    const start=f.now()
+    f.advance(10*minute)
+    await r.drive('stopReached',{stopNumber:1})
+    f.advance(returnAt-f.now())
+    const {ride:back}=await r.drive('startReturn')
+    assert.ok(back.returnWaitCents>0)
+    f.advance(start+599*minute-f.now())
+    const {otp,expiresAt}=admin ? await f.company('adminEndOtp',{id:r.id}) : await r.rider('endOtp')
+    assert.equal(expiresAt,f.now()+5*minute)
+    f.advance(2*minute)
+    assert.equal((await r.status()).status,'riding')
+    assert.equal((await f.customer('wallet')).walletReservedCents,hold)
+    if(admin)await f.company('adminFinish',{id:r.id,otp})
+    else await r.drive('finish',{otp})
+    const {fare,status}=await r.status()
+    assert.equal(status,'completed')
+    assert.equal(fare.totalCents,back.quoteCents)
+    assert.equal(fare.returnWaitCents,back.returnWaitCents)
+    assert.equal(fare.walletPaidCents,hold)
+    await r.drive('collect',{method:'cash',cashReceivedCents:fare.totalCents-hold})
+    assert.equal((await f.customer('wallet')).walletBalanceCents,0)
+  }
+})

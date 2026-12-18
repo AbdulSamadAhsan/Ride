@@ -162,9 +162,10 @@ function Trip({trip,now,busy,submit,verify,advance}) {
         <strong>First stop · {trip.stops[0].name}</strong>
         <p>{late?'The boarding window has closed. Contact your fleet admin.':
           now<opening?'Boarding opens on '+dateStamp(opening)+'.':
+          trip.earlierDeparturePending?'An earlier departure needs this bus or driver. Complete it first or contact your fleet admin.':
           'Start boarding at the first stop. Regular ride requests pause during this bus trip.'}</p>
       </div>
-      <button className="primary" type="button" disabled={busy || now<opening || late}
+      <button className="primary" type="button" disabled={busy || now<opening || late || trip.earlierDeparturePending}
         onClick={()=>submit('startBusTrip',{revision:trip.revision},'Boarding started. Check tickets while parked.')}>
         <BusFront size={18} aria-hidden/> Start boarding
       </button>

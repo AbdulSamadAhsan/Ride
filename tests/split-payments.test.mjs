@@ -4,7 +4,7 @@ import {randomBytes} from 'node:crypto'
 import {makeDispatch} from '../api/dispatch.mjs'
 import {defaultCatalog} from '../shared/catalog.mjs'
 import {completeSplit,splitView} from '../shared/split-payments.mjs'
-import {bookingWalletPaid,remainingCash,splitAmounts,splitWalletTotal,walletState} from '../shared/totals.mjs'
+import {guestBalance,bookingWalletPaid,remainingCash,splitAmounts,splitWalletTotal,walletState} from '../shared/totals.mjs'
 import {calculateFare} from '../shared/fare.mjs'
 import {driverFunds} from '../shared/funds.mjs'
 import {refundRide,transferView} from '../shared/top-ups.mjs'
@@ -302,4 +302,15 @@ test('passenger expenses come from their own wallet, independent of the bookerâ€
   assert.equal(spending(booker,[]).total+b.amountCents,initial.fare.totalCents)
   assert.equal(monthlyReceipts(booker,'2026-12').length,1)
   assert.deepEqual(await expenses(1),passenger)
+})
+
+test('guest tracking shows a single balance only on unsplit rides, including wallet reservations',()=>{
+  const ride={guest:{name:'Sam'},quoteCents:69000,plan:{riders:2}}
+  assert.equal(guestBalance(ride),69000)
+  assert.equal(guestBalance({...ride,walletReservedCents:12000}),57000)
+  assert.equal(guestBalance({...ride,walletReservedCents:69000}),0)
+  for(const walletReservedCents of [0,12000,34500]) {
+    assert.equal(guestBalance({...ride,splitFare:true,walletReservedCents}),undefined)
+  }
+  assert.equal(guestBalance({...ride,quoteCents:undefined}),undefined)
 })

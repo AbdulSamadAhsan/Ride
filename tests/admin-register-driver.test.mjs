@@ -17,11 +17,24 @@ const catalog={revision:3,categories:[...defaultCatalog.categories,custom]}
 async function fixture() {
   const storage=memoryAccounts()
   const accounts=makeAccounts({storage,adminEmail:owner.email,adminPassword:await hash})
+  // Registration never touches the queue. Later profile changes and
+  // suspensions may only reserve and release the driver during their save.
+  let queue={catalog,rides:[],version:0}
   const post=makeDispatch({accounts,
-    read:async()=>structuredClone({catalog,rides:[],version:0}),
-    write:async()=>{throw Error('Registration must never change ride or wallet data')}})
+    read:async()=>structuredClone(queue),
+    write:async(rides,version,{office,catalog:next})=>{
+      if(version!==queue.version)return false
+      assert.deepEqual(rides,[])
+      assert.deepEqual(next,catalog)
+      const {fleetReservations,...rest}=office
+      assert.deepEqual(rest,{payments:[],cases:[]})
+      assert.ok(fleetReservations?.length===1 || queue.office?.fleetReservations?.length===1)
+      queue=structuredClone({office,rides,catalog,version:version+1})
+      return true
+    }})
   const gateway=adminGateway((url,init)=>post(new Request(url,init)))
   async function send(body,status=200,endpoint=post) {
+    const before=queue.version
     const response=await endpoint(new Request('https://test.invalid/api',{method:'POST',
       headers:{'content-type':'application/json'},body:JSON.stringify(body)}))
     const result=await response.json()
@@ -29,6 +42,7 @@ async function fixture() {
     assert.match(response.headers.get('cache-control'),/no-store/)
     assert.doesNotMatch(JSON.stringify(result),/"(?:gender|passwordHash|password|owner|cookieHash|legacyToken)":/)
     if (body.action==='adminRegisterDriver') {
+      assert.equal(queue.version,before)
       assert.equal(response.headers.get('set-cookie'),null)
       assert.doesNotMatch(JSON.stringify(result),/"(?:token|key|driverHash|profile|session|activeToken)":/)
     }

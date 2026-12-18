@@ -447,11 +447,11 @@ function previousSelection() {
   } catch { /* Continue without saved selections. */ }
 }
 
-function Departures({account,signIn,booked,draft}) {
+function Departures({account,signIn,booked,draft,myTickets}) {
   const [selected,setSelected]=useState(draft)
   const [filter,setFilter]=useState('')
   const [date,setDate]=useState('')
-  const feed=useBusFeed('busSchedule',undefined,selected?12000:30000)
+  const feed=useBusFeed('busSchedule',account?.id,selected?12000:30000)
   const top=useTop(selected?.id)
   const trips=feed.data?.trips??[]
   if(selected&&feed.data) {
@@ -462,6 +462,11 @@ function Departures({account,signIn,booked,draft}) {
         <FeedBar feed={feed} back={back} label="All departures"/>
         <p role="alert">This departure changed or closed. Check My tickets or choose another bus.</p>
       </div>
+    if(trip.hasTicket)return <div tabIndex={-1} ref={top}>
+      <FeedBar feed={feed} back={back} label="All departures"/>
+      <p role="status">You already have a ticket for this departure.</p>
+      <button type="button" className="primary" onClick={myTickets}>My tickets</button>
+    </div>
     return <SeatPicker key={account?.id} trip={trip} selection={selected} feed={feed} account={account}
       back={back} booked={booked} signIn={signIn}/>
   }
@@ -502,12 +507,12 @@ function Departures({account,signIn,booked,draft}) {
       </Empty>}
       <div className="rb-list">
         {results.map(({trip,from,to,at})=><button type="button" key={trip.id} className="rb-card"
-          onClick={()=>setSelected({id:trip.id,revision:trip.revision,from,to})}>
+          onClick={trip.hasTicket?myTickets:()=>setSelected({id:trip.id,revision:trip.revision,from,to})}>
           <span className="rb-line"><strong>{trip.name}</strong><b>{price(seatFare(trip,from,to))} / seat</b></span>
           <span className="rb-date"><CalendarDays size={15} aria-hidden/>{dayLabel.format(at)} · {trip.city}</span>
           <Route trip={trip} from={from} to={to}/>
           <span className="rb-line rb-foot"><span><Clock3 size={15} aria-hidden/> {trip.stops.length} stops</span>
-            <b>Choose seats <ChevronRight size={16} aria-hidden/></b></span>
+            <b>{trip.hasTicket?'My tickets':'Choose seats'} <ChevronRight size={16} aria-hidden/></b></span>
         </button>)}
       </div>
       {!!results.length&&<p className="rb-copy">Times are in PKT. Pay from your wallet when you book or in cash when you board.</p>}
@@ -540,7 +545,7 @@ export function BusBooking({account,signIn,initialTickets=false,resumeSignin=fal
       <button type="button" aria-pressed={!tickets} onClick={()=>navigate(false)}><BusFront size={17} aria-hidden/> Find a bus</button>
       <button type="button" aria-pressed={tickets} onClick={()=>navigate(true)}><Ticket size={17} aria-hidden/> My tickets</button>
     </div>
-    {!tickets?<Departures account={account} draft={draft} signIn={login} booked={ticket=>{
+    {!tickets?<Departures key={account?.id} account={account} draft={draft} signIn={login} myTickets={()=>navigate(true)} booked={ticket=>{
       setFresh({ticket,owner:account.id})
       setTickets(true)
     }}/>:account?<MyTickets key={account.id} account={account} initial={fresh?.owner===account.id?fresh.ticket:undefined}

@@ -21,7 +21,7 @@ import { Office } from './Office.jsx'
 import { Emergency } from './Emergency.jsx'
 import { canShareTrip, ShareTripButton } from './TripSafety.jsx'
 import { BookingKind,bookingHint } from './BookingKind.jsx'
-import {retryBooking} from './booking-retry.mjs'
+import {checkoutDraft,receiptBooking,retryBooking} from './booking-retry.mjs'
 import { PoolJoin } from './Carpool.jsx'
 import { RoleSwitch, RiderProfile } from './Accounts.jsx'
 import { RiderAccount } from './RiderAccount.jsx'
@@ -85,7 +85,8 @@ function App({busReturn}) {
   const [pickupOptions,setPickupOptions] = useState({})
   const [passenger,setPassenger] = useState({})
   const [kind,setKind]=useState('ride')
-  const [retryDefaults,setRetryDefaults]=useState()
+  const [bookingDefaults,setBookingDefaults]=useState()
+  const [selection,setSelection]=useState()
   const [returnAt,setReturnAt]=useState()
   const stopLimit=kind==='roundTrip' ? roundTripStops : maxStops
   const [invitation,setInvitation]=useState()
@@ -93,7 +94,7 @@ function App({busReturn}) {
     if(value==='bus')return setBus('find')
     if(retryOptions){
       if(value===retryOptions.kind)return
-      setRetryDefaults(undefined)
+      editRetry()
       setQuote(plan)
       populate(plan)
       setPassenger({guest})
@@ -306,13 +307,20 @@ function App({busReturn}) {
     setWhen(plan.when)
   }
 
-  function selectPlan({roundTrip,...plan},pool,womenOnly) {
-    setRetryDefaults(undefined)
-    setKind(pool?'pool':roundTrip?'roundTrip':'ride')
+  function rebook(ride) {
+    const {plan,booking}=receiptBooking(ride)
+    selectPlan(plan,{booking})
+  }
+
+  function selectPlan({roundTrip,...plan},{booking,invite}={}) {
+    setSelection(undefined)
+    setBookingDefaults(booking)
+    setKind(booking?.kind ?? (invite?'pool':roundTrip?'roundTrip':'ride'))
     setReturnAt(undefined)
-    setInvitation(pool?{pool,womenOnly}:undefined)
+    setInvitation(invite)
     setPassenger({})
-    fromSaved.current = !pool
+    setPickupOptions({})
+    fromSaved.current = !invite
     setQuote(plan)
     populate(plan)
     if (!routePoints(plan).every(isPakistanPoint)) {
@@ -346,11 +354,12 @@ function App({busReturn}) {
   const pendingDraft = tracking && quote && original && !samePlan(quote,original) ? quote : undefined
   const retryOptions = retry && !pendingDraft ? retryBooking(request.ride) : undefined
   const retryRound = retryOptions?.kind==='roundTrip'
-  const booking = retryOptions ?? retryDefaults
+  const booking = retryOptions ?? bookingDefaults
+  const checkout = checkoutDraft(retry,booking,selection,invitation)
   function editRetry() {
-    if(!retryOptions)return
-    setKind(retryOptions.kind)
-    setRetryDefaults(retryOptions)
+    if(!retry)return
+    if(retryOptions)setKind(retryOptions.kind)
+    setBookingDefaults({...booking,retryId:retry})
   }
   const plan = tracking ? (retry ? pendingDraft ?? original : request.ride?.plan) : quote
   const guest = passenger.retry===retry ? passenger.guest :
@@ -412,7 +421,8 @@ function App({busReturn}) {
     setPassenger({})
     setPickupOptions({})
     setInvitation(undefined)
-    setRetryDefaults(undefined)
+    setBookingDefaults(undefined)
+    setSelection(undefined)
     setKind('ride')
     setReturnAt(undefined)
     enterRide()
@@ -480,7 +490,9 @@ function App({busReturn}) {
     </header>
     <Bulletin audience="rider"/>
     {screen ? plan ?
-      <RideScreen key={retry} {...store} kind={retryOptions?.kind??kind} initialBooking={booking}
+      <RideScreen key={checkout.key} {...store} kind={retryOptions?.kind??kind} initialBooking={booking}
+        match={checkout.match} setMatch={match=>setSelection({...checkout,match})}
+        rentalHours={checkout.hours} setRentalHours={hours=>setSelection({...checkout,hours})}
         returnAt={returnAt===undefined ? booking?.returnAt : returnAt} setReturnAt={value=>setReturnAt(value??null)}
         changeKind={changeKind} invitation={invitation} signIn={()=>openAccount('signin')} request={request} plan={plan} tracking={tracking}
         viewActive={enterRide} draft={pendingDraft} resumeDraft={()=>open('review')}
@@ -510,7 +522,7 @@ function App({busReturn}) {
             </div>
             <p>{tr(bookingHint[kind])}</p>
             <BookingKind value={kind} onChange={changeKind} disabled={request.busy}/>
-            {kind==='pool' && <PoolJoin disabled={request.active||request.busy||catalog.status!=='ready'} signIn={()=>openAccount('signin')} onJoin={selectPlan}/>}
+            {kind==='pool' && <PoolJoin disabled={request.active||request.busy||catalog.status!=='ready'} signIn={()=>openAccount('signin')} onJoin={(plan,pool,womenOnly)=>selectPlan(plan,{invite:{pool,womenOnly}})}/>}
             {error && <p className="error" role="alert">{error}</p>}
             <div className="route-fields">
               <LocationInput pickup addresses={addresses.places} input={from} field={pickup} onChange={changePickup}
@@ -587,7 +599,7 @@ function App({busReturn}) {
       }}/>}
     </Modal>}
     {panel === 'prices' && quote && <Modal key="prices" title="Choose a ride" close={close}>
-      {priceStatus ?? <Prices kind={kind} plan={quote} preferred={preference} swap={swapQuotedStops} editRoute={close} changeRiders={()=>open('riders')} choose={selected => {
+      {priceStatus ?? <Prices kind={kind} rentalHours={checkout.hours} plan={quote} preferred={preference} swap={swapQuotedStops} editRoute={close} changeRiders={()=>open('riders')} choose={selected => {
         // A fast second tap may select a card while a reorder is pending.
         // Apply its category to the latest order in the same update queue.
         setQuote(latest=>latest && latest.stops!==selected.stops ? {...latest,vehicle:selected.vehicle} : selected)
@@ -603,7 +615,7 @@ function App({busReturn}) {
       {request.active && rideShortcut}
       {account && <UpcomingRides key={account.id} token={account.id} refresh={request.restoreActive}/>}
       <RideLibrary history={historyOpen} setHistory={setHistoryOpen} latest={request.ride?.status}
-        rebook={request.active ? undefined : selectPlan} onRated={request.onRated}>
+        rebook={request.active ? undefined : rebook} onRated={request.onRated}>
         <MyRides {...store} select={selectPlan} start={() => {
           setPassenger({})
           changePickup({text:''})

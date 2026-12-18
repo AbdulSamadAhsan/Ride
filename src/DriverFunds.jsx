@@ -42,6 +42,7 @@ function Statement({periods,weekly}) {
       <div><dt>Driver insurance</dt><dd>{minus(period.driverInsuranceCents)}</dd></div>
       <div><dt>Driver airport fees</dt><dd>{minus(period.driverAirportCents)}</dd></div>
       {!!period.waitingCents && <div><dt>Pickup waiting</dt><dd>+{money(period.waitingCents)}</dd></div>}
+      {!!period.returnWaitCents && <div><dt>Return wait</dt><dd>+{money(period.returnWaitCents)}</dd></div>}
       {!!period.tipCents && <div><dt>{tr('Tips')}</dt><dd>+{money(period.tipCents)}</dd></div>}
       {!!period.bonusCents && <div><dt>Ride bonuses</dt><dd>+{money(period.bonusCents)}</dd></div>}
       <div><dt>Net earnings</dt><dd>{money(period.netCents)}</dd></div>
@@ -49,6 +50,8 @@ function Statement({periods,weekly}) {
     <p>Only paid rides count, by payment date. Choose the current period or an earlier period with payments. Rider taxes and discounts don’t reduce your earnings.</p>
   </>
 }
+
+export {Statement as PeriodStatement}
 
 function PaymentForm({limit,submit,busy}) {
   const [amount,setAmount] = useState((limit/100).toFixed(2))

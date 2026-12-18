@@ -34,11 +34,11 @@ export function rideOptions(plan) {
     .sort((a,b)=>a.quote.totalCents-b.quote.totalCents)
 }
 
-export function Prices({ plan, kind='ride', preferred, choose, changeRiders, editRoute, swap }) {
+export function Prices({ plan, kind='ride', rentalHours, preferred, choose, changeRiders, editRoute, swap }) {
   const route=kind==='roundTrip' ? roundTripRoute(plan) : plan
   const { km, minutes } = estimateTrip(routePoints(route))
   const airport = isAirportTrip(plan)
-  const hours=kind==='rental'?minimumRentalHours(plan):0
+  const hours=kind==='rental'?Math.max(rentalHours??0,minimumRentalHours(plan)):0
   const options = rideOptions(plan).filter(v=>kind!=='pool'||v.seats>plan.riders).map(v=>{
     if(kind==='roundTrip')return {...v,quote:getEstimate(roundTripRoute(v.plan))}
     if(kind==='pool')return {...v,quote:customerFare(v.quote,poolOffer)}

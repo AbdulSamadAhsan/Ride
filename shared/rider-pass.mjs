@@ -38,7 +38,7 @@ export function buyRiderPass({book,profile,rules,time,body,rides}) {
   if (walletBalanceCents!==expectedBalanceCents || walletBalanceCents<amountCents)
     return fail('Check your available wallet balance and review the pass again.')
   const entries=book.topUps??=[]
-  entries.push({id,profile,method:'riderPass',status:'confirmed',reference:'PASS-'+id.slice(0,16).toUpperCase(),
+  entries.unshift({id,profile,method:'riderPass',status:'confirmed',reference:'PASS-'+id.slice(0,16).toUpperCase(),
     amountCents:-amountCents,percent,expectedBalanceCents,createdAt:time,reviewedAt:time,expiresAt:time+duration})
   return {riderPass:riderPassView(book,profile,rules,time),walletBalanceCents:walletBalanceCents-amountCents}
 }

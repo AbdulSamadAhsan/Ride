@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import {createECDH,randomBytes} from 'node:crypto'
 import test from 'node:test'
+import {counterEarnings} from '../shared/bids.mjs'
 import {makeDispatch} from '../api/dispatch.mjs'
 import {makeAccounts,memoryAccounts,passwordRecord} from '../shared/accounts.mjs'
 
@@ -401,4 +402,162 @@ test('a suspended or switched driver releases an exclusive offer and other drive
     await f.drive(a,'accept',{id,manualOfferId},suspended?403:409)
     await f.drive(b,'accept',{id})
   }
+})
+
+async function registerCustomer(f,name) {
+  const {key,token:riderId}=await f.send({action:'registerRider',name,email:name+'@example.test',password:token()})
+  return {riderId,riderKey:key,token:token()}
+}
+async function counter(f,driver,ride,bidPercent=105) {
+  const {id,matchRound=0,offerRound=0}=ride
+  return f.drive(driver,'counterFare',{id,matchRound,offerRound,bidPercent,
+    expectedPlate:driver.plate,expectedNetCents:counterEarnings(ride,bidPercent).netCents})
+}
+test('A pending timed offer for one pickup must not block a counteroffer on another eligible booking',async()=>{
+  const f=await fixture(),[d]=f.drivers
+  await f.enroll(d)
+  const first=(await f.send(booking())).ride
+  await f.assign(first.id,d,'offer')
+  const body={...booking(),bidPercent:90}
+  const second=(await f.send(body)).ride
+  const offer=(await f.list(d)).rides.find(r=>r.id===second.id)
+  assert.equal(offer.bidPercent,90)
+  assert.equal(offer.manualOfferId,undefined)
+  await counter(f,d,offer)
+  assert.equal((await f.send({action:'status',token:body.token})).ride.counterOffers.length,1)
+})
+
+test('The rider can use a valid counteroffer after the driver receives a timed offer for a different trip',async()=>{
+  const f=await fixture(),[d,replacement]=f.drivers
+  await f.enroll(d)
+  const body={...booking(),bidPercent:90}
+  const {ride}=await f.send(body)
+  await counter(f,d,(await f.list(d)).rides[0])
+  const other=(await f.send(booking())).ride
+  await f.assign(other.id,d,'offer')
+  await f.enroll(replacement)
+  const {counterOffers}= (await f.send({action:'status',token:body.token})).ride
+  assert.equal(counterOffers.length,1)
+  const c=counterOffers[0]
+  assert.ok(c.expiresAt>f.now())
+  const result=await f.send({action:'takeCounter',id:ride.id,token:body.token,
+    counterId:c.id,expectedTotalCents:c.totalCents,matchRound:0})
+  assert.equal(result.ride.status,'accepted')
+  const unassigned=(await f.admin('adminLiveRides')).rides.find(r=>r.id===other.id)
+  assert.equal(unassigned.manualOffer,undefined)
+  assert.equal((await f.list(replacement)).rides[0].id,other.id)
+  assert.equal((await f.state(f.take(replacement,'request',other.id))).available,true)
+})
+
+test('A carpool rematched by cancellation needs a replacement alert after the old one is invalidated',async()=>{
+  const f=await fixture(),[d]=f.drivers
+  await f.enroll(d)
+  async function join(name) {
+    const auth=await registerCustomer(f,name)
+    const {ride}=await f.send({action:'create',plan,pool:{mode:'public'},...auth,historyToken:auth.riderId})
+    return {auth,ride}
+  }
+  const {ride:{id}}=await join('Zain')
+  const exiting=await join('Hadi')
+  const waiting=await join('Asim')
+  assert.equal(waiting.ride.pool.matched,false)
+  const old=f.take(d,'request',id)
+  assert.equal((await f.state(old)).available,true)
+  const before=(await f.list(d)).rides[0]
+  f.loseWrites(1)
+  await f.send({action:'cancel',...exiting.auth})
+  assert.equal((await f.state(old)).available,false)
+  assert.equal((await f.send({action:'status',...waiting.auth})).ride.pool.matched,true)
+  const after=(await f.list(d)).rides[0]
+  assert.notDeepEqual([after.id,after.pool.revision],[before.id,before.pool.revision])
+  assert.equal(after.pool.matched,true)
+  const fresh=f.take(d,'request',after.id)
+  assert.equal(f.deliveries.length,0)
+  assert.equal((await f.state(fresh)).available,true)
+})
+
+for(const mode of ['driver','admin','expiry'])test('releasing a queued trip alerts replacements once · '+mode,async()=>{
+  const f=await fixture(),[a,b]=f.drivers
+  await f.enroll(a)
+  const first={...booking(),requirePin:false}
+  const currentId=(await f.send(first)).ride.id
+  f.take(a,'request',currentId)
+  await f.drive(a,'accept',{id:currentId})
+  await f.drive(a,'arrive',{id:currentId})
+  await f.drive(a,'start',{id:currentId})
+  await f.enroll(b)
+  const next=booking()
+  const {ride:{id}}=await f.send(next)
+  const firstAlert=f.take(b,'request',id)
+  const [offer]=(await f.list(a,{previousId:currentId,includeNext:true})).rides
+  await f.drive(a,'acceptNext',{currentId,id,matchRound:0,offerRound:offer.offerRound,expectedPlate:a.plate,expectedNetCents:offer.earnings.netCents})
+  assert.equal((await f.state(firstAlert)).available,false)
+  if(mode==='expiry') {
+    f.advance(10*3600_000)
+    f.loseWrites(1)
+  } else {
+    await f.admin('setSuspension',{accountId:a.id,role:'driver',suspended:true,reason:'Testing suspension'})
+    const {otp}=mode==='driver' ? await f.send({action:'endOtp',id:currentId,token:first.token}) :
+      await f.admin('adminEndOtp',{id:currentId})
+    f.loseWrites(1)
+    if(mode==='driver')await f.drive(a,'finish',{id:currentId,otp})
+    else await f.admin('adminFinish',{id:currentId,otp})
+  }
+  assert.equal((await f.send({action:'status',token:next.token})).ride.queuedDriver,undefined)
+  assert.equal((await f.list(b)).rides[0].id,id)
+  const fresh=f.take(b,'request',id)
+  assert.ok(f.deliveries.every(d=>d.subscription.endpoint!==b.subscription.endpoint))
+  assert.equal((await f.state(fresh)).available,true)
+})
+
+test('Nearest priority should go to the nearest eligible driver after the physically closest driver is suspended',async()=>{
+  const f=await fixture(),[a,b]=f.drivers
+  for(const d of [a,b]) await f.enroll(d)
+  await f.drive(a,'presence',{nearby:true,women:false,lat:33.72,lon:73.055})
+  await f.drive(b,'presence',{nearby:true,women:false,lat:33.69,lon:73.055})
+  await f.admin('setSuspension',{accountId:a.id,role:'driver',suspended:true,reason:'Testing suspension'})
+  const {ride:{id}}=await f.send({...booking(),priority:'nearby'})
+  const {rides:[current],drivers}=await f.admin('adminLiveRides')
+  assert.deepEqual(drivers.map(d=>d.driverId),[b.id])
+  const visible=(await f.list(b)).rides
+  const count=f.deliveries.length
+  f.advance(30000)
+  assert.equal((await f.list(b)).rides[0]?.id,id)
+  assert.deepEqual({eligible:current.eligible,inbox:visible.map(r=>r.id),push:count},
+    {eligible:[b.id],inbox:[id],push:1})
+})
+
+test('After a driver is suspended, the next rider refresh should no longer offer that driver’s counterfare',async()=>{
+  const f=await fixture(),[a]=f.drivers
+  await f.enroll(a)
+  const body={...booking(),bidPercent:90}
+  const {ride}=await f.send(body)
+  await counter(f,a,(await f.list(a)).rides[0])
+  const offer=(await f.send({action:'status',token:body.token})).ride.counterOffers[0]
+  await f.admin('setSuspension',{accountId:a.id,role:'driver',suspended:true,reason:'Testing suspension'})
+  const refreshed=(await f.send({action:'status',token:body.token})).ride
+  await f.send({action:'takeCounter',id:ride.id,token:body.token,counterId:offer.id,
+    expectedTotalCents:offer.totalCents,matchRound:0},409)
+  assert.equal(refreshed.counterOffers.length,0,'The suspended driver’s offer is still presented as actionable')
+})
+
+test('expiry alerts the driver once about the reopened pickup, never twice about the unrelated ride',async()=>{
+  const f=await fixture()
+  const [d]=f.drivers
+  await f.enroll(d)
+  const first=booking(),second=booking()
+  const {ride}=await f.send(first)
+  f.take(d,'request',ride.id)
+  await f.assign(ride.id,d,'offer')
+  f.take(d,'offer',ride.id)
+  f.advance(1000)
+  const {ride:other}=await f.send(second)
+  const delivered=f.take(d,'request',other.id)
+  assert.equal((await f.state(delivered)).available,true)
+  f.advance(30000)
+  await f.send({action:'status',token:second.token})
+  assert.ok((await f.list(d)).rides.some(r=>r.id===other.id))
+  f.take(d,'request',ride.id)
+  await f.list(d)
+  assert.equal(f.deliveries.length,0)
 })

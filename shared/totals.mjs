@@ -32,6 +32,13 @@ export const splitWalletTotal=(fare,count)=>splitAmounts(fare,count)[0]
 export const bookingWalletPaid=fare=>(fare.walletPaidCents??0)-(fare.passengerWalletCents??0)
 export const remainingCash=fare=>fare.paidAt ? 0 : cashPortion(fare)-(fare.splitCashCents??0)
 
+// A split receipt assigns separate shares at drop-off. Its entire outstanding
+// balance cannot be attributed to the named guest on the tracking screen.
+export function guestBalance(ride) {
+  if (ride.splitFare || ride.quoteCents===undefined) return
+  return Math.max(0,ride.quoteCents-(ride.walletReservedCents??0))
+}
+
 // Guest bookings require an explicit opt-in even for a partial balance.
 // On personal bookings a partial balance still applies automatically.
 export function walletReservation(balance, total, {forGuest, useWallet}) {

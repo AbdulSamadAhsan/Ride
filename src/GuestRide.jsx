@@ -1,3 +1,4 @@
+import {guestBalance} from '../shared/totals.mjs'
 import {beforeReturn} from '../shared/round-trip.mjs'
 import { useCallback, useRef, useState } from 'react'
 import { Banknote, Check, ChevronRight, Phone, Share2, ShieldCheck, UserRound, UserRoundPlus } from 'lucide-react'
@@ -94,10 +95,13 @@ function GuestStartPin({name,pin}) {
 export function GuestTrip({ride}) {
   const {guest,status}=ride
   if (!guest) return null
-  const due = ride.quoteCents === undefined ? undefined : ride.quoteCents - (ride.walletReservedCents ?? 0)
+  const due = guestBalance(ride)
   return <section className="guest-trip">
     <strong><UserRound size={18} aria-hidden/><span>Booked for <bdi>{guest.name}</bdi></span></strong>
     {activeRide(ride) && <>
+      {ride.splitFare && <small><Banknote size={15} aria-hidden/>
+        <span>Each passenger pays their own share at drop-off by wallet or cash. You cover any unpaid shares.</span>
+      </small>}
       {due !== undefined && <small><Banknote size={15} aria-hidden/>
         <span>{beforeReturn(ride.service) ? <>Passenger balance so far · {money(due)}. Pay any additional waiting charge in cash at drop-off.</>
           : ride.service?.reservedWaitMinutes!=null ? <>Estimated passenger balance · {money(due)}. Check the final fare after the ride ends.</>

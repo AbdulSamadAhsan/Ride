@@ -86,7 +86,7 @@ function SearchProgress({ride}) {
   </div>
 }
 
-export function RideScreen({kind='ride',initialBooking,changeKind,invitation,signIn,plan:outbound,returnAt,setReturnAt,request, tracking, saved, update, storageError, edit, chooseAgain, confirm, back, close,showRides,rider,editProfile,pickupOptions,setPickupOptions,emergency,shareDialog,guest,chooseGuest,swap,viewActive,draft,resumeDraft}) {
+export function RideScreen({kind='ride',initialBooking,match,setMatch,rentalHours,setRentalHours,changeKind,invitation,signIn,plan:outbound,returnAt,setReturnAt,request, tracking, saved, update, storageError, edit, chooseAgain, confirm, back, close,showRides,rider,editProfile,pickupOptions,setPickupOptions,emergency,shareDialog,guest,chooseGuest,swap,viewActive,draft,resumeDraft}) {
   const {ride,notice:waitingNotice} = usePickupWaiting(tracking ? request.ride : undefined)
   const receiptScores=useReceiptScores(ride)
   const status=ride?.status
@@ -101,14 +101,12 @@ export function RideScreen({kind='ride',initialBooking,changeKind,invitation,sig
     const timer=setInterval(()=>setNow(Date.now()),15000)
     return ()=>clearInterval(timer)
   },[roundBooking,outbound.when])
-  const [match,setMatch]=useState({autoDispatch:true,priority:initialBooking?.priority??'all',
-    womenOnly:!!(initialBooking?.womenOnly??invitation?.womenOnly)})
   const [pool,setPool]=useState(()=>invitation?.pool??{mode:initialBooking?.mode??'public'})
   const [bidPercent,setBid]=useState(initialBooking?.bidPercent??100)
-  const [rental,setRental]=useState(()=>({type:'rental',hours:initialBooking?.hours??minimumRentalHours(outbound)}))
   const [parcel,setParcel]=useState({type:'parcel',size:initialBooking?.size??'box'})
   const bidding=kind==='bid',pooling=kind==='pool'
-  const service=roundBooking ? {type:'roundTrip',returnAt} : kind==='rental'?rental:kind==='parcel'?parcel:undefined
+  const service=roundBooking ? {type:'roundTrip',returnAt} : kind==='rental'
+    ? {type:'rental',hours:Math.max(rentalHours??0,minimumRentalHours(outbound))} : kind==='parcel'?parcel:undefined
   const [schedule,setSchedule]=useState()
   const repeat=kind==='ride' && !tracking && plan.when && schedule?.when===plan.when ? schedule.repeat : undefined
   const [checking, setChecking] = useState(false)
@@ -132,7 +130,7 @@ export function RideScreen({kind='ride',initialBooking,changeKind,invitation,sig
     serviceFare(plan,ratesFor(plan),service)) : undefined
   const payment = useWalletPlan(request.active ? undefined : estimate, request.walletVersion, !!guest, plan.vehicle,
     kind==='ride'&&!repeat&&plan.riders>1?plan.riders:0,pooling?poolOffer:undefined,
-    canRetry && !draft ? initialBooking?.splitCount : undefined)
+    !draft ? initialBooking?.splitCount : undefined)
   const selectionError=kind!=='ride'&&!roundBooking&&guest?'Choose Myself to book this service.':
     bidding&&plan.when?'Choose Pickup now to make a fare offer.':undefined
   const issue=selectionError || (pooling?poolError(pool,plan):serviceError(service,outbound,now))
@@ -208,7 +206,7 @@ export function RideScreen({kind='ride',initialBooking,changeKind,invitation,sig
             total={reviewedFare.totalCents} onChange={setReturnAt} disabled={request.busy}/>}
           {sending && initialBooking?.kind==='parcel' && !parcel.confirmed &&
             <p className="rs-note">Enter the parcel and recipient details again and confirm permission to share them.</p>}
-          {service&&!roundBooking&&<BookingServices value={service} onChange={sending?setParcel:setRental} plan={plan} disabled={request.busy}/>}
+          {service&&!roundBooking&&<BookingServices value={service} onChange={sending?setParcel:next=>setRentalHours(next.hours)} plan={plan} disabled={request.busy}/>}
         </>}
         {ride&&!canRetry&&<>
           <PoolStatus ride={ride}/>
@@ -304,7 +302,7 @@ export function RideScreen({kind='ride',initialBooking,changeKind,invitation,sig
           <PickupSettings forGuest={!!guest} value={pickupOptions} update={setPickupOptions}/>}
         {estimate && !request.active && <MatchChoice choice={match} change={setMatch} scheduled={!!plan.when} favourites={payment.favourites}/>}
         {plan.when>Date.now()+900000 && match.autoDispatch && estimate && !request.active && <p>Matching starts automatically 15 minutes before pickup. Your wallet balance stays reserved until cancellation or payment.</p>}
-        {reviewedFare && !request.active && <PaymentPlan plan={payment} total={reviewedFare.totalCents} disabled={request.busy} waitingEnabled={!!vehicle.waitPerMinuteCents} returnWaiting={roundBooking} hourly={hourly}/>}
+        {reviewedFare && !request.active && <PaymentPlan plan={payment} total={reviewedFare.totalCents} disabled={request.busy} waitingEnabled={!!vehicle.waitPerMinuteCents} returnWaiting={roundBooking} hourly={hourly} parcel={sending}/>}
         {kind==='ride' && estimate && !tracking && !request.active && !!plan.when && <RepeatBooking plan={plan} value={repeat}
           onChange={value=>setSchedule({when:plan.when,repeat:value})} estimate={estimate} fare={reviewedFare}
           disabled={request.busy} useWallet={payment.choice.useWallet} forGuest={!!guest}/>}

@@ -169,7 +169,14 @@ export function PaymentPlan(props) {
   </>
 }
 
-function PaymentDetails({plan,total,disabled,waitingEnabled,returnWaiting,hourly}) {
+export function ParcelPayment({due,cashOnly,className}) {
+  if (currentLanguage()==='ur') return <p className={className} lang="ur" dir="rtl">
+    پارسل وصول کرنے والا ڈیلیوری پر <bdi>{money(due)}</bdi> {cashOnly?'نقد':'نقد یا ٹرانسفر کے ذریعے'} ادا کرے گا۔ ڈرائیور بقایا رقم اسی کو واپس کرے گا۔
+  </p>
+  return <p className={className}>Arrange for the recipient to pay {money(due)} in cash{!cashOnly && ' or by transfer'} on delivery. The driver returns any change directly to the recipient.</p>
+}
+
+function PaymentDetails({plan,total,disabled,waitingEnabled,returnWaiting,hourly,parcel}) {
   const {balance,forGuest,choice:{useWallet,expectedWalletCents}} = plan
   const due = total-expectedWalletCents
   if (plan.failed) return <div className="error" role="alert">{tr('Couldn’t check your wallet.')} <button className="text-link" onClick={plan.retry}>{tr('Retry')}</button></div>
@@ -186,6 +193,12 @@ function PaymentDetails({plan,total,disabled,waitingEnabled,returnWaiting,hourly
     <div className="wallet-line cash-due">Your share in cash <strong>{money(plan.split.limit-expectedWalletCents)}</strong></div>
     <p>Only your share can be reserved from your wallet. Other passengers pay separately.</p>
   </section>
+  if (!balance && parcel) return <div className="rs-pay">
+    <Banknote size={22}/><div>
+      <strong>{currentLanguage()==='ur' ? 'ڈیلیوری پر ادائیگی' : 'Payment on delivery'}</strong>
+      <ParcelPayment due={due}/>
+    </div>
+  </div>
   if (!balance) return <div className="rs-pay">
     <Banknote size={22}/><div><strong>{tr(forGuest ? 'Passenger pays the driver' : 'Pay the driver directly')}</strong>
       {currentLanguage()==='ur' ? <p lang="ur" dir="rtl">{forGuest?'مسافر':'آپ'} سفر کے اختتام پر {hourly?'حتمی کرایہ':<bdi>{money(total)}</bdi>} نقد یا ٹرانسفر کے ذریعے ادا کریں گے۔</p>
@@ -213,9 +226,11 @@ function PaymentDetails({plan,total,disabled,waitingEnabled,returnWaiting,hourly
       </> : expectedWalletCents > 0 ? <>
         <div className="wallet-line">{tr('From wallet')} <strong>{money(expectedWalletCents)}</strong></div>
         <div className="wallet-line cash-due">{hourly?'Estimated cash':tr('Cash due to driver')} <strong>{money(due)}</strong></div>
-        <p>{useWallet ? 'We’ll reserve the fare and pay it from your wallet when the ride ends.'
-          : 'We’ll use your wallet balance first. Pay the rest in cash at the end of the ride.'}</p>
-      </> : <p>Pay {hourly?'the final fare':money(total)} in cash or by transfer after the ride. Your wallet balance stays available.</p>}
+        {parcel && due>0 ? <ParcelPayment due={due} cashOnly/> :
+          <p>{useWallet ? 'We’ll reserve the fare and pay it from your wallet when the ride ends.'
+            : 'We’ll use your wallet balance first. Pay the rest in cash at the end of the ride.'}</p>}
+      </> : parcel ? <ParcelPayment due={due}/>
+        : <p>Pay {hourly?'the final fare':money(total)} in cash or by transfer after the ride. Your wallet balance stays available.</p>}
       {hourly && expectedWalletCents>0 && <p>We’ll release any unused wallet credit when the rental ends. Overtime won’t increase the hold. Pay any extra balance to the driver.</p>}
       {returnWaiting && expectedWalletCents>0 ? <p>When your ride ends, we’ll release any unused wallet credit. Pay waiting charges separately in cash.</p>
         : waitingEnabled && expectedWalletCents>0 && <p>Any pickup waiting charge is payable in cash at drop-off, separately from this wallet hold.</p>}

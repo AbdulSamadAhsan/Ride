@@ -3,6 +3,7 @@ import test from 'node:test'
 import {randomBytes} from 'node:crypto'
 import {BlobPreconditionFailedError} from '@vercel/blob'
 import {makeStore} from '../shared/store.mjs'
+import {makeAccounts} from '../shared/accounts.mjs'
 import {makeDispatch} from '../api/dispatch.mjs'
 import {defaultCatalog} from '../shared/catalog.mjs'
 import {calculateFare} from '../shared/fare.mjs'
@@ -23,7 +24,7 @@ const credentials=r=>({riderKey:r.riderKey,riderId:r.riderId})
 
 // Serialize through the production store with optimistic writes, including
 // competing driver inboxes, changing wallet balances and application restarts.
-function fixture(balance=0,repeatAccess) {
+function fixture(balance=0,repeatAccess,repeatAccessFor) {
   const a=rider(),b=rider()
   const driver={token:id(),key:id()}
   const token=id()
@@ -43,7 +44,7 @@ function fixture(balance=0,repeatAccess) {
     },
   })
   const accounts={
-    repeatAccess,
+    repeatAccess,repeatAccessFor,
     activeRider:async profile=>profile===a.profile&&!suspended,
     authorize:async(role,body)=>{
       if(role==='driver' && body.key===driver.key && body.token===driver.token)
@@ -232,4 +233,78 @@ test('a guest series keeps wallet opt-out, fresh PINs and the reviewed passenger
   f.at(plan.when+2*day)
   const third=await f.profile()
   assert.equal((await f.self('status',{token:third.activeToken})).ride.quoteCents,total)
+})
+
+test('a single pickup cannot double-book a pending repeat, but the rider can cancel and replace the date',async()=>{
+  for(const [frequency,step] of [['daily',day],['weekly',7*day]]) {
+    const f=fixture(total)
+    await f.book({repeat:{...repeat,frequency}})
+    await f.self('cancel')
+    const {series:[series]}=await f.profile()
+    const when=plan.when+2*step
+    const single={token:id(),repeat:undefined,plan:{...plan,when},useWallet:true}
+    assert.match((await f.book(single,409)).error,/already have a pickup/)
+    assert.equal((await f.profile('wallet')).walletReservedCents,0)
+    assert.deepEqual((await f.profile()).series,[series])
+    // The same time belongs to different schedules on different accounts.
+    await f.book({...single,...credentials(f.b),historyToken:f.b.riderId,token:id(),useWallet:false})
+    await f.profile('cancelRepeat',{seriesId:series.id,when})
+    const {ride}=await f.book(single)
+    assert.equal(ride.walletReservedCents,total)
+    assert.equal((await f.book(single)).ride.id,ride.id)
+  }
+})
+
+test('an existing paid pickup suppresses only the conflicting date in a legacy series',async()=>{
+  const f=fixture()
+  await f.book()
+  await f.self('cancel')
+  const when=plan.when+day
+  const token=id()
+  const saved=f.view().office.repeatBookings
+  f.change(s=>delete s.office.repeatBookings)
+  const {ride}=await f.book({token,repeat:undefined,plan:{...plan,when},requirePin:false})
+  // Simulate a series and a conflicting one-off created before the check.
+  f.change(s=>s.office.repeatBookings=saved)
+  f.at(when)
+  await f.drive()
+  for(const action of ['accept','arrive','start'])await f.drive(action,{id:ride.id})
+  f.at(when+8*minute)
+  const {otp}=await f.self('endOtp',{token,id:ride.id})
+  await f.drive('finish',{id:ride.id,otp})
+  await f.drive('collect',{id:ride.id,method:'cash'})
+  assert.equal((await f.drive()).rides.length,0)
+  assert.deepEqual((await f.profile()).series[0].dates,[when+day,when+2*day])
+  assert.equal(f.view().rides.length,2)
+  f.at(when+day-15*minute)
+  assert.equal((await f.drive()).rides[0].plan.when,when+day)
+})
+
+test('paused riders do not consume the five dispatch slots or delay the next eligible pickup',async()=>{
+  const when=plan.when+day
+  let now=when-15*minute,reads=0
+  const paused=Array.from({length:5},()=>({...rider(),suspended:true,suspendedUntil:when-minute}))
+  const active=Array.from({length:5},rider)
+  const storage={async read(){reads++;return {data:{riders:[...paused,f.a,...active]}}}}
+  const {repeatAccessFor}=makeAccounts({storage,now:()=>now})
+  const f=fixture(0,undefined,repeatAccessFor)
+  await f.book()
+  await f.self('cancel')
+  f.change(s=>{
+    const template=s.office.repeatBookings[0]
+    s.office.repeatBookings=[...paused,f.a,...active].map(({profile,owner})=>({
+      ...template,id:id(),profile,legacyOwner:owner,
+    }))
+  })
+  f.at(now)
+  assert.equal((await f.drive()).rides.length,5)
+  assert.equal(reads,1)
+  assert.ok(f.view().rides.some(r=>r.status==='searching' && r.historyOwner===f.a.profile))
+  assert.equal((await f.drive()).rides.length,6)
+  assert.equal(reads,2)
+  assert.ok(f.view().office.repeatBookings.slice(0,5).every(s=>s.dates[0]===when))
+  now=when-minute
+  f.at(now)
+  assert.equal((await f.drive()).rides.length,11)
+  assert.equal(reads,3)
 })

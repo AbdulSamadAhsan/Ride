@@ -136,6 +136,30 @@ test('per-ticket commission applies to new collections once at the rate in force
   assert.doesNotMatch(JSON.stringify(await f.send('adminBusTrips')),/commissionBps|commissionCents/)
 })
 
+test('collections before payroll setup survive PKT month changes without retroactive earnings',async()=>{
+  const f=await fixture()
+  const trip={driverId:f.captain.id,id:token().slice(0,24),revision:0,name:'Campus Express',city:'Karachi',
+    status:'scheduled',departsAt:start+120000,capacity:12,plate:'ABC-555',fareCents:18550,
+    stops:[{name:'Saddar',minutes:0},{name:'Campus',minutes:30}]}
+  await f.send('saveBusTrip',{trip})
+  const ticket={id:token().slice(0,24),status:'booked',name:'Passenger',from:0,to:1,
+    totalCents:trip.fareCents,code:'123456',seats:[1]}
+  f.office().busTrips[0].tickets.push(ticket)
+  await f.drive('startBusTrip',{id:trip.id,revision:1})
+  await f.drive('boardBus',{id:trip.id,ticketId:ticket.id,code:ticket.code,cashCents:trip.fareCents})
+  assert.equal((await f.read()).collectedCents,18550)
+  f.advance(60000)
+  const december={period:'2026-12',collectedCents:18550,salaryCents:0,commissionCents:0,paidCents:0,dueCents:0}
+  assert.deepEqual((await f.read()).history,[december])
+  await f.save({period:'2027-01'})
+  const january=await f.read()
+  assert.deepEqual(january.history,[december])
+  assert.equal(january.priorDueCents,0)
+  assert.equal(january.dueCents,3_000_000)
+  assert.equal(january.collectedCents,0)
+  await f.pay({period:'2026-12'},409)
+})
+
 test('salary uses PKT month boundaries and changes leave past and current earned pay intact',async()=>{
   const f=await fixture()
   await f.save({commissionBps:0})

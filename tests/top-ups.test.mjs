@@ -230,6 +230,32 @@ test('a bank reference cannot pay the company and fund a customer wallet, whiche
   }
 })
 
+test('an already confirmed bank receipt cannot open a second pending claim in the other ledger',async()=>{
+  for (const first of ['driver','rider']) {
+    const f=fixture()
+    await f.save()
+    const trip=await f.book()
+    await trip.complete()
+    await trip.collect()
+    const driverPayment={action:'payCompany',...driver,method:'transfer',amountCents:2000,reference:'Pay-7654'}
+    const walletCredit={...transfer,method:'bank',reference:'pay 7654',amountCents:2000}
+    if(first==='driver') {
+      const {payments:[payment]}=await f.send(driverPayment)
+      await f.send({action:'reviewPayment',...admin,id:payment.id,decision:'confirmed'})
+      await f.send(walletCredit,409)
+      assert.equal((await f.wallet()).walletBalanceCents,0)
+    } else {
+      await f.send(walletCredit)
+      const {topUps:[credit]}=await f.overview()
+      await f.send({action:'reviewTopUp',...admin,id:credit.id,decision:'confirmed'})
+      await f.send(driverPayment,409)
+      assert.equal((await f.funds()).pendingCents,0)
+    }
+    const {payments,topUps}=await f.overview()
+    assert.equal((payments?.length??0)+(topUps?.length??0),1)
+  }
+})
+
 test('a confirmed transfer changes the checkout balance and a cancelled hold releases back to that wallet',async()=>{
   const f=fixture()
   await f.save()

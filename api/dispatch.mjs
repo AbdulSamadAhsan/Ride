@@ -1,8 +1,9 @@
+import {protectDriver,changingDriver} from '../shared/fleet-guard.mjs'
 import {beforeReturn,isRoundTrip,roundTripRoute} from '../shared/round-trip.mjs'
 import {previewOvertime,settleTimedFare,startReturn} from '../shared/timed-settlement.mjs'
 import {serviceError,normalizeService,serviceFare,serviceView} from '../shared/services.mjs'
 import {validBid,bidFare} from '../shared/bids.mjs'
-import {negotiationView,driverBidView,handleNegotiation} from '../shared/negotiation.mjs'
+import {negotiationView,driverBidView,handleNegotiation,pruneCounters} from '../shared/negotiation.mjs'
 import {reservedNext,nextEligible,queuedView,nextAction,resolveNext} from '../shared/next-ride.mjs'
 import {splitRiderActions,splitDriverActions,handleSplit,splitView,completeSplit,prepareSplit} from '../shared/split-payments.mjs'
 import {poolOffer,joinPool,poolView,poolMate,poolEligible,leavePool,advancePool,rejectPoolMate,poolPreview,findPools} from '../shared/pool.mjs'
@@ -10,8 +11,8 @@ import {driverIncidentActions,adminIncidentActions,handleIncidents} from '../sha
 import {shiftActions,handleShifts} from '../shared/shifts.mjs'
 import {driverRewardActions,adminRewardActions,handleDriverRewards} from '../shared/driver-rewards.mjs'
 import {busActions,busPlateTaken,handleBus} from '../shared/bus.mjs'
-import {onBusDuty,liveActions,manageDispatch,updateOnline,driverShift,setAvailability,pendingOffer,canReceiveOffer,releaseInvalidOffers,startAssignment,proposedRide} from '../shared/live-dispatch.mjs'
-import {scheduleRepeat,repeatView,cancelRepeat,dueRepeats,advanceRepeats} from '../shared/repeat-bookings.mjs'
+import {onBusDuty,liveActions,manageDispatch,updateOnline,driverShift,setAvailability,pendingOffer,canReceiveOffer,releaseInvalidOffers,startAssignment,proposedRide,refreshPresence} from '../shared/live-dispatch.mjs'
+import {schedulePickup,repeatView,cancelRepeat,dueRepeats,advanceRepeats} from '../shared/repeat-bookings.mjs'
 import { editRoute, clearRouteRequest, routeView, riderRouteActions } from '../shared/route-change.mjs'
 import { audit } from '../shared/audit.mjs'
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
@@ -19,7 +20,7 @@ import { waitUntil } from '@vercel/functions'
 import {makeRideNotifier,prepareRequest,rideAlertState} from '../shared/ride-push.mjs'
 import { pushService, sanitizeSubscription } from '../shared/call-push.mjs'
 import { cashCollector, withTips, cashPortion, confirmedDriverCash, hasWalletCredit, maxCashCents, paidTotals, walletReservation, walletState } from '../shared/totals.mjs'
-import { canCancelRide, chargeFor, cancellation, checkoutState, customerFare, withBookingTip, graceMs, isLiveRide, runningRental, offerFor, promotionActive, searchesContinuously } from '../shared/customer.mjs'
+import { canCancelRide, chargeFor, cancellation, checkoutState, customerFare, withBookingTip, graceMs, isLiveRide, activeTimedTrip, offerFor, promotionActive, searchesContinuously, expiredRideTime } from '../shared/customer.mjs'
 import { cashEligible, creditWallet, transferView, validAmount, validCollector } from '../shared/top-ups.mjs'
 import { settleWaiting } from '../shared/waiting.mjs'
 import { noShowAt, noShowView } from '../shared/no-show.mjs'
@@ -251,10 +252,10 @@ async function completeRide(ride, time, snapshot, accounts) {
     }
   }
   completeSplit(ride,time)
-  await resolveNext(snapshot,ride,time,accounts)
+  return resolveNext(snapshot,ride,time,accounts)
 }
 
-async function adminCompletion({action,id,otp},read,write,now,accounts) {
+async function adminCompletion({action,id,otp},read,write,now,accounts,notify) {
   if (typeof id !== 'string' || !/^[a-f0-9]{24}$/.test(id)) return fail('Select a valid ride.')
   const locked = () => fail('Too many attempts. Wait one minute before trying again.',429)
   for (let attempt=0;attempt<6;attempt++) {
@@ -270,7 +271,7 @@ async function adminCompletion({action,id,otp},read,write,now,accounts) {
     if (beforeReturn(ride.service)) return fail('The driver must start the return leg before completion.',409)
     if (ride.adminEndLockedUntil>time) return locked()
     if (action==='adminEndOtp') {
-      if(runningRental(ride))delete ride.expiresAt
+      if(activeTimedTrip(ride))delete ride.expiresAt
       rotateEndCode(ride,time,true)
       if (!await write(rides,version,snapshot)) continue
       return Response.json({otp:endCode(ride,true),now:time,expiresAt:ride.adminEnd.expiresAt},
@@ -287,10 +288,13 @@ async function adminCompletion({action,id,otp},read,write,now,accounts) {
       if (!await write(rides,version,snapshot)) continue
       return failures>=5 ? locked() : fail('Incorrect OTP. Enter the latest admin code for this ride.',409)
     }
-    await completeRide(ride,time,snapshot,accounts)
+    const reopened=await completeRide(ride,time,snapshot,accounts)
     clearCoordination(ride)
     ride.adminCompletedAt = time
-    if (await write(rides,version,snapshot)) return reply({id,status:ride.status,completedAt:time})
+    if (await write(rides,version,snapshot)) {
+      if(reopened)await notify?.(snapshot,[{ride:reopened,kind:'request'}])
+      return reply({id,status:ride.status,completedAt:time})
+    }
   }
   return fail('Another update was saved. Refresh the rides list and try again.',409)
 }
@@ -334,7 +338,7 @@ function view(r, isRider = false, serverNow) {
     ...(isRider && reservedNext(r,serverNow) && {queuedDriver:r.nextRide.driver}),
     ...(searchesContinuously(r) && {searchStartedAt:r.searchStartedAt}),
     ...(isRider && status==='searching' && {driverOfferSeconds:r.driverOfferSeconds,dispatchAt:r.dispatchAt,priority:r.priority,womenOnly:r.womenOnly}),
-    ...(isRider && (status==='cancelled'||status==='expired') && {priority:r.priority,womenOnly:r.womenOnly}),
+    ...(isRider && closed(r) && {priority:r.priority,womenOnly:r.womenOnly}),
     ...(r.previousDrivers?.length && {matchRound:r.previousDrivers.length}),
     category:r.category ?? defaultCatalog.categories[plan?.vehicle],
     guest: r.guest && (isRider || driver) ? {name:r.guest.name,
@@ -721,6 +725,7 @@ function signalCall(ride, role, {op, callId, sdp, token, key}, time) {
 // One small, private queue with compare-and-swap. A stale write has to re-read and
 // re-check all transitions, so two drivers cannot successfully claim the same trip.
 export function makeDispatch({read, write:commit, accounts, sourceSalt, incidentArchive, reviewEnv, reviewFetch, now = Date.now, push, background = waitUntil}) {
+  const protect=protectDriver(read,commit,now)
   const notify=makeRideNotifier({accounts,push,background,now})
   // Every assignment path uses the same pass, earnings, rating, contact
   // reset, PIN and cancellation rules, in the same queue write.
@@ -857,7 +862,7 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, incident
         return await manageDispatch({body,request,accounts,read,write,now,assign,notify,fail,reply})
       }
       const reservedBusPlate=async plate=>busPlateTaken((await read(false,{action:'list'})).office,plate,now())
-      if (management) return await accounts.manage(body,request,driverCatalog,reservedBusPlate)
+      if (management) return await accounts.manage(body,request,driverCatalog,reservedBusPlate,protect)
       if (walletAdmin) return await adminWallet(body,()=>accounts.walletRecipient(body,request),read,write,now)
       if (accountAction) {
         if(action==='logoutDriver' && body.sessionAvailability===true) {
@@ -872,7 +877,7 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, incident
           const {rides}=await read(false,{action:'list'})
           return rides.find(r=>isLiveRide(r,now())
             && (r.historyOwner ? r.historyOwner===profile : r.owner===owner))
-        },request,catalog,reservedBusPlate)
+        },request,catalog,reservedBusPlate,protect)
         // A refused resume discards the local handle. Its old shift must
         // not become assignable again when the suspension expires.
         if(action==='resumeDriver' && result.status===403) {
@@ -928,7 +933,7 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, incident
         return await handleSplit({body,owner,profile,identity,riderAccount,read,write,now,matchingRides,fail,reply,riderView,driverView})
       if(action==='findPools' && !riderAccount)return fail('Sign in to browse carpools.',403)
       if (catalogEdit) return await editCategory(body,read,write)
-      if (adminRide) return await adminCompletion(body,read,write,now,accounts)
+      if (adminRide) return await adminCompletion(body,read,write,now,accounts,notify)
       if (driverRewardActions.includes(action) || adminRewardActions.includes(action))
         return await handleDriverRewards({body,identity,read,write,now,reply,fail})
       if (officeAction) return await handleOffice({body,owner,profile,read,write,now,reviewEnv,reviewFetch,riderAccount,suspended:identity?.suspended,riderName:identity?.name,accountActivity:identity?.accountActivity,pendingDocuments:identity?.pendingDocuments,staffRole:identity?.staffRole,activeRider:accounts.activeRider,driver:identity?.driver})
@@ -945,19 +950,31 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, incident
           if(identity?.owner!==owner)return fail('Sign in again.',401)
         }
         const queryAction = action === 'wallet' ? 'riderHistory' : action
-        let delivery
+        let delivery,reopened
         const snapshot = await read(recordOffers || (!readOnly.includes(action) && !(fromAlert && body.op === 'read')), {action:queryAction,id:targetId,owner,profile})
+        // The queue version must predate the account check. Vehicle edits
+        // and suspensions reserve this driver in that same queue before
+        // writing the directory. Every lost queue write repeats both checks.
+        if(['accept','acceptNext','counterFare'].includes(action) && identity?.driver) {
+          if(changingDriver(snapshot,owner,now()))return fail('Driver details are changing. Refresh the offer.',409)
+          const latest=await accounts.authorize('driver',body,request)
+          if(latest instanceof Response)return latest
+          if(latest.suspended)return restricted()
+          if(latest.owner!==owner || ['name','plate','car','vehicle'].some(k=>latest.driver?.[k]!==driver[k]))
+            return fail('Your vehicle changed. Refresh your requests.',409)
+          identity=latest
+        }
         const catalog=action==='create' ? normalizeCatalog(snapshot.catalog) : snapshot.catalog ?? defaultCatalog
         const time = now()
         const rides = snapshot.rides
-        // Retire the old cutoff only for rentals that are still live during
+        // Retire the old cutoff only for timed trips that are still live during
         // the upgrade. Persist once on the next queue poll or normal write.
         // History pages combine multiple archives and must stay read-only.
-        const upgradeRentals=rides.filter(r=>runningRental(r) && r.expiresAt>time)
-        if(upgradeRentals.length) {
+        const timedTrips=rides.filter(r=>activeTimedTrip(r) && r.expiresAt>time)
+        if(timedTrips.length) {
           const polling=action==='list' || action==='status'
           if(polling && !recordOffers) {recordOffers=true;continue}
-          for(const rental of upgradeRentals)delete rental.expiresAt
+          for(const trip of timedTrips)delete trip.expiresAt
           if(polling) {
             await write(rides,snapshot.version,snapshot)
             continue
@@ -980,26 +997,42 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, incident
             r.cancellation = cancellation(r,'expiry')
             r.status = 'expired'
           }
-          if (r.status === 'expired') clearCoordination(r)
+          if (r.status === 'expired') {
+            r.expiresAt=expiredRideTime(r)
+            clearCoordination(r)
+          }
           if (r.driverPosition && (!ongoing(r.status) || !freshFix(r.driverPosition,time))) {
             delete r.driverPosition
             delete r.adminPositionAt
           }
-          if(r.nextRide && !reservedNext(r,time))delete r.nextRide
+          if(r.nextRide && !reservedNext(r,time)) {
+            delete r.nextRide
+            // An expired reservation invalidated the original push. Claim
+            // the replacement once on the next dispatch poll.
+            if(notify && r.status==='searching')r.deferredAlert={at:time}
+          }
           if(r.manualOffer && !pendingOffer(r,time))delete r.manualOffer
           if (r.tripShare?.expiresAt <= time) revokeShare(r)
           if (r.tripShare?.position && (!ongoing(r.status) || time - r.tripShare.position.at >= minute)) delete r.tripShare.position
           if (r.call?.expiresAt <= time) delete r.call
         }
-        // The account directory can change independently of dispatch.
-        // Reopen an impossible offer on the first driver or rider poll.
-        if((action==='list' || action==='status') && accounts.offerDrivers &&
-            rides.some(r=>(action==='list' || r.owner===owner) && pendingOffer(r,time))) {
+        // Reconcile stale GPS positions and proposals with the latest
+        // active drivers before matching, alerting or displaying offers.
+        const polling=action==='list' || action==='status'
+        const reviewOffers=polling && rides.some(r=>(action==='list' || r.owner===owner) && pendingOffer(r,time))
+        const bids=polling || ['counterFare','declineCounter','takeCounter'].includes(action)
+          ? rides.filter(r=>r.status==='searching' && r.counters?.length &&
+            (action==='list' || (action==='status' ? r.owner===owner : r.id===id))) : []
+        const matching=snapshot.office?.available?.length && (polling ||
+          ['create','accept','reject','acceptNext','counterFare','takeCounter','declineCounter','cancel','repeatBookings'].includes(action))
+        if(accounts?.offerDrivers && (matching || reviewOffers || bids.length)) {
           // Reuse the session lookup on read-only polls, recheck against a
           // fresh directory before committing a change or retrying a write.
           const directory=!recordOffers && identity?.offerDrivers ? identity.offerDrivers() : await accounts.offerDrivers()
-          const released=releaseInvalidOffers(snapshot,directory,time)
-          if(released.length) {
+          refreshPresence(snapshot,directory,time)
+          const released=reviewOffers ? releaseInvalidOffers(snapshot,directory,time) : []
+          const stale=bids.length && pruneCounters(snapshot,bids,directory,time,bookedEarnings,withPass)
+          if(released.length || (polling && stale)) {
             if(!recordOffers) {recordOffers=true;continue}
             const events=notify && released.filter(r=>r.status==='searching').map(r=>prepareRequest(snapshot,r,time))
             if(await write(rides,snapshot.version,snapshot))await notify?.(snapshot,events)
@@ -1034,7 +1067,9 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, incident
               continue
             }
             const before=rides.length
-            const changed=await advanceRepeats({snapshot,due,time,activeRider:accounts.repeatAccess??accounts.activeRider,bookedEarnings,ratingSummary,
+            const activeRider=accounts.repeatAccessFor ? await accounts.repeatAccessFor(due.map(s=>s.profile))
+              : accounts.repeatAccess??accounts.activeRider
+            const changed=await advanceRepeats({snapshot,due,time,activeRider,bookedEarnings,ratingSummary,
               history:(owner,profile)=>matchingRides(read,{action:'riderHistory',owner,profile},snapshot)})
             if(changed) {
               const batch=notify && rides.slice(before).map(r=>prepareRequest(snapshot,r,time))
@@ -1268,7 +1303,7 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, incident
           if (source && rides.filter(r => r.source === source && r.createdAt > time - minute * 10).length >= 12) {
             return fail('Several rides were requested recently. Try again in a few minutes.',429)
           }
-          if (rides.filter(r => !closed(r)).length >= 100 || rides.filter(r => searchesContinuously(r) || runningRental(r) || r.expiresAt + hour > time).length > 500) {
+          if (rides.filter(r => !closed(r)).length >= 100 || rides.filter(r => searchesContinuously(r) || activeTimedTrip(r) || r.expiresAt + hour > time).length > 500) {
             return fail('The fleet is busy. Please try again later.',503)
           }
           const history = body.historyToken ?? token
@@ -1346,8 +1381,8 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, incident
           if (note) ride.pickupNote = note
           if (guest) ride.guest = guest
           if (body.requirePin) ride.pinRequired = true
-          if(body.repeat!==undefined) {
-            const error=scheduleRepeat({snapshot,ride,body,time,profile,riderAccount,fail})
+          if(body.repeat!==undefined || (riderAccount && plan.when!==null)) {
+            const error=schedulePickup({snapshot,ride,body,time,profile,riderAccount,fail})
             if(error)return error
           }
           rides.push(ride)
@@ -1573,7 +1608,7 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, incident
               || (body.expectedWalletPaidCents ?? 0) !== amounts.walletPaidCents) {
               return fail('Your cancellation amount changed. Review the fee before cancelling.',409)
             }
-            if(ride.pool)leavePool(snapshot,ride,time)
+            if(ride.pool)reopened=leavePool(snapshot,ride,time)
             ride.cancellation = amounts
             ride.status = 'cancelled'
             ride.expiresAt = time
@@ -1716,12 +1751,13 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, incident
             }
             if (next === 'arrived' && ride.feeStartsAt) ride.feeStartsAt = Math.min(ride.feeStartsAt,time)
             delete ride.arrival
-            if (next === 'completed') await completeRide(ride,time,snapshot,accounts)
+            if (next === 'completed') reopened=await completeRide(ride,time,snapshot,accounts)
             else ride.status = next
             if (next === 'riding') {
-              if(ride.service?.type==='rental')delete ride.expiresAt
-              else ride.expiresAt = time + 10*hour
-              if(ride.service?.type==='rental' || isRoundTrip(ride.service))ride.service.startedAt=time
+              if(activeTimedTrip(ride)) {
+                delete ride.expiresAt
+                ride.service.startedAt=time
+              } else ride.expiresAt = time + 10*hour
             }
             if(ride.pool && (next==='arrived'||next==='riding'))advancePool(snapshot,ride,time,clearCoordination)
             if (next==='arrived') {
@@ -1737,7 +1773,8 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, incident
           }
         }
         if (closed(ride) || ride.status === 'riding') clearCoordination(ride)
-        const event=notify && (action==='create' || (action==='reject' && ride.deferredAlert)) && prepareRequest(snapshot,ride,time)
+        const event=notify && (reopened || action==='create' || (action==='reject' && ride.deferredAlert)) &&
+          prepareRequest(snapshot,reopened ?? ride,time)
         if (await write(rides,snapshot.version,snapshot)) {
           // An archived receipt commits independently from the active queue.
           // Re-read the latest aggregate on every retry so an older edit can

@@ -38,8 +38,10 @@ export function driverBidView(ride,owner,time) {
 }
 
 function eligible(snapshot,ride,owner,driver,time) {
+  // A timed admin offer reserves only its own booking. The driver remains
+  // free to take a different request until either assignment commits.
   return !!driver && canAssign(snapshot,ride,owner,driver,time) &&
-    !snapshot.rides.some(r=>(r.driverHash===owner && isLiveRide(r,time)) || pendingOffer(r,time)?.owner===owner)
+    !snapshot.rides.some(r=>r.driverHash===owner && isLiveRide(r,time))
 }
 
 function counterQuote(ride,percent,owner,office,time,bookedEarnings,withPass) {
@@ -50,6 +52,28 @@ function counterQuote(ride,percent,owner,office,time,bookedEarnings,withPass) {
   const earnings=bookedEarnings(ride.plan.vehicle,fare,ride.category)
   const preview=withPass({...ride,fare,earnings},office,owner,time)
   return {fare,earnings,netCents:earningsWithBonus(preview).netCents}
+}
+
+// Keep refreshed offers consistent with the checks made on acceptance.
+// Read one directory snapshot for all drivers, never one per proposal.
+export function pruneCounters(snapshot,rides,directory,time,bookedEarnings,withPass) {
+  const active=new Map(directory.map(d=>[d.owner,d]))
+  let changed=false
+  for(const ride of rides) {
+    const counters=validCounters(ride,time).filter(c=>{
+      const d=active.get(c.owner)
+      if(!d || d.driver.plate!==c.plate || !eligible(snapshot,ride,c.owner,d.driver,time) ||
+          !onlineFor(snapshot,c.owner,d.driver,d.sessions,time))return false
+      if(c.declined)return true
+      const {fare,netCents}=counterQuote(ride,c.bidPercent,c.owner,snapshot.office,time,bookedEarnings,withPass)
+      return fare.totalCents===c.totalCents && netCents===c.netCents
+    })
+    if(counters.length!==ride.counters.length) {
+      ride.counters=counters
+      changed=true
+    }
+  }
+  return changed
 }
 
 // Called inside dispatch's queue transaction. Counteroffers never change

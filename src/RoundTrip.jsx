@@ -48,6 +48,9 @@ export function RoundTripDetails({ride,driver}) {
     <div className="service-heading"><ArrowLeftRight size={19} aria-hidden/>Round trip · {status==='riding' ?
       waiting ? 'Waiting' : returnStartedAt ? 'Returning' : 'Outbound' : 'One driver'}</div>
     <p>Scheduled return · {pickupStamp(returnAt)}<br/><strong>{destination}</strong> → <strong>{plan.pickup.name}</strong></p>
+    {status==='riding' && service.serverNow-service.startedAt>=10*3600000 && <p role="status">
+      Your round trip is still active after 10 hours. The original travel and waiting limits still apply. Finish with the end OTP at the final destination.
+    </p>}
     {active && reservedWaitMinutes!=null && <p>{driver?'Earnings adjust':'Your fare adjusts'} at completion if driving takes fewer minutes than estimated. The category minimum applies.</p>}
     {active && !returnStartedAt && <p>{driver?'You keep':'Pay the driver'} {money(category.perMinuteCents)} per started minute of waiting at {destination}{reservedWaitMinutes!=null?' (up to '+reservedWaitMinutes+' min)':''}. Billing stops at the booked time or an earlier departure.</p>}
     {status==='riding' && !waitingSince && <p>{driver?'Mark arrival only when you reach the destination.':'Your driver will wait at the destination. The end OTP is available on the return leg.'}</p>}

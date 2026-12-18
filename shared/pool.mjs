@@ -70,6 +70,7 @@ function reset(snapshot,ride,time) {
   const {mode,revision}=ride.pool
   ride.pool={mode,revision:revision+1,seats:ride.plan.riders}
   ride.assignmentRevision=(ride.assignmentRevision??0)+1
+  delete ride.deferredAlert
   delete ride.offerDeadlines
   delete ride.manualOffer
   if(ride.status==='searching') {
@@ -84,6 +85,7 @@ function pair(a,b,time) {
     ride.pool={mode,revision:revision+1,seats:a.plan.riders+b.plan.riders,peer:other.id,leader:ride===a}
     ride.assignmentRevision=(ride.assignmentRevision??0)+1
     ride.searchStartedAt=time
+    delete ride.deferredAlert
     delete ride.offerDeadlines
     delete ride.manualOffer
   }
@@ -162,7 +164,10 @@ export function leavePool(snapshot,ride,time) {
   reset(snapshot,mate,time)
   if(mate.status==='searching' && mate.pool.mode==='public') {
     const other=candidate(snapshot,mate,time,ride)
-    if(other)pair(other,mate,time)
+    if(other) {
+      pair(other,mate,time)
+      return other
+    }
   }
 }
 

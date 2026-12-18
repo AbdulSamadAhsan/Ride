@@ -1,4 +1,4 @@
-import {isRoundTrip,outboundRoute} from '../shared/round-trip.mjs'
+import {isRoundTrip} from '../shared/round-trip.mjs'
 import {tr} from './language.mjs'
 import { useEffect, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
@@ -19,7 +19,7 @@ import { RiderCases } from './TripCases.jsx'
 import { DriverSafety } from './DriverSafety.jsx'
 import { WalletTip } from './WalletTip.jsx'
 import { RideTools } from './RideTools.jsx'
-import { cashEntry, CashChange, RiderWallet, WalletCredit, WalletPayment } from './Wallet.jsx'
+import { cashEntry, CashChange, ParcelPayment, RiderWallet, WalletCredit, WalletPayment } from './Wallet.jsx'
 import { CashTopUp, collectorLabel, visibleCashTopUp } from './CashTopUp.jsx'
 import { ReferralPanel } from './ReferralPanel.jsx'
 import { RiderPass } from './RiderPass.jsx'
@@ -203,7 +203,8 @@ export function PrintReceipt({ride,driver=false}) {
   </>
 }
 
-function PaymentNote({fare,forGuest}) {
+function PaymentNote({fare,forGuest,parcel}) {
+  if (parcel && !fare.paidAt) return <ParcelPayment className="payment-note" due={cashPortion(fare)} cashOnly={!!fare.walletPaidCents}/>
   if (forGuest && !fare.paidAt) return <p className="payment-note">
     Your passenger pays {fare.walletPaidCents ? 'the remaining cash' : 'the fare'} directly to the driver. Any cash change goes back to the passenger.
   </p>
@@ -219,7 +220,7 @@ export function RiderFare({fare,forGuest,ride}) {
     <TimeSummary fare={fare}/>
     {ride?.split && <SplitReceipt ride={ride}/>}
     <WalletPayment fare={fare}/>
-    {(!ride?.split || fare.paidAt) && <PaymentNote fare={fare} forGuest={forGuest}/>}
+    {(!ride?.split || fare.paidAt) && <PaymentNote fare={fare} forGuest={forGuest} parcel={ride?.service?.type==='parcel'}/>}
     {!!fare.loyaltyCents && <p className="history-credit">Loyalty credit to wallet <b>+{money(fare.loyaltyCents)}</b></p>}
     {!!fare.referralRewardCents && <p className="payment-note">Your referrer received {money(fare.referralRewardCents)} from Roam.</p>}
     <WalletCredit fare={fare} driver={false}/>
@@ -333,7 +334,7 @@ export function ReceiptDialog({ride,driver,close,back,onUpdate,rebook,riderAcces
         {guestChange ? <PassengerTransfer amountCents={guestChange} disabled={busy} confirmed={returned}
           onConfirm={change=>{setReturned(change);setError('')}}/> :
           entry.credit && entry.amount ? <p className="note">Confirm you received {money(entry.amount)} and the rider agreed to put {money(entry.credit)} in their wallet. This is a final credit. The fleet handles settlement.</p>
-          : cash === undefined && <p className="note">Confirm only after receiving {money(due)}{fare.walletPaidCents ? ' in cash' : ''} from the {ride.guest ? 'passenger' : 'rider'}. This records the payment for both of you.</p>}
+          : cash === undefined && <p className="note">Confirm only after receiving {money(due)}{fare.walletPaidCents ? ' in cash' : ''} from the {ride.service?.type==='parcel' ? 'recipient' : ride.guest ? 'passenger' : 'rider'}. This records the payment for both of you.</p>}
         {error && <p className="error" role="alert">{error}{passengerChange && ' If you already sent the change, retry only the collection confirmation.'}</p>}
         <button className="primary" disabled={busy || !ready} onClick={collect}>
           {busy ? <><LoaderCircle size={19} className="spin"/>Recording…</> : <>{tr('Confirm collection')} <Check size={18}/></>}
@@ -341,7 +342,7 @@ export function ReceiptDialog({ride,driver,close,back,onUpdate,rebook,riderAcces
       </> : <>
         {fare && <>
           {differentPayment && <p className="error" role="alert">This payment was already recorded with different details. Check the receipt before returning any change.</p>}
-          {((!driver && !ride.split) || fare.paidAt) && <PaymentNote fare={fare} forGuest={!!ride.guest}/>}
+          {((!driver && !ride.split) || fare.paidAt) && <PaymentNote fare={fare} forGuest={!!ride.guest} parcel={ride.service?.type==='parcel'}/>}
           <WalletCredit fare={fare} driver={!!driver}/>
           <PassengerChangeReceipt fare={fare}/>
           <CashTopUp ride={ride} driver={driver} access={riderAccess} onUpdate={onUpdate}/>
@@ -358,7 +359,7 @@ export function ReceiptDialog({ride,driver,close,back,onUpdate,rebook,riderAcces
           <button className="primary" onClick={()=>setConfirm(true)}><Banknote size={21}/>{tr('Collect fare')}</button>
           <button className="later" onClick={close}>Later</button>
         </> : !driver && rebook ? <>
-          <button className="primary" onClick={()=>rebook(isRoundTrip(ride.service)?{...outboundRoute(ride.plan),roundTrip:true,when:null}:{...ride.plan,when:null})}><RotateCcw size={18}/>{tr('Book again')}</button>
+          <button className="primary" onClick={()=>rebook(ride)}><RotateCcw size={18}/>{tr('Book again')}</button>
           <button className="later" onClick={close}>{tr('Done')}</button>
         </> : <button className="primary" onClick={close}>{tr('Done')} <Check size={18}/></button>}
       </>}

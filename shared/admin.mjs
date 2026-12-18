@@ -5,15 +5,16 @@ import {filterAvailability} from './matching.mjs'
 import {cashEligible,refundableFare,transferView} from './top-ups.mjs'
 import {cashCollector,withTips} from './totals.mjs'
 import {driverFunds} from './funds.mjs'
-import {isLiveRide} from './customer.mjs'
+import {expiredRideTime,isLiveRide} from './customer.mjs'
 import {driverReportView,fleetDriverId,label} from './driver-safety.mjs'
 import {defaultCatalog,normalizeCatalog} from './catalog.mjs'
 
 // Explicit projections isolate the dashboard from new dispatch fields.
 function trip(ride, driverId, now) {
-  const {id,createdAt,expiresAt,plan,fare,earnings} = ride
+  const {id,createdAt,plan,fare,earnings} = ride
   const closed = ['expired','cancelled','completed'].includes(ride.status)
   const status = !closed && !isLiveRide(ride,now) ? 'expired' : ride.status
+  const expiresAt = status==='expired' ? expiredRideTime(ride) : ride.expiresAt
   const totalCents = fare?.totalCents ?? 0
   const roundTrip=returnSchedule(ride.service)
   const adjustment=status==='completed' && roundTrip && fare?.roundTripAdjustment

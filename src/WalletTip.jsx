@@ -44,7 +44,7 @@ export function BookingTip({plan,disabled}) {
     </p>
     {percent===100 ? <p>{tr('Your driver gets the full tip.')}</p>
       : <TipSplit amount={amount} share={share} percent={percent}/>}
-    {forGuest && !!amount && <p>{tr('The passenger pays any amount your wallet doesn’t cover, including the tip.')}</p>}
+    {forGuest && !plan.split.enabled && !!amount && <p>{tr('The passenger pays any amount your wallet doesn’t cover, including the tip.')}</p>}
   </section>
 }
 

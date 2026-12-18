@@ -2,13 +2,15 @@ import {createHash, randomBytes} from 'node:crypto'
 import {mobileRecipient,bankRecipient} from './change-recipient.mjs'
 import {maxCashCents} from './totals.mjs'
 import {tripFareCents} from './customer.mjs'
+import {asciiDigits} from './phone.mjs'
 
 const methods=['easypaisa','jazzcash','bank']
 const label=value=>typeof value==='string' && value.trim().length<=80 && !/[\x00-\x1f\x7f-\x9f]/.test(value) ? value.trim() : ''
 export const validAmount=amount=>Number.isSafeInteger(amount) && amount>0 && amount<=maxCashCents
 export const cashEligible=ride=>ride?.status==='completed' && !!ride.fare?.paidAt && !!ride.driverHash && !ride.guest
 export const validCollector=value=>value==='driver' || value==='company'
-const refKey=value=>value.toLowerCase().replace(/[ ._/-]/g,'')
+// Use the same receipt identity for submissions and company confirmation.
+export const refKey=value=>asciiDigits(value).toLowerCase().replace(/[\s._/\p{Dash_Punctuation}]/gu,'')
 
 // Salaries, weekly awards and reimbursements are settled externally. Their
 // references are consumed across both payment methods, even when no payment
@@ -65,7 +67,9 @@ export function transferView(office,profile,now=Date.now()) {
   if(profile) {
     const expired=entries.filter(t=>t.method==='bus' && now>t.autoRefundAt)
     for(const debit of expired)entries.push(busRefund(debit,debit.autoRefundAt))
-    if(entries.some(t=>t.method==='busRefund'))entries.sort((a,b)=>b.createdAt-a.createdAt)
+    // Earlier pass purchases were appended. Sort the rider's copy only,
+    // keeping historical entries and the original ledger order intact.
+    entries.sort((a,b)=>b.createdAt-a.createdAt)
   }
   return {topUpAccounts:office.topUpAccounts,topUps:entries.map(t=>topUpView(t,!profile))}
 }
@@ -201,7 +205,8 @@ export function updateTransfers(book,body,profile,time) {
   const reference=typeof body.reference==='string' ? body.reference.trim() : ''
   if (!/^[a-z0-9 ._/-]{3,64}$/i.test(reference) || !refKey(reference) || /^www\./i.test(reference) || /[\r\n\t]/.test(body.reference))
     return invalid('Check the transfer reference.')
-  if (entries.some(t=>t.method===method && refKey(t.reference)===refKey(reference) && t.status!=='rejected'))
+  if ((method==='bank' && bankReferenceUsed(book,reference)) ||
+      entries.some(t=>t.method===method && refKey(t.reference)===refKey(reference) && t.status!=='rejected'))
     return conflict('This reference was already submitted. Check your top-up history.')
   if (entries.filter(t=>t.profile===profile && t.status==='pending').length>=10)
     return conflict('Wait for the fleet to review your pending top-ups before submitting more.')

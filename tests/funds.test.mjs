@@ -175,3 +175,38 @@ test('simultaneous remittances cannot overpay, and a rejection restores the avai
   assert.deepEqual(retry.map(p=>p.status).sort(),[200,409])
   assert.equal((await funds()).balanceCents,0)
 })
+
+test('one receipt reserves funds once, even when retyped or corrected after rejection',async()=>{
+  for (const method of ['cash','transfer']) {
+    const {pay,review,funds}=ledger()
+    const initial=await funds()
+    const submit=(reference,amountCents=2000)=>pay({method,amountCents,reference})
+    assert.equal((await submit(' .-/ ')).status,400)
+    // Both submissions fit the available balance, so the reference check
+    // must hold after a concurrent queue write is retried.
+    assert.ok(initial.availableCents>=4000)
+    const responses=await Promise.all([submit('Bank-123456'),submit('BANK 123456')])
+    assert.deepEqual(responses.map(r=>r.status).sort(),[200,409])
+    const pending=await funds()
+    assert.equal(pending.pendingCents,2000)
+    assert.equal(pending.availableCents,initial.availableCents-2000)
+    // Copying a Pakistani receipt can introduce Urdu numerals, a
+    // nonbreaking dash or a nonbreaking space instead of ASCII.
+    assert.equal((await submit('Bank\u2011۱۲۳۴۵۶')).status,409)
+    assert.equal((await submit('Bank\u00a0123456')).status,409)
+    const [original]=pending.payments
+    assert.equal((await review(original.id,'rejected')).status,200)
+    const corrected=await submit(original.reference,2200)
+    assert.equal(corrected.status,200)
+    assert.equal(corrected.result.pendingCents,2200)
+    const replacement=corrected.result.payments.find(p=>p.status==='pending')
+    assert.notEqual(replacement.id,original.id)
+    assert.equal((await review(replacement.id,'confirmed')).status,200)
+    assert.equal((await submit('bank_123.456')).status,409)
+    assert.equal((await submit('Bank ١٢٣٤٥٦')).status,409)
+    const final=await funds()
+    assert.equal(final.balanceCents,initial.balanceCents-2200)
+    assert.equal(final.payments.length,2)
+    assert.equal(final.payments.find(p=>p.id===original.id).status,'rejected')
+  }
+})

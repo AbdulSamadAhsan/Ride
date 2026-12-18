@@ -6,7 +6,7 @@ import {tripFareCents} from './customer.mjs'
 import {driverFunds} from './funds.mjs'
 import {asciiDigits} from './phone.mjs'
 import {driverPassView,requestPass,reviewPass} from './passes.mjs'
-import {bankReferenceUsed,cashReferenceUsed,cashEligible,refundableFare,refundRide,updateTransfers,validAmount,validCollector} from './top-ups.mjs'
+import {bankReferenceUsed,cashReferenceUsed,cashEligible,refKey,refundableFare,refundRide,updateTransfers,validAmount,validCollector} from './top-ups.mjs'
 import {withRewards} from './rewards.mjs'
 import {adminOverview} from './admin.mjs'
 import {groupActions,riderGroups} from './groups.mjs'
@@ -298,7 +298,12 @@ export async function handleOffice({body,owner,profile,driver,staffRole,read,wri
       if (!['cash','transfer'].includes(method) || !text(reference,3,80) || /[\r\n\t]/.test(reference)) {
         return fail('Choose a payment method and enter a receipt or transfer reference.')
       }
-      if (current.payments.some(p=>p.reference.toLowerCase()===reference.trim().toLowerCase())) {
+      const receiptKey=refKey(reference.trim())
+      if (!receiptKey) return fail('Enter a valid receipt or transfer reference.')
+      // A rejection releases the reservation. Keep the original decision in
+      // history so a correction with the real receipt can be reviewed again.
+      const confirmed=method==='transfer' ? bankReferenceUsed(book,reference) : cashReferenceUsed(book,reference)
+      if (confirmed || current.payments.some(p=>p.status!=='rejected' && refKey(p.reference)===receiptKey)) {
         return fail('This payment reference was already submitted. Check your payment history.',409)
       }
       if (!Number.isSafeInteger(amountCents) || amountCents<=0 || amountCents>maxCashCents || amountCents>current.availableCents) {

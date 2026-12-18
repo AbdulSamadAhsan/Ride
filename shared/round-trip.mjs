@@ -1,7 +1,7 @@
 import {estimateTrip,maxKm,maxStops,routePoints,validRoute} from './fare.mjs'
 
 const minute = 60_000
-// Dispatch expires trips ten hours after starting. Leave an hour for delays.
+// Limit the itinerary at booking. Delays must not expire a started trip.
 const maxDuration = 9 * 60 * minute
 export const roundTripStops = maxStops - 1
 export const isRoundTrip = service => service?.type === 'roundTrip'

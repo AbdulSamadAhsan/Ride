@@ -45,7 +45,11 @@ function statement(pay,current,amounts) {
   let salaryCents=0,priorDueCents=0
   // Reconstruct recurring salaries by month, including months with no
   // departures. No cron job or dashboard visit is needed to accrue pay.
-  for(let period=pay?.started??current;period<=current;period=nextMonth(period)) {
+  // Earlier ticket collections remain visible even when payroll starts later.
+  // Only a saved salary or a rate frozen at boarding can create earnings.
+  let first=pay?.started??current
+  for(const period of amounts?.keys()??[])if(period<first)first=period
+  for(let period=first;period<=current;period=nextMonth(period)) {
     salaryCents=pay?.salaries[period]??salaryCents
     const {collectedCents=0,commissionCents=0}=amounts?.get(period)??{}
     const paidCents=paid.get(period)??0

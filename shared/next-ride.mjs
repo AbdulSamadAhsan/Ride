@@ -1,3 +1,4 @@
+import {changingDriver} from './fleet-guard.mjs'
 import {isLiveRide,graceMs} from './customer.mjs'
 import {earningsWithBonus} from './rewards.mjs'
 import {isDriverBlocked} from './driver-safety.mjs'
@@ -30,6 +31,7 @@ function release(ride,time) {
   const {owner}=ride.nextRide
   ride.rejectedBy=[...(ride.rejectedBy??[]),owner]
   delete ride.nextRide
+  delete ride.deferredAlert
   delete ride.offerDeadlines
   ride.searchStartedAt=time
   delete ride.expiresAt
@@ -65,7 +67,7 @@ export async function nextAction({snapshot,current,ride,driver,owner,body,time,c
   if(body.expectedNetCents!==undefined && body.expectedNetCents!==earningsWithBonus(preview).netCents)
     return fail('Your earnings changed. Review the updated offer.',409)
   const {driverScore,category,earnings,priorTerms}=preview
-  // A rental has no automatic end. Keep the next rider's reservation bounded.
+  // A timed trip has no automatic end. Keep the next rider's reservation bounded.
   ride.nextRide={owner,afterId:current.id,until:current.expiresAt??time+10*hour,driver:preview.driver,
     driverScore,category,earnings,priorTerms}
   ride.assignmentRevision=(ride.assignmentRevision??0)+1
@@ -84,11 +86,11 @@ export async function resolveNext(snapshot,completed,time,accounts) {
     // A failed directory lookup must never strand a rider at drop-off.
     try { active=await accounts.activeDriver(owner) } catch { active=undefined }
   }
-  if(owner!==completed.driverHash || !active || active.plate!==driver.plate || active.vehicle!==driver.vehicle ||
+  if(owner!==completed.driverHash || changingDriver(snapshot,owner,time) || !active || active.plate!==driver.plate || active.vehicle!==driver.vehicle ||
       isDriverBlocked(snapshot.office,ride,owner) || snapshot.rides.some(r=>r.driverHash===owner &&
         ['accepted','arrived','riding'].includes(r.status) && isLiveRide(r,time))) {
     release(ride,time)
-    return
+    return ride
   }
   delete ride.nextRide
   delete ride.searchStartedAt

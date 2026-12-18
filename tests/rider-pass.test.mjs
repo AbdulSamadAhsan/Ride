@@ -109,3 +109,25 @@ test('reserved or unconfirmed wallet funds cannot pay for a monthly pass',async(
   await f.send({...buy,expectedBalanceCents:0},409)
   assert.equal(f.state().office.topUps.length,2)
 })
+
+test('new and historical pass purchases appear before older transactions without moving stored receipts',async()=>{
+  const f=fixture()
+  const entries=f.state().office.topUps
+  // Include enough older transactions to fill the first wallet page.
+  for(let i=1;i<=5;i++) entries.push({...entries[1],id:secret(),createdAt:entries[1].createdAt-i})
+  await f.send(buy)
+  const history=async()=>(await f.send({action:'riderHistory',walletOnly:true})).topUps
+  assert.equal((await history())[0].method,'riderPass')
+  const ledger=f.state().office.topUps
+  // Older releases appended pass debits to the end of the ledger.
+  const debit=ledger.shift()
+  debit.createdAt++
+  ledger.push(debit)
+  f.advance(1)
+  const original=structuredClone(ledger)
+  const firstPage=(await history()).slice(0,5)
+  assert.equal(firstPage[0].id,debit.id)
+  assert.equal(firstPage[0].amountCents,-buy.amountCents)
+  assert.deepEqual(f.state().office.topUps,original)
+  assert.equal((await f.wallet()).walletBalanceCents,10000)
+})
