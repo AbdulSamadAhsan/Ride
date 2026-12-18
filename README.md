@@ -22,7 +22,7 @@ Saving a plan, downloading a calendar reminder or opening Google Maps does not s
 
 ## Driver scheduling, safety and payments
 
-The [driver guide](FEATURES.md#drivers) covers **My shifts**, offline trip updates, no-show reporting, accident photos, weekly challenges and reimbursements. [Owner settings](FEATURES.md#admins) include [Driver rewards](https://roam-fleet-admin.vercel.app/#driver-rewards), [Accident reports](https://roam-fleet-admin.vercel.app/#accident-reports) and [Bus payroll](https://roam-fleet-admin.vercel.app/#bus-payroll). All new financial programs start unconfigured. The owner records payments made outside Roam. No new payment processor or data migration is required.
+The [driver guide](FEATURES.md#drivers) covers **My shifts**, offline trip updates, no-show reporting, accident photos, daily and weekly challenges by ride category and reimbursements. [Owner settings](FEATURES.md#admins) include [Driver rewards](https://roam-fleet-admin.vercel.app/#driver-rewards), [Accident reports](https://roam-fleet-admin.vercel.app/#accident-reports) and [Bus payroll](https://roam-fleet-admin.vercel.app/#bus-payroll). All new financial programs start unconfigured. The owner records payments made outside Roam. No new payment processor or data migration is required.
 
 Accident photos use encrypted objects under `driver-documents/pk/incidents/` and require the existing private Blob credentials even when the dispatch ledger uses PostgreSQL. Use the updated [backup procedure](scripts/backup/README.md) to include these photos. Limit access to both storage systems and their backups.
 

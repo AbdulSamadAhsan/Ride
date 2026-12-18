@@ -274,6 +274,7 @@ test('the guide directs drivers to the new dashboard controls and explains rider
   for(const [question,answer] of [
     ['What is my bus salary?',/Bus pay/],['Can I plan shifts?',/My shifts/],
     ['How do I submit parking fees?',/Tolls & parking/],['Weekly challenges?',/paid ride target/],
+    ['How do I claim my daily bonus?',/Challenges & expenses.*booked category.*midnight PKT/],
     ['Offline sync for my trip?',/Saved on this device/],['How to report an accident?',/emergency services.*Report accident/],
   ])assert.match((await send({...driver,question})).data.answer,answer)
   assert.match((await send({...rider,question:'Why do I owe a no-show fee?'})).data.answer,/cancellation fee.*wallet/)

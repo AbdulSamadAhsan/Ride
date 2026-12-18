@@ -4,12 +4,14 @@ import {randomBytes} from 'node:crypto'
 import {makeDispatch} from '../api/dispatch.mjs'
 import {adminGateway} from '../admin/api/admin.mjs'
 import {bankReferenceUsed,cashReferenceUsed} from '../shared/top-ups.mjs'
+import {defaultCatalog} from '../shared/catalog.mjs'
 
 const hex=(size=32)=>randomBytes(size).toString('hex')
 const monday=Date.parse('2026-12-14T00:00:00+05:00')
-const week=7*86400000
+const day=86400000,week=7*day
 const request=body=>new Request('https://test.example/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
 const plan={revision:0,enabled:true,target:2,minRating:4.5,amountCents:50_000}
+const daily={vehicle:0,period:'day',periodStart:monday,amountCents:12500}
 
 function setup() {
   const key=hex(),adminKey=hex(),staffKey=hex()
@@ -38,7 +40,7 @@ function setup() {
     async read(writing,{action}) {
       const history=['driverHistory','adminOverview'].includes(action)
       assert.ok(!writing || !history)
-      return structuredClone({writing,version,office,rides:history?[...hot,...archive]:hot,archives:[{ids:archive.map(r=>r.id)}]})
+      return structuredClone({writing,version,office,catalog:state.catalog,rides:history?[...hot,...archive]:hot,archives:[{ids:archive.map(r=>r.id)}]})
     },
     async write(rides,expected,snapshot) {
       assert.equal(snapshot.writing,true)
@@ -62,6 +64,9 @@ function setup() {
   return {a,b,key,adminKey,staffKey,otherHash,admin,dispatch,receipt,archive,state,office:()=>office,
     time:t=>now=t,now:()=>now,save:fields=>admin('saveWeeklyChallenge',{...plan,...fields}),
     claim:(weekStart=monday)=>dispatch('claimWeeklyReward',{weekStart,amountCents:9999999}),
+    saveCategory:fields=>admin('saveCategoryChallenge',{...daily,revision:0,catalogRevision:0,enabled:true,target:1,...fields}),
+    claimCategory:fields=>dispatch('claimCategoryReward',{...daily,...fields}),
+    paid:(vehicle,at=now,fields={},list)=>receipt(at,5,{plan:{vehicle},...fields},list),
     submit:(ride,fields={})=>dispatch('submitDriverExpense',{rideId:ride.id,amountCents:28000,kind:'toll',reference:'T-784',...fields}),
     review:({id,amountCents},fields={})=>admin('reviewDriverExpense',{id,amountCents,decision:'approved',...fields}),
     pay:({id,amountCents},reference='OUT-007',fields={})=>admin('payDriverReward',{id,amountCents,reference,...fields})}
@@ -212,4 +217,196 @@ test('company payment references cannot also settle other payroll, transfer or c
   await f.review(item)
   for (const ref of ['bus-pay','BANK_01/01','cash-001'])assert.equal((await f.pay(item,ref)).status,409)
   assert.equal((await f.pay(item)).status,200)
+})
+
+test('only the owner can start category targets, with validated settings and current revisions',async()=>{
+  const f=setup()
+  const {categoryTargets,categoryRevision,catalogRevision}= (await f.admin()).data
+  assert.equal(categoryRevision,0)
+  assert.equal(catalogRevision,0)
+  assert.deepEqual(categoryTargets.map(c=>c.title),defaultCatalog.categories.map(c=>c.title))
+  assert.ok(categoryTargets.every(c=>!c.day.enabled&&!c.week.enabled))
+  assert.deepEqual((await f.dispatch()).data.categoryChallenges,[])
+  assert.equal((await f.saveCategory({key:f.staffKey})).status,403)
+  assert.equal((await f.dispatch('saveCategoryChallenge')).status,401)
+  assert.equal((await f.admin('claimCategoryReward')).status,400)
+  for (const fields of [{period:'month'},{vehicle:99},{vehicle:-1},{vehicle:'0'},{enabled:'yes'},
+    {target:0},{target:1001},{target:1.5},{amountCents:0},{amountCents:10_000_001},{amountCents:1.2},{amountCents:'100'}])
+    assert.equal((await f.saveCategory(fields)).status,400)
+  for (const fields of [{periodStart:monday-day},{revision:1},{catalogRevision:1}])
+    assert.equal((await f.saveCategory(fields)).status,409)
+  const concurrent=await Promise.all([f.saveCategory(),f.saveCategory()])
+  assert.deepEqual(concurrent.map(r=>r.status).sort(),[200,409])
+  const saved=concurrent.find(r=>r.status===200).data
+  assert.equal(saved.categoryRevision,1)
+  assert.equal(saved.revision,0)
+  const row=saved.categoryTargets.find(c=>c.vehicle===0)
+  assert.equal(row.day.startsAt,f.now())
+  assert.equal(row.day.periodEnd,monday+day)
+  assert.equal(row.week.enabled,false)
+  assert.deepEqual(f.office().audit.map(r=>r.action),['saveCategoryChallenge'])
+})
+
+test('category eligibility follows the paid booking, including archives, and excludes pre-activation and other drivers',async()=>{
+  const f=setup(),at=f.now()
+  f.paid(0,at-1)
+  await f.saveCategory({target:2})
+  f.paid(0,at,{},f.archive)
+  f.paid(1)
+  f.paid(0,at,{fare:{}})
+  f.paid(0,at,{status:'cancelled'})
+  f.paid(0,at,{driverHash:f.otherHash})
+  f.paid(0,at+1)
+  const [progress]=(await f.dispatch()).data.categoryChallenges
+  assert.equal(progress.count,1)
+  assert.equal(progress.eligible,false)
+  assert.equal((await f.claimCategory()).status,409)
+  f.time(at+1)
+  assert.equal((await f.claimCategory({token:f.b})).status,409)
+  assert.equal((await f.claimCategory({amountCents:1})).status,409)
+  assert.equal((await f.claimCategory({vehicle:1})).status,409)
+  f.state.suspended=true
+  assert.equal((await f.claimCategory()).status,403)
+  f.state.suspended=false
+  f.state.busOnly=true
+  assert.equal((await f.claimCategory()).status,403)
+  f.state.busOnly=false
+  const both=await Promise.all([f.claimCategory(),f.claimCategory()])
+  assert.deepEqual(both.map(r=>r.status).sort(),[200,409])
+  const {items:[award],categoryChallenges:[goal]}=both.find(r=>r.status===200).data
+  assert.equal(goal.claimed,true)
+  assert.equal(goal.eligible,false)
+  assert.equal(award.kind,'category')
+  assert.equal(award.status,'approved')
+  assert.equal(award.categoryTitle,'Standard')
+  assert.equal(award.periodEnd,monday+day)
+  assert.equal(award.count,2)
+  assert.equal(award.target,2)
+  assert.equal(award.amountCents,daily.amountCents)
+  assert.deepEqual((await f.dispatch('driverRewards',{token:f.b})).data.items,[])
+})
+
+test('daily and weekly bonuses stack across categories and with the separate fleet challenge',async()=>{
+  const f=setup()
+  await f.saveCategory()
+  await f.saveCategory({revision:1,period:'week',amountCents:80000})
+  await f.saveCategory({revision:2,vehicle:4,amountCents:6000})
+  await f.save({target:2})
+  f.paid(0)
+  f.paid(4)
+  const funds=(await f.dispatch('driverFunds')).data
+  const awards=await Promise.all([f.claim(),f.claimCategory(),f.claimCategory({period:'week',amountCents:80000}),
+    f.claimCategory({vehicle:4,amountCents:6000})])
+  assert.ok(awards.every(r=>r.status===200))
+  const {items}= (await f.admin()).data
+  assert.equal(items.length,4)
+  assert.equal(items.filter(i=>i.kind==='weekly').length,1)
+  const dailyAward=items.find(i=>i.vehicle===0&&i.period==='day')
+  const bikeAward=items.find(i=>i.vehicle===4)
+  assert.equal(bikeAward.categoryTitle,'Bike')
+  assert.equal((await f.review(bikeAward)).status,409)
+  assert.equal((await f.pay(bikeAward)).status,200)
+  assert.equal((await f.pay(dailyAward,'out_007')).status,409)
+  assert.equal((await f.pay(dailyAward,'DAY-123')).status,200)
+  assert.deepEqual((await f.dispatch('driverFunds')).data,funds)
+  assert.equal((await f.claimCategory()).status,409)
+  assert.equal((await f.claim()).status,409)
+})
+
+test('daily targets reset at midnight and weekly targets on Monday in Pakistan, with past rewards still claimable',async()=>{
+  const f=setup()
+  await f.saveCategory()
+  await f.saveCategory({period:'week',target:2,revision:1})
+  f.paid(0,monday+day-1)
+  f.time(monday+day)
+  assert.equal((await f.saveCategory({revision:2})).status,409)
+  const progress=async()=> (await f.dispatch()).data.categoryChallenges
+  const tuesday=await progress()
+  assert.equal(tuesday.find(c=>c.period==='week').count,1)
+  assert.equal(tuesday.find(c=>c.periodStart===monday+day).count,0)
+  f.paid(0,monday+week-1,{},f.archive)
+  f.time(monday+week)
+  f.paid(0)
+  const next=await progress()
+  const current=next.filter(c=>c.periodStart===monday+week)
+  assert.equal(current.length,2)
+  assert.ok(current.every(c=>c.count===1&&c.startsAt===monday+week))
+  assert.equal(current.find(c=>c.period==='week').eligible,false)
+  assert.equal((await f.claimCategory()).status,200)
+  assert.equal((await f.claimCategory({period:'week'})).status,200)
+  assert.equal((await f.claimCategory({periodStart:monday+week-day})).status,200)
+  assert.equal((await f.claimCategory({periodStart:monday+week})).status,200)
+  assert.equal((await f.claimCategory({period:'week',periodStart:monday+week})).status,409)
+})
+
+test('edits restart only unearned progress for that goal and preserve earned, disabled and paid rewards',async()=>{
+  const f=setup(),at=f.now()
+  await f.saveCategory({target:2})
+  await f.saveCategory({period:'week',target:2,revision:1})
+  f.paid(0)
+  f.paid(0,at,{driverHash:f.otherHash})
+  f.paid(0,at,{driverHash:f.otherHash})
+  f.time(at+1)
+  await f.saveCategory({revision:2,amountCents:3500})
+  const {categoryChallenges}= (await f.dispatch()).data
+  assert.equal(categoryChallenges.find(c=>c.period==='day').count,0)
+  assert.equal(categoryChallenges.find(c=>c.period==='week').count,1)
+  f.paid(0)
+  f.paid(0,at+1,{driverHash:f.otherHash})
+  f.time(at+2)
+  await f.saveCategory({revision:3,enabled:false})
+  assert.equal((await f.claimCategory({token:f.b})).status,200)
+  assert.equal((await f.claimCategory({token:f.b,amountCents:3500})).status,409)
+  const {items:[award]}=(await f.claimCategory({amountCents:3500})).data
+  assert.equal(award.amountCents,3500)
+  assert.equal((await f.pay(award)).status,200)
+  f.time(at+3)
+  await f.saveCategory({revision:4,amountCents:4000})
+  f.paid(0)
+  assert.equal((await f.claimCategory({amountCents:4000})).status,409)
+  assert.equal((await f.claimCategory({period:'week'})).status,200)
+  assert.equal((await f.admin()).data.items.find(i=>i.id===award.id).status,'paid')
+})
+
+test('payment order breaks timestamp ties and the first earned bonus survives a second qualification',async()=>{
+  const f=setup()
+  f.paid(0)
+  await f.saveCategory({target:2})
+  f.paid(0)
+  assert.equal((await f.dispatch()).data.categoryChallenges[0].count,1)
+  assert.equal((await f.saveCategory({revision:1,target:2})).status,409)
+  f.paid(0)
+  assert.equal((await f.saveCategory({revision:1,target:1,amountCents:30000})).status,200)
+  f.paid(0)
+  const {categoryChallenges:goals}= (await f.dispatch()).data
+  assert.equal(goals.length,1)
+  assert.equal(goals[0].count,2)
+  assert.equal(goals[0].amountCents,daily.amountCents)
+  assert.equal((await f.claimCategory({amountCents:30000})).status,409)
+  assert.equal((await f.claimCategory()).status,200)
+  assert.equal((await f.claimCategory({amountCents:30000})).status,409)
+})
+
+test('custom categories retain a separate target from their vehicle template and preserve receipt labels',async()=>{
+  const f=setup()
+  const custom={...defaultCatalog.categories[0],id:6,title:'City Mini'}
+  f.state.catalog={revision:8,categories:[...defaultCatalog.categories,custom]}
+  const fields={vehicle:6,catalogRevision:8}
+  const {data}=await f.saveCategory(fields)
+  assert.equal(data.categoryTargets.find(c=>c.vehicle===6).day.enabled,true)
+  f.paid(0)
+  assert.equal((await f.claimCategory({vehicle:6})).status,409)
+  f.paid(6)
+  const {data:{items:[award]}}=await f.claimCategory({vehicle:6})
+  assert.equal(award.categoryTitle,'City Mini')
+  custom.title='City Plus'
+  f.state.catalog.revision++
+  assert.equal((await f.saveCategory({...fields,revision:1,target:2})).status,409)
+  assert.equal((await f.admin()).data.items[0].categoryTitle,'City Mini')
+  f.time(monday+day)
+  f.paid(6)
+  const renamed=await f.claimCategory({vehicle:6,periodStart:monday+day})
+  assert.equal(renamed.status,200)
+  assert.equal(renamed.data.items[0].categoryTitle,'City Plus')
+  assert.equal(renamed.data.items[1].categoryTitle,'City Mini')
 })

@@ -27,7 +27,7 @@ function guide(role,question) {
     ...(role==='driver'?[
       [/report (?:a |the |my |an )?(?:passenger|rider|customer)|passenger reports?|problematic passenger/i,/report a passenger/],
       [/\b(?:tolls?|parking|reimbursement)\b/i,/claim tolls and parking/],
-      [/weekly (?:challenge|reward|target)|performance reward/i,/weekly challenges/],
+      [/(?:daily|weekly|category|performance) (?:ride )?(?:challenge|reward|target|bonus)|(?:paid )?ride target/i,/weekly challenges/],
       [/\bshifts?\b/i,/plan driver shifts/],
       [/bus (?:driver )?(?:salary|commission|pay)|salary/i,/my bus pay/],
       [/offline (?:sync|trip|ride)|sync.*(?:ride|trip)|trip.*offline|lost connection/i,/trip goes offline/],

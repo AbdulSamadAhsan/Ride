@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ChevronRight, CircleAlert, Pencil, RefreshCw, Search, SquareCheck, Trophy } from 'lucide-react'
 import { parseCashCents } from '../../shared/totals.mjs'
 import { AccessError, driverRewards } from './client.js'
+import { CategoryEditor, CategoryTargets, categoryTargetTitle } from './CategoryChallenges.jsx'
 import { Dialog } from './Dialog.jsx'
 import { matches, money, ref, shortDay, stamp, time } from './model.js'
 import './driver-rewards.css'
@@ -11,7 +12,10 @@ const statuses={pending:'In review',approved:'To pay',paid:'Paid',rejected:'Reje
 const tones={pending:'pending',approved:'accepted',paid:'confirmed',rejected:'rejected'}
 const priority={pending:0,approved:1,paid:2,rejected:2}
 const driver=item=>item.driverName+' · '+ref(item.driverId)
-const title=item=>types[item.kind]+(item.rideId?' · Ride '+ref(item.rideId):' · Week of '+shortDay(item.weekStart))
+function title(item) {
+  if(item.kind==='category')return item.categoryTitle+(item.period==='day'?' · Daily bonus · ':' · Weekly bonus · Week of ')+shortDay(item.periodStart)
+  return types[item.kind]+(item.rideId?' · Ride '+ref(item.rideId):' · Week of '+shortDay(item.weekStart))
+}
 
 function Week({label,plan}) {
   return <div>
@@ -87,7 +91,7 @@ function RewardReview({item,busy,save}) {
       {item.plate&&<div><dt>Vehicle</dt><dd>{item.plate}</dd></div>}
       {item.reference&&<div><dt>Receipt</dt><dd>{item.reference}</dd></div>}
       {item.note&&<div><dt>Driver note</dt><dd>{item.note}</dd></div>}
-      {item.kind==='weekly'&&<div><dt>Paid rides</dt><dd>{item.count} of {item.target}</dd></div>}
+      {(item.kind==='weekly'||item.kind==='category')&&<div><dt>Paid rides</dt><dd>{item.count} of {item.target}</dd></div>}
       {item.kind==='weekly'&&item.avgRating!=null&&<div><dt>Average rating</dt><dd>{item.avgRating.toFixed(2)}
         {item.minRating>0&&' · '+item.minRating.toFixed(1)+' required'}</dd></div>}
       {item.reviewedAt&&<div><dt>Reviewed</dt><dd>{stamp(item.reviewedAt)}</dd></div>}
@@ -139,7 +143,7 @@ function Claims({items,select}) {
         </option>)}
       </select>
     </div>
-    {!shown.length&&<div className="empty">{items.length?'No matching claims.':'Weekly rewards and toll or parking requests will appear here.'}</div>}
+    {!shown.length&&<div className="empty">{items.length?'No matching claims.':'Driver rewards and toll or parking requests will appear here.'}</div>}
     {shown.map(item=><button key={item.id} className="rewards-item" type="button" onClick={()=>select(item)} aria-haspopup="dialog">
       <span><b>{item.driverName}</b><small>{ref(item.driverId)}{item.plate?' · '+item.plate:''}</small></span>
       <span>{title(item)}<small>{stamp(item.createdAt)}</small></span>
@@ -195,7 +199,7 @@ export default function DriverRewards({access,logout}) {
   const editor=active==='editor'
   return <div className="rewards-office">
     <header className="heading">
-      <div><h1>Driver rewards</h1><p>Set weekly challenges and review toll and parking expenses. Pay drivers separately.</p></div>
+      <div><h1>Driver rewards</h1><p>Set fleet and category targets and review expenses. Pay drivers separately.</p></div>
       <div className="sync">
         {feed&&<span className={error?'stale':''}>{error?'Last update':'Updated'} {time(feed.now)} PKT</span>}
         <button className="icon" type="button" aria-label="Refresh rewards" disabled={busy} onClick={()=>send()}>
@@ -219,11 +223,13 @@ export default function DriverRewards({access,logout}) {
           <Week label="Next week" plan={feed.next}/>
         </div>
       </section>
+      <CategoryTargets targets={feed.categoryTargets} busy={busy} select={select}/>
       <Claims items={feed.items} select={select}/>
     </>}
-    {active&&<Dialog busy={busy} close={()=>select(undefined)} title={editor?'Weekly challenge':
+    {active&&<Dialog busy={busy} close={()=>select(undefined)} title={active.plan?categoryTargetTitle(active):editor?'Weekly challenge':
       active.status==='pending'?'Review expense':active.status==='approved'?'Record payment':statuses[active.status]+' claim'}>
-      {editor?<ChallengeEditor feed={feed} busy={busy} save={send}/>:<RewardReview item={active} busy={busy} save={send}/>}
+      {active.plan?<CategoryEditor feed={feed} selection={active} busy={busy} save={send}/>:
+        editor?<ChallengeEditor feed={feed} busy={busy} save={send}/>:<RewardReview item={active} busy={busy} save={send}/>}
       {error&&<p role="alert" className="form-error">{error}</p>}
     </Dialog>}
   </div>

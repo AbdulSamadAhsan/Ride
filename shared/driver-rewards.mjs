@@ -3,9 +3,10 @@ import {pakistanOffset} from './pakistan-time.mjs'
 import {fleetDriverId,label} from './driver-safety.mjs'
 import {asciiDigits} from './phone.mjs'
 import {bankReferenceUsed,cashReferenceUsed} from './top-ups.mjs'
+import {categoryProgress,categorySettings,saveCategoryChallenge} from './category-challenges.mjs'
 
-export const driverRewardActions=['driverRewards','submitDriverExpense','claimWeeklyReward']
-export const adminRewardActions=['adminRewards','saveWeeklyChallenge','reviewDriverExpense','payDriverReward']
+export const driverRewardActions=['driverRewards','submitDriverExpense','claimWeeklyReward','claimCategoryReward']
+export const adminRewardActions=['adminRewards','saveWeeklyChallenge','saveCategoryChallenge','reviewDriverExpense','payDriverReward']
 const day=86400000, week=7*day
 const disabled={enabled:false,target:0,minRating:0,amountCents:0}
 const validAmount=n=>Number.isSafeInteger(n) && n>0 && n<=10_000_000
@@ -79,11 +80,19 @@ function progress(book,rides,items,time) {
   return challenges.sort((a,b)=>b.weekStart-a.weekStart)
 }
 
-function submit(book,body,identity,rides,items,time) {
+function submit(book,body,identity,rides,items,time,catalog) {
   const {kind,rideId,amountCents,reference,note=''}=body
   const item={id:randomBytes(16).toString('hex'),driverHash:identity.owner,createdAt:time}
   let driver=identity.driver
-  if (body.action==='claimWeeklyReward') {
+  if (body.action==='claimCategoryReward') {
+    const plan=categoryProgress(book,catalog,rides,items,time).find(row=>row.vehicle===body.vehicle &&
+      row.period===body.period && row.periodStart===body.periodStart)
+    if (!plan?.eligible || plan.amountCents!==amountCents)
+      return conflict('This bonus changed, is unavailable or was already claimed. Refresh your progress.')
+    const {vehicle,categoryTitle,period,periodStart,periodEnd,startsAt,target,count}=plan
+    Object.assign(item,{kind:'category',status:'approved',vehicle,categoryTitle,period,periodStart,
+      periodEnd,startsAt,target,count,amountCents:plan.amountCents})
+  } else if (body.action==='claimWeeklyReward') {
     const plan=progress(book,rides,items,time).find(row=>row.weekStart===body.weekStart)
     if (!plan?.eligible)return conflict('This reward is unavailable or already claimed. Refresh your progress.')
     // A later rating edit or policy change cannot alter an approved award.
@@ -114,7 +123,7 @@ function review(book,body,time) {
   if (!item)return {error:'This record is unavailable.',status:404}
   if (amountCents!==item.amountCents)return conflict('Refresh and review the amount.')
   if (body.action==='reviewDriverExpense') {
-    if (item.status!=='pending' || item.kind==='weekly')return conflict('This claim has already been reviewed.')
+    if (item.status!=='pending' || !['toll','parking'].includes(item.kind))return conflict('This claim has already been reviewed.')
     if (!['approved','rejected'].includes(decision) || !validNote(note) || (decision==='rejected' && note.trim().length<5))
       return invalid('Choose a decision. For a rejection, give a reason in 5–240 characters without personal details.')
     Object.assign(item,{status:decision,reviewNote:note.trim(),reviewedAt:time})
@@ -128,8 +137,10 @@ function review(book,body,time) {
 }
 
 function receipt({id,driverHash,driverName,plate,createdAt,kind,status,amountCents,rideId,reference,note,
-  reviewNote,reviewedAt,paymentReference,paidAt,weekStart,count,target,minRating,avgRating,ratedCount}) {
+  reviewNote,reviewedAt,paymentReference,paidAt,weekStart,count,target,minRating,avgRating,ratedCount,
+  vehicle,categoryTitle,period,periodStart,periodEnd,startsAt}) {
   return {id,driverId:fleetDriverId(driverHash),driverName,plate,createdAt,kind,status,amountCents,rideId,reference,note,
+    vehicle,categoryTitle,period,periodStart,periodEnd,startsAt,
     reviewNote,reviewedAt,paymentReference,paidAt,weekStart,count,target,minRating,avgRating,ratedCount}
 }
 
@@ -151,14 +162,17 @@ export async function handleDriverRewards({body,identity,read,write,now,reply,fa
     const time=now()
     if (writing) {
       const result=action==='saveWeeklyChallenge'?saveChallenge(book,body,time)
-        :admin?review(book,body,time):submit(book,body,identity,rides,visible(),time)
+        :action==='saveCategoryChallenge'?saveCategoryChallenge(book,snapshot,body,time)
+        :admin?review(book,body,time):submit(book,body,identity,rides,visible(),time,snapshot.catalog)
       if (result?.error)return fail(result.error,result.status)
       if (!await write(snapshot.rides,snapshot.version,snapshot))continue
     }
     const start=monday(time)
     const items=visible()
     return reply({now:time,revision:book.challengeRevision??0,current:terms(book,start),next:terms(book,start+week),
-      items:items.map(receipt),...(!admin && {challenges:progress(book,rides,items,time),
+      items:items.map(receipt),...(admin ? categorySettings(book,snapshot.catalog,time) : {
+        challenges:progress(book,rides,items,time),
+        categoryChallenges:categoryProgress(book,snapshot.catalog,rides,items,time),
         rides:rides.sort((a,b)=>b.createdAt-a.createdAt).map(r=>({id:r.id,createdAt:r.createdAt,
           pickup:label(r.plan?.pickup?.name,'Pickup'),dropoff:label(r.plan?.dropoff?.name,'Drop-off'),
           plate:label(r.driver?.plate,'Unknown')}))})})

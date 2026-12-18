@@ -21,6 +21,14 @@
 .drv-goal progress{display:block;width:100%;height:12px;margin:10px 0 6px;accent-color:#147552}
 .drv-goal small{color:#38624e}
 .drv-goal>b{display:block;margin-top:10px}
+.drv-category{margin:12px 0;border:1px solid #bcdfcd;padding:14px}
+.drv-category:not(.ready){background:#fff;color:var(--ink);border-color:var(--line)}
+.drv-category:not(.ready) small{color:#555f65}
+.drv-category .drv-between:first-child{font:800 17px/1.25 var(--heading);letter-spacing:-.025em}
+.drv-category strong{color:#104c36;font-size:18px;white-space:nowrap}
+.drv-category small{margin-top:4px;font-size:13px}
+.drv-category progress{height:10px;margin:9px 0 4px}
+.drv-category progress+.drv-between b{color:#147552}
 .drv-ok{margin:12px 0 0;font-weight:600}
 .drv-refresh{margin:8px auto 0;color:#27654d}
 .drv-record{padding:12px 0;border-top:1px solid var(--line)}
