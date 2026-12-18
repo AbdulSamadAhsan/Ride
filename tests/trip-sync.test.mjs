@@ -96,3 +96,15 @@ test('real dispatch syncs milestones once, survives a lost response and refuses 
   const {otp}=await send({action:'endOtp',token:rider,id})
   assert.equal((await send({action:'finish',id,otp})).ride.status,'completed')
 })
+
+test('scheduled pickup blocks offline arrival and start before the 15-minute window, including queued replays',async()=>{
+  const now=Date.UTC(2026,11,17,10)
+  const early={...ride,plan:{...plan,when:now+15*60000+1},serverNow:now}
+  const arrived={...early,status:'arrived'}
+  for(const [current,action] of [[early,'arrive'],[arrived,'start']]) {
+    assert.equal(nextProgress(current,undefined,now),undefined)
+    assert.equal(nextProgress(current,undefined,now+1),action)
+    const queue={...full,steps:[action]}
+    assert.equal((await syncProgress(current,queue,()=>assert.fail('too early'),valid)).conflict,true)
+  }
+})

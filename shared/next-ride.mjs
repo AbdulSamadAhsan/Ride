@@ -14,7 +14,7 @@ export function reservedNext(ride,time) {
 }
 
 export function nextEligible(current,ride,time) {
-  return current?.status==='riding' && current.expiresAt>time && !current.pool &&
+  return current?.status==='riding' && isLiveRide(current,time) && !current.pool &&
     ride.status==='searching' && isLiveRide(ride,time) && !reservedNext(ride,time) &&
     !ride.driverHash && ride.id!==current.id && !ride.service && !ride.pool &&
     !ride.negotiation && ride.fare?.bidPercent==null && !(ride.manualOffer?.expiresAt>time)
@@ -38,7 +38,7 @@ function release(ride,time) {
 
 export async function nextAction({snapshot,current,ride,driver,owner,body,time,currentOffer,assign,fail}) {
   if (current?.status!=='riding' || current.id!==body.currentId || current.driverHash!==owner ||
-      !(current.expiresAt>time)) return fail('The current trip changed. Refresh your dashboard.',409)
+      !isLiveRide(current,time)) return fail('The current trip changed. Refresh your dashboard.',409)
   const reserved=reservedNext(ride,time)
   if(body.action==='releaseNext') {
     if(reserved?.owner!==owner || reserved.afterId!==current.id)
@@ -65,7 +65,8 @@ export async function nextAction({snapshot,current,ride,driver,owner,body,time,c
   if(body.expectedNetCents!==undefined && body.expectedNetCents!==earningsWithBonus(preview).netCents)
     return fail('Your earnings changed. Review the updated offer.',409)
   const {driverScore,category,earnings,priorTerms}=preview
-  ride.nextRide={owner,afterId:current.id,until:current.expiresAt,driver:preview.driver,
+  // A rental has no automatic end. Keep the next rider's reservation bounded.
+  ride.nextRide={owner,afterId:current.id,until:current.expiresAt??time+10*hour,driver:preview.driver,
     driverScore,category,earnings,priorTerms}
   ride.assignmentRevision=(ride.assignmentRevision??0)+1
   delete ride.offerDeadlines

@@ -12,9 +12,13 @@ export const cancellationPercent = 10
 // New searches end by acceptance or cancellation. Older requests keep their
 // original expiry, including rows that have not yet been marked expired.
 export const searchesContinuously = r => r.status==='searching' && Number.isSafeInteger(r.searchStartedAt)
+// A started rental keeps its wallet hold and assignment until verified
+// completion. An expired or otherwise closed record can never be reopened.
+export const runningRental = r => r.status==='riding' && r.service?.type==='rental'
 export const isLiveRide = (r,now) => searchesContinuously(r) ?
   (r.service?.type!=='roundTrip' || now<r.service.returnAt) :
-  (['searching','accepted','arrived','riding'].includes(r.status) && r.expiresAt>now)
+  (r.expiresAt===undefined ? runningRental(r) :
+    ['accepted','arrived','riding','searching'].includes(r.status) && r.expiresAt>now)
 
 // Choose the rules in force at booking, independent of a scheduled pickup.
 // Only an older catalog without overrides falls back to the original offers.

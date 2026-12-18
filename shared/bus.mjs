@@ -29,6 +29,11 @@ const published=trip=>trip.status==='scheduled'||running(trip)
 const order=(a,b)=>a.departsAt-b.departsAt
 const boardingCutoff=trip=>trip.departsAt+120*minute
 const expired=(trip,time)=>trip.status==='scheduled' && time>boardingCutoff(trip)
+export function busPlateTaken(office,plate,time) {
+  const number=plateId(plate)
+  return !!(office?.buses?.some(bus=>plateId(bus.plate)===number) ||
+    office?.busTrips?.some(t=>published(t) && !expired(t,time) && plateId(t.plate)===number))
+}
 const clean=(s,n)=>typeof s==='string' && !/[\x00-\x1f\x7f-\x9f]/.test(s) &&
   between(s.trim().length,2,n) ? s.trim().replace(/\s+/g,' ') : ''
 const conflict=error=>({error,status:409})
@@ -102,7 +107,8 @@ function manifest(trip,owner,time,session,walletTickets) {
 function overview(trips,buses,role,identity,time,office,walletTickets) {
   if(role==='admin') {
     const active=new Set(identity.map(driver=>driver.id))
-    return {now:time,scheduleVersion:2,trips:trips.map(t=>manifest(t,true)).sort(order),
+    return {now:time,scheduleVersion:2,trips:trips.map(t=>({...manifest(t,true),
+      ...(published(t) && !active.has(t.driverId) && {driverUnavailable:true})})).sort(order),
       buses:buses.map(({id,revision,plate,capacity,driverId,driverName})=>({
         id,revision,plate,capacity,driverId,driverName,
         ...(driverId && !active.has(driverId) && {driverUnavailable:true}),
@@ -117,7 +123,7 @@ function overview(trips,buses,role,identity,time,office,walletTickets) {
   }
   if(role==='rider')return {now:time,tickets:trips.flatMap(trip=>trip.tickets
     .filter(t=>t.profile===identity.profile).map(t=>myTicket(trip,t,identity,time))).sort((a,b)=>b.bookedAt-a.bookedAt)}
-  return {now:time,trips:trips.filter(t=>published(t) && stamp(t,t.stops.length-2)>time)
+  return {now:time,trips:trips.filter(t=>published(t) && stamp(t,t.stops.length-2)>time && identity.has(t.driverHash))
     .map(t=>({...routeView(t),taken:taken(t)})).sort(order)}
 }
 
@@ -359,9 +365,18 @@ function change(snapshot,trips,buses,body,role,identity,time,available) {
   if(!trip || (role==='rider' && trip.status==='draft'))return missing()
   if(action==='bookBus')return book(trip,body,identity,snapshot.office,time,available)
   if(role==='driver' && (trip.status==='draft' || trip.driverHash!==identity.owner))return missing()
+  // The two registration directories can contain older duplicate plates.
+  // Exclude live assignments by driver AND physical vehicle in this same
+  // versioned queue, even if the other service just won a concurrent write.
+  const occupiesBus=(owner,driver)=>owner===trip.driverHash ||
+    (driver?.plate && plateId(driver.plate)===plateId(trip.plate))
   const otherDuty=()=>trips.some(t=>t!==trip && running(t) &&
     (t.driverHash===trip.driverHash || plateId(t.plate)===plateId(trip.plate))) ||
-    snapshot.rides.some(r=>(r.driverHash===trip.driverHash && isLiveRide(r,time)) || reservedNext(r,time)?.owner===trip.driverHash)
+    snapshot.rides.some(r=>{
+      const next=reservedNext(r,time)
+      return (r.driverHash && isLiveRide(r,time) && occupiesBus(r.driverHash,r.driver)) ||
+        (next && occupiesBus(next.owner,next.driver))
+    })
   if(action==='busLocation') {
     const otherShares=trips.filter(t=>t!==trip && t.driverHash===trip.driverHash && t.locationSession)
     const result=updateLocation(trip,body,time,identity,()=>otherDuty() || otherShares.some(t=>freshFix(t.busPosition,time)))
@@ -438,6 +453,19 @@ export async function handleBus({body,request,accounts,read,write,now,fail,reply
       for(const ticket of trip.tickets)if(ticket.status==='booked')cancel(ticket,boardingCutoff(trip),snapshot.office)
     }
     if(action==='adminLiveBuses')return reply(liveBuses(trips,identity,time))
+    if(action==='busSchedule') {
+      if(!trips.some(t=>published(t) && stamp(t,t.stops.length-2)>time))return reply({now:time,trips:[]})
+      identity=await accounts.activeBusDrivers()
+    }
+    if(action==='saveBus' || (action==='saveBusTrip' && body.trip?.status==='scheduled')) {
+      const fleet=action==='saveBus'
+      const input=fleet?body.bus:body.trip
+      const old=(fleet?buses:trips).find(item=>item.id===input?.id)
+      const plate=clean(input?.plate,20)
+      const existing=old && (fleet || published(old)) && plateId(old.plate)===plateId(plate)
+      if(plate && !existing && await accounts.ridePlateTaken?.(plate))
+        return fail('This plate belongs to a registered ride vehicle. Choose another bus plate.',409)
+    }
     const payroll=payrollActions.includes(action)
     const view=()=>payroll?payrollView(snapshot.office,identity,time):overview(trips,buses,role,identity,time,snapshot.office,body.walletTickets===true)
     if(!writing)return reply(view())

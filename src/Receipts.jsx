@@ -8,6 +8,7 @@ import { dispatch, displayRating, historyToken } from './dispatch.js'
 import { countLabel, vehicleFor } from './rides.js'
 import { DriverEarnings, EarningsSummary, money } from './Earnings.jsx'
 import { MyRating, PersonScore, RideRating, useReceiptScores } from './Rating.jsx'
+import { mergeReceipt } from './receipt-updates.mjs'
 import { bookingWalletPaid,cashPortion,remainingCash } from '../shared/totals.mjs'
 import { PayShare,PrintedShares,SplitReceipt } from './SplitPayments.jsx'
 import { ServiceDetails } from './BookingServices.jsx'
@@ -352,7 +353,7 @@ export function ReceiptDialog({ride,driver,close,back,onUpdate,rebook,riderAcces
         {ride.status==='completed' && scores?.own && <MyRating driver={driver} score={scores.own}/>}
         {fare && <PrintReceipt ride={ride} driver={!!driver}/>}
         {!driver && ride.driver && <DriverSafety ride={ride} access={riderAccess}/>}
-        {ride.status==='completed' && <RideRating driver={driver} ride={ride} onRated={onUpdate} access={riderAccess}/>}
+        {ride.status==='completed' && <RideRating driver={driver} ride={ride} scores={scores} onRated={onUpdate} access={riderAccess}/>}
         {canCollect ? <>
           <button className="primary" onClick={()=>setConfirm(true)}><Banknote size={21}/>{tr('Collect fare')}</button>
           <button className="later" onClick={close}>Later</button>
@@ -477,7 +478,14 @@ function HistoryList({driver,onUpdate,rebook,latest,access,walletOnly,toggleWall
         // Reviews can change after payment. Refresh just the visible scores
         // without replacing receipts, form drafts or other history pages.
         if (mode==='scores') {
-          if (!stopped) updateScores(result)
+          if (!stopped) {
+            updateScores(result)
+            if(choice && result.submittedRating) {
+              const field=key ? 'riderRating' : 'rating'
+              setRides(previous=>previous?.map(r=>r.id===choice && r[field]!==result.submittedRating
+                ? {...r,[field]:result.submittedRating} : r))
+            }
+          }
           return
         }
         const trips = [...result.rides]
@@ -586,11 +594,11 @@ function HistoryList({driver,onUpdate,rebook,latest,access,walletOnly,toggleWall
       close={dismiss} back={dismiss} rebook={rebook}
       refreshCases={refreshCases}
       historyScores={{own:displayRating(ratings),other:counterpart?.id===choice ? counterpart.score : undefined}}
-      onUpdate={(ride,score)=>{
-        setRides(prev=>prev?.map(r=>r.id===ride.id ? ride : r))
+      onUpdate={(ride,score,kind)=>{
+        setRides(prev=>prev?.map(r=>mergeReceipt(r,ride,kind)))
         if(score) setCounterpart({id:ride.id,score})
         setRefresh(n=>n+1)
-        onUpdate(ride,score)
+        onUpdate(ride,score,kind)
       }}/>}
   </div>
 }

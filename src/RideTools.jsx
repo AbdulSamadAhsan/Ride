@@ -5,7 +5,7 @@ import {Modal} from './Shared.jsx'
 import {dispatch} from './dispatch.js'
 import {money} from './Earnings.jsx'
 import {dateStamp} from './time.js'
-import {financeRows,historyCSV,monthKey,savedTools,spending,splitFare,toolsScope} from './ride-tools.mjs'
+import {financeRows,historyCSV,monthKey,monthlyReceipts,savedTools,spending,splitFare,toolsScope} from './ride-tools.mjs'
 import './ride-tools.css'
 
 const ref=row=>row.ref.slice(0,8).toUpperCase()
@@ -86,17 +86,18 @@ function ToolsPanel({access}) {
       } catch {setStorageError('Device storage is unavailable. Business labels and offline saving are disabled.')}
       try {
         if(!navigator.onLine)throw new Error('You’re offline.')
-        const trips=new Map(),seen=new Set()
+        const trips=new Map(),seen=new Set(),topUps=[]
         let cursor
         do {
           const result=await dispatch({action:'riderHistory',token:access,cursor})
           if(stopped)return
           for(const ride of result.rides)trips.set(ride.id,ride)
+          if(result.topUps)topUps.push(...result.topUps)
           cursor=result.nextCursor
           if(cursor && seen.has(cursor))throw new Error('History changed while loading. Please retry.')
           seen.add(cursor)
         }while(cursor)
-        setRows(financeRows([...trips.values()]))
+        setRows(financeRows([...trips.values()],topUps))
         setCached(false)
       } catch(reason) {
         if(stopped)return
@@ -132,7 +133,7 @@ function ToolsPanel({access}) {
   const months=[...new Set((rows ?? []).map(r=>monthKey(r.at)))]
   const selected=months.includes(month)?month:months[0]
   const totals=spending(rows ?? [],prefs.tags,selected)
-  const receipts=(rows ?? []).filter(r=>r.kind==='Ride' && monthKey(r.at)===selected)
+  const receipts=monthlyReceipts(rows ?? [],selected)
   const ride=receipts.find(r=>r.ref===choice) ?? receipts[0]
   const business=ride && prefs.tags.includes(ride.ref)
   return <div className="rt-panel">
@@ -162,7 +163,7 @@ function ToolsPanel({access}) {
       {ride && <>
         <label>{tr('Choose a ride')}
           <select value={ride.ref} onChange={e=>setChoice(e.target.value)}>
-            {receipts.map(r=><option key={r.ref} value={r.ref}>{ref(r)} · {money(r.total)}{prefs.tags.includes(r.ref)?' · Business':''}</option>)}
+            {receipts.map(r=><option key={r.ref} value={r.ref}>{ref(r)} · {money(r.monthTotal)}{prefs.tags.includes(r.ref)?' · Business':''}</option>)}
           </select>
         </label>
         <p>{dateStamp(ride.at)} · {tr(ride.paid?'Paid':'Payment pending')}</p>

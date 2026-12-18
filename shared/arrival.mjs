@@ -2,6 +2,10 @@ import { estimateTrip } from './fare.mjs'
 
 const minute = 60_000
 export const sharingLead = 30 * minute
+export const pickupLead = 15 * minute
+// Early matching can reserve a driver days in advance. Opening the pickup
+// window is a separate decision and never depends on when they accepted.
+export const pickupOpensAt = plan => plan?.when == null ? 0 : plan.when - pickupLead
 export const maxAccuracy = 250
 export const maxMinutes = 180
 export const positionLifetime = 60_000

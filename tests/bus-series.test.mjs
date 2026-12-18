@@ -33,6 +33,7 @@ function fixture() {
     accounts:{
       busDrivers:async body=>body.key===key?drivers:Response.json({error:'Unauthorized'},{status:401}),
       busDriverActive:async owner=>drivers.some(d=>d.owner===owner),
+      activeBusDrivers:async()=>new Set(drivers.map(d=>d.owner)),
       authorize:async(role,body)=>role==='rider'?{owner:body.token,profile:body.token,name:'Rider'}:
         {owner:drivers[0].owner,driver:drivers[0],sessionHash:body.token},
     },

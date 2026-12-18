@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Check, ChevronRight, Inbox, PackageSearch, ReceiptText, RefreshCw, ShieldCheck, Sparkles } from 'lucide-react'
 import { dispatch, historyToken } from './dispatch.js'
+import { bookingWalletPaid } from '../shared/totals.mjs'
 import { Modal } from './Shared.jsx'
 import { money } from './Earnings.jsx'
 import { dateStamp as dateLabel } from './time.js'
@@ -103,7 +104,7 @@ function NewReport({ride,token,section,saved,lock}) {
   const [busy,setBusy]=useState(false)
   const description=details.trim()
   const canSend=topic && description.length>=5 && agreed && !busy
-  const caution=topic==='wallet' && !ride.fare?.walletPaidCents ? 'This receipt shows no wallet debit.' :
+  const caution=topic==='wallet' && ride.fare && bookingWalletPaid(ride.fare)===0 ? 'This receipt shows no debit from your wallet.' :
     topic==='promo' && ride.fare?.discountCents ? 'Your receipt shows a '+money(ride.fare.discountCents)+' discount.' : ''
   return <form className="tc-form" onSubmit={async e=>{
     e.preventDefault()

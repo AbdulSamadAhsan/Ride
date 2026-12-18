@@ -48,8 +48,8 @@ function fixture() {
   const drive=(action,fields={},status)=>send({action,...auth,...fields},status)
   const other=(action,fields={},status)=>send({action,...alternate,...fields},status)
   const book=async(token,fields={})=>(await send({action:'create',token,plan,...fields})).ride.id
-  async function start() {
-    const currentId=await book(first)
+  async function start(options) {
+    const currentId=await book(first,options)
     await drive('accept',{id:currentId})
     await drive('arrive',{id:currentId})
     await drive('start',{id:currentId})
@@ -202,4 +202,17 @@ test('queueing requires a current in-progress ride and an ordinary unreserved re
   for(const extra of [{service:{type:'rental'}},{service:{type:'parcel'}},{pool:{}},
     {fare:{bidPercent:90}},{manualOffer:{expiresAt:30}},{nextRide:{until:40}}])
     assert.equal(nextEligible(current,{...ride,...extra},10),false)
+})
+
+test('a driver can still reserve and activate a next pickup after ten hours on a rental',async()=>{
+  const f=fixture()
+  const pair=await f.start({service:{type:'rental',hours:9}})
+  f.advance(10*3_600_000+1)
+  const list=await f.list(pair.currentId)
+  assert.equal(list.ride.status,'riding')
+  assert.equal(list.rides[0].id,pair.id)
+  await f.accept(pair)
+  assert.ok((await f.ride('status')).ride.queuedDriver)
+  await f.finish(pair.currentId)
+  assert.equal((await f.ride('status')).ride.status,'accepted')
 })

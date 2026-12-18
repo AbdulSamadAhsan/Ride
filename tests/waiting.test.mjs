@@ -495,3 +495,45 @@ test('rental overtime keeps the booked rates and wallet hold, including admin co
     }
   }
 })
+
+test('hourly trips preserve the wallet hold through ten hours and settle once via either end OTP',async()=>{
+  for(const admin of [false,true]){
+    const f=fixture()
+    const hold=15000
+    const seed=await f.book()
+    for(const action of ['accept','arrive','start'])await seed.drive(action)
+    await seed.finish()
+    await seed.drive('collect',{method:'cash',cashReceivedCents:seed.ride.quoteCents+hold})
+    const r=await f.book({service:{type:'rental',hours:9},expectedWalletCents:hold})
+    for(const action of ['accept','arrive','start'])await r.drive(action)
+    f.advance(599*minute)
+    const {otp,expiresAt}=admin ? await f.company('adminEndOtp',{id:r.id}) : await r.rider('endOtp')
+    assert.equal(expiresAt,f.now()+5*minute)
+    f.advance(minute+1)
+    const total=calculateFare(route,defaultCatalog.categories[0],{bookedMinutes:601}).totalCents
+    assert.equal((await f.customer('wallet')).walletReservedCents,hold)
+    const live=(await f.company('adminOverview')).rides.find(row=>row.id===r.id)
+    assert.equal(live.status,'riding')
+    assert.equal(live.walletReservedCents,hold)
+    for(const ride of [await r.status(),(await r.drive('list')).ride]){
+      assert.equal(ride.status,'riding')
+      assert.equal(ride.service.extraMinutes,61)
+      assert.equal(ride.quoteCents,total)
+    }
+    if(admin)await f.company('adminFinish',{id:r.id,otp})
+    else await r.drive('finish',{otp})
+    const finished=await r.status()
+    assert.equal(finished.status,'completed')
+    assert.equal(finished.fare.minutes,601)
+    assert.equal(finished.fare.walletPaidCents,hold)
+    assert.equal(finished.fare.totalCents,total)
+    assert.equal(finished.fare.rentalAdjustment.extraMinutes,61)
+    f.advance(30*minute)
+    await r.drive('collect',{method:'cash',cashReceivedCents:total-hold})
+    const paid=await r.status()
+    assert.equal(paid.fare.totalCents,total)
+    assert.ok(paid.fare.paidAt)
+    assert.equal((await f.customer('wallet')).walletBalanceCents,0)
+    assert.equal((await f.customer('wallet')).walletReservedCents,0)
+  }
+})

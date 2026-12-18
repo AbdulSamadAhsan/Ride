@@ -1862,7 +1862,7 @@ test('includeScore refreshes completed receipts and both live trip scores after 
   assert.equal((await f.ok({...previous,...otherDriver})).completedRide,undefined)
 })
 
-test('scoresOnly returns just the account summary and limits detailsId to owned completed rides', async () => {
+test('scoresOnly includes only the caller’s own submitted stars on their selected completed receipt', async () => {
   const f = fixture()
   const profile = token()
   const stranger = token()
@@ -1881,8 +1881,8 @@ test('scoresOnly returns just the account summary and limits detailsId to owned 
   await f.ok(accept(active.id))
   const ratingSummary = {count:2,average:3}
   const riderRatingSummary = {count:2,average:4.5}
-  assert.deepEqual(await scores(riderQuery,id),{riderRatingSummary,counterpartScore:ratingSummary})
-  assert.deepEqual(await scores(driverQuery,id),{ratingSummary,counterpartScore:riderRatingSummary})
+  assert.deepEqual(await scores(riderQuery,id),{riderRatingSummary,counterpartScore:ratingSummary,submittedRating:2})
+  assert.deepEqual(await scores(driverQuery,id),{ratingSummary,counterpartScore:riderRatingSummary,submittedRating:5})
   for (const detailsId of [undefined,active.id,anotherRider.id]) {
     assert.deepEqual(await scores(riderQuery,detailsId),{riderRatingSummary})
   }
@@ -1895,8 +1895,8 @@ test('scoresOnly returns just the account summary and limits detailsId to owned 
   const newRiderScore = {count:2,average:3}
   assert.deepEqual(driverEdit.ride.driverScore,newDriverScore)
   assert.deepEqual(riderEdit.ride.riderScore,newRiderScore)
-  assert.deepEqual(await scores(riderQuery,id),{riderRatingSummary:newRiderScore,counterpartScore:newDriverScore})
-  assert.deepEqual(await scores(driverQuery,id),{ratingSummary:newDriverScore,counterpartScore:newRiderScore})
+  assert.deepEqual(await scores(riderQuery,id),{riderRatingSummary:newRiderScore,counterpartScore:newDriverScore,submittedRating:3})
+  assert.deepEqual(await scores(driverQuery,id),{ratingSummary:newDriverScore,counterpartScore:newRiderScore,submittedRating:2})
   await f.denied({...driverQuery,key:token(),scoresOnly:true,detailsId:id},403)
 })
 

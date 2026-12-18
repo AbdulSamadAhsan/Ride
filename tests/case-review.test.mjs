@@ -138,3 +138,23 @@ test('provider errors and untrusted verdicts fail closed even with a recorded co
   }
   assert.equal(calls,0)
 })
+
+test('wallet claim evidence separates other passenger funds and defers incomplete payment records',async()=>{
+  const split={...paid,splitFare:true,shares:[{walletCents:0},{walletCents:625}],
+    fare:{...paid.fare,walletPaidCents:625,passengerWalletCents:625}}
+  assert.equal(recordContradicts(wallet,split),true)
+  assert.equal((await analyze(wallet,split)).verdict,'contradicted')
+  const fallback=await reviewCase({report:wallet,ride:split,env:{}})
+  assert.equal(fallback.verdict,'uncertain')
+  assert.match(fallback.check,/no wallet debit for the booker/)
+  const both={...split,shares:[{walletCents:25},{walletCents:625}],fare:{...split.fare,walletPaidCents:650}}
+  assert.equal(recordContradicts(wallet,both),false)
+  assert.equal((await analyze(wallet,both,'supported')).verdict,'supported')
+  for (const invalid of [
+    {...split,shares:both.shares}, {...split,fare:{...split.fare,paidAt:undefined}},
+    ...[-1,626,0.5,null,'625'].map(passengerWalletCents=>({...split,fare:{...split.fare,passengerWalletCents}}))
+  ]) {
+    assert.equal(recordContradicts(wallet,invalid),false)
+    assert.equal((await analyze(wallet,invalid)).verdict,'uncertain')
+  }
+})

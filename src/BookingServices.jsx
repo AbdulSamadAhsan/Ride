@@ -116,6 +116,9 @@ function RentalClock({service}) {
         ? <span>+{money(extraCents)} so far</span>
         : <span>Updating fare…</span>}
     </div>}
+    {now-deadline+hours*3600000>=10*3600000 && <p role="status">
+      This rental is still active after 10 hours. Finish with the end OTP at the destination. If the trip has already ended, contact support now.
+    </p>}
     <progress aria-label="Rental time used" value={seconds-left} max={seconds}/>
   </div>
 }

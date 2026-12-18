@@ -4,6 +4,25 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createServer } from 'vite'
 import { displayRating } from '../src/dispatch.js'
+import {mergeReceipt,reviewFields} from '../src/receipt-updates.mjs'
+
+test('payment and review responses preserve both changes when delivered out of order',()=>{
+  for(const driver of [true,false]) {
+    const field=driver?'riderRating':'rating'
+    const score=driver?'riderScore':'driverScore'
+    const stale={id:'a'.repeat(24),status:'completed',fare:{totalCents:69000},[field]:2}
+    const paid={...stale,fare:{...stale.fare,paidAt:123456,method:'cash'},cashTopUp:{status:'pending'}}
+    const saved={[field]:4,[score]:{count:1,average:4}}
+    const patch=reviewFields({...stale,...saved},driver)
+    assert.deepEqual(patch,{id:stale.id,...saved})
+    assert.deepEqual(mergeReceipt(paid,patch,'review'),{...paid,...saved})
+    const reviewed=mergeReceipt(stale,patch,'review')
+    assert.deepEqual(mergeReceipt(reviewed,paid),{...paid,...saved})
+    assert.equal(mergeReceipt(paid,stale),paid)
+    assert.equal(mergeReceipt(paid,{...patch,id:'other'},'review'),paid)
+    assert.equal(mergeReceipt(undefined,patch,'review'),undefined)
+  }
+})
 
 test('unrated profiles display five stars without adding a review', () => {
   assert.deepEqual(displayRating(), {average:5, count:0})
@@ -21,6 +40,7 @@ test('both receipts distinguish the current personal and counterpart averages fr
     optimizeDeps:{noDiscovery:true},logLevel:'silent'})
   try {
     const {ReceiptDialog}=await server.ssrLoadModule('/src/Receipts.jsx')
+    const {RideRating}=await server.ssrLoadModule('/src/Rating.jsx')
     const ride={id:'a'.repeat(24),status:'completed',expiresAt:Date.UTC(2026,11,17),
       plan:{pickup:{name:'F-7'},dropoff:{name:'F-8'},vehicle:0,riders:1},
       guest:{name:'Guest'},driver:{name:'Ali',plate:'TEST-123'},riderName:'Ahmed',
@@ -28,6 +48,11 @@ test('both receipts distinguish the current personal and counterpart averages fr
       riderScore:{average:5,count:1},driverScore:{average:5,count:1}}
     const rider={average:3.5,count:2},driver={average:4.7,count:3}
     for(const driving of [false,true]) {
+      const refreshed=renderToStaticMarkup(createElement(RideRating,{
+        driver:driving?{}:undefined,ride:{[driving?'riderRating':'rating']:2},scores:{submittedRating:4},
+      }))
+      assert.match(refreshed,/4 out of 5/)
+      assert.doesNotMatch(refreshed,/2 out of 5/)
       const receipt=review=>renderToStaticMarkup(createElement(ReceiptDialog,{
         ride:{...ride,...review},driver:driving?{}:undefined,
         historyScores:driving?{own:driver,other:rider}:{own:rider,other:driver},

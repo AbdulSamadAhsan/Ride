@@ -282,6 +282,7 @@ function Manifest({trip,now,edit,cancel,advance,close}) {
   return <Dialog title="Departure details" close={close}>
     <div className="bus-detail">
       <div className="bus-between"><h2>{name}</h2><Status value={status}/></div>
+      {trip.driverUnavailable&&<p className="form-error" role="status">Driver unavailable. New bookings are paused. Review this departure and any existing tickets.</p>}
       <p>{city} · {stamp(departsAt)}</p>
       <dl className="facts">
         {seriesLabel(trip)&&<div><dt>Schedule</dt><dd>{seriesLabel(trip)}</dd></div>}
@@ -533,7 +534,8 @@ export function BusRoutes({access,logout,initialDriverId,initialBusId,showDriver
         <span><b>{t.name}</b><small>{t.city} · {t.stops.length} stops</small>
           {seriesLabel(t)&&<small className="bus-series-tag">{seriesLabel(t)}</small>}</span>
         <span><b>{stamp(t.departsAt)}</b><small>{t.stops[0].name} → {t.stops.at(-1).name}</small></span>
-        <span><b>{t.driverName||'Unassigned'}</b><small>{t.plate||'No bus assigned'}</small></span>
+        <span><b>{t.driverName||'Unassigned'}</b><small>{t.plate||'No bus assigned'}</small>
+          {t.driverUnavailable&&<small>Driver unavailable · Bookings paused</small>}</span>
         <span><b>{fareLabel(t)} per seat</b><small>{money(t.collectedCents)} collected</small></span>
         <Status value={t.status}/><ChevronRight size={17}/>
       </button>)}

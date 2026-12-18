@@ -345,11 +345,31 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
     const user=data.users.find(u=>u.owner===owner)
     return !!user && !isSuspended(user,now())
   }
+  // One directory read covers a whole public timetable, including a series.
+  // No private driver identifiers are included in public route responses.
+  async function activeBusDrivers() {
+    const {data}=await storage.read(false)
+    const time=now()
+    return new Set(data.users.filter(u=>!isSuspended(u,time)).map(u=>u.owner))
+  }
+  async function ridePlateTaken(plate) {
+    const {data}=await storage.read(false)
+    return plateTaken(data,plate)
+  }
   async function dispatchDrivers(body,request) {
     const {data}=await storage.read(false)
     const time=now()
     const access=session(data,'admin',body,time,request)
     if (!access || access.staffRole) return expired()
+    return dispatchDirectory(data,time,true)
+  }
+  // Internal eligibility check for all outstanding offers in one read.
+  // Only the authorised admin endpoint above exposes a driver directory.
+  async function offerDrivers() {
+    const {data}=await storage.read(false)
+    return dispatchDirectory(data,now())
+  }
+  function dispatchDirectory(data,time,forAdmin=false) {
     const signedIn=new Map()
     for (const s of data.sessions) {
       if (s.role!=='driver' || !(s.until>time) || !identifier(s.hash)) continue
@@ -357,7 +377,8 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
       signedIn.get(s.id).push(s.hash)
     }
     return data.users.filter(user=>!user.driver.busOnly && signedIn.has(user.id) && !isSuspended(user,time))
-      .map(user=>({driverId:fleetId('driver',user),owner:user.owner,driver:user.driver,sessions:signedIn.get(user.id)}))
+      .map(user=>({owner:user.owner,driver:user.driver,
+        ...(forAdmin && {driverId:fleetId('driver',user),sessions:signedIn.get(user.id)})}))
   }
   function directory(data) {
     const time=now()
@@ -398,7 +419,7 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
     return email===admin || (!driver.busOnly && plateTaken(data,driver.plate)) ||
       data.users.some(u=>u.email===email || (legacyOwner && u.owner===legacyOwner))
   }
-  async function garage(body,request,hasTrip,catalog) {
+  async function garage(body,request,hasTrip,catalog,busPlateTaken) {
     const {action,expectedPlate,plate}=body
     const writing=action!=='driverVehicles'
     for (let attempt=0;attempt<6;attempt++) {
@@ -415,7 +436,7 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
       if (action==='addVehicle') {
         const next=driverDetails({...body.driver,name:user.driver.name},catalog)
         if (!next) return fail('Check your vehicle, number plate and ride type.')
-        if (plateTaken(data,next.plate)) return fail('This number plate is already registered.',409)
+        if (plateTaken(data,next.plate) || await busPlateTaken?.(next.plate)) return fail('This number plate is already registered.',409)
         parkVehicle(user,next)
       } else {
         const change=selectVehicle(user,plate,action==='removeVehicle')
@@ -434,7 +455,7 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
     data.users.push(user)
     return user
   }
-  async function manage(body,request,loadCatalog) {
+  async function manage(body,request,loadCatalog,busPlateTaken) {
     const {action,role,accountId,suspended,reason}=body
     const register=action==='adminRegisterDriver'
     const writing=register || action==='setSuspension'
@@ -458,6 +479,8 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
         // Never import browser history or issue a driver session from the
         // admin panel. Recheck the owner and uniqueness on every write retry.
         passwordHash??=await passwordRecord(body.password)
+        if (!driver.busOnly && await busPlateTaken?.(driver.plate))
+          return fail('This driver email or number plate is already registered.',409)
         const user=addDriver(data,{email,passwordHash,driver,gender},now())
         audit(data,{action,accountId:fleetId('driver',user)},user.createdAt)
         if (await storage.write(data,version)) return directory(data)
@@ -512,9 +535,11 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
     if(role==='rider') {
       const rider={...restriction,owner:auth.user.owner,profile:auth.user.profile,name:auth.user.name}
       if(body.action==='busTickets' && !rider.suspended)rider.canTrackBus=busVisibility(data)
+      if(body.action==='status')rider.offerDrivers=()=>dispatchDirectory(data,now())
       return rider
     }
     return auth.user ? {...restriction,owner:auth.user.owner,driver:auth.user.driver,sessionHash:auth.hash,
+      ...(body.action==='list' && {offerDrivers:()=>dispatchDirectory(data,now())}),
       sessions:driverSessions(data,auth.user,now())} : {}
   }
   // A linked guest token no longer authorizes direct access to the account's
@@ -668,11 +693,11 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
     }
     return fail('Account changed. Refresh and try again.',409)
   }
-  async function handle(body,ip,hasTrip,findRide,request,catalog=defaultCatalog) {
+  async function handle(body,ip,hasTrip,findRide,request,catalog=defaultCatalog,busPlateTaken) {
     const {action,password,legacyToken}=body
     if (!accountActions.includes(action)) return fail('Invalid account action.')
     if (action==='loginAdmin'||securityActions.includes(action)) return adminAccess(body,ip,request)
-    if (garageActions.includes(action)) return garage(body,request,hasTrip,catalog)
+    if (garageActions.includes(action)) return garage(body,request,hasTrip,catalog,busPlateTaken)
     const role=roles[action]
     const signup=action.startsWith('register'),update=action.startsWith('update')
     const logout=action.startsWith('logout'),resume=action.startsWith('resume')
@@ -732,7 +757,9 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
           const previous=auth.user.driver
           if ((auth.user.otherVehicles?.length || body.expectedPlate!==undefined) &&
               previous.plate!==body.expectedPlate) return fail(staleVehicle,409)
-          if (plateTaken(data,driver.plate,auth.user)) return fail('This number plate is already registered.',409)
+          if (plateTaken(data,driver.plate,auth.user) ||
+              (plateId(previous.plate)!==plateId(driver.plate) && await busPlateTaken?.(driver.plate)))
+            return fail('This number plate is already registered.',409)
           if(auth.user.documents?.vehicle && (plateId(previous.plate)!==plateId(driver.plate) || previous.car!==driver.car)) {
             removedDocument=auth.user.documents.vehicle.id
             delete auth.user.documents.vehicle
@@ -759,6 +786,7 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
           return fail('This email, plate or driver profile is already registered. Sign in to your existing account.',409)
         }
         passwordHash??=await passwordRecord(password)
+        if(await busPlateTaken?.(driver.plate))return fail('This number plate is already registered.',409)
         const user=addDriver(data,{email,passwordHash,driver,gender,owner:legacyOwner},time)
         result=issue(data,role,user,time,undefined,remember,request)
       } else {
@@ -795,6 +823,6 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
     const matches=data.riders.filter(r=>identifier(r.profile) && referralCode(r.profile)===code)
     if (matches.length===1 && !isSuspended(matches[0],now())) return matches[0].profile
   }
-  return {handle,authorize,claimed,manage,busDrivers,busDriverActive,dispatchDrivers,activeDriver,activeRider,repeatAccess,walletRecipient,documents,referrer,
-    rideAlerts,rideRecipients,retireRideAlerts}
+  return {handle,authorize,claimed,manage,busDrivers,busDriverActive,activeBusDrivers,ridePlateTaken,dispatchDrivers,activeDriver,activeRider,repeatAccess,walletRecipient,documents,referrer,
+    offerDrivers,rideAlerts,rideRecipients,retireRideAlerts}
 }

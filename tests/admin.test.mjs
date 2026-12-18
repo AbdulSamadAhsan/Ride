@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import {createHash,randomBytes} from 'node:crypto'
 import test from 'node:test'
+import {createElement} from 'react'
+import {renderToStaticMarkup} from 'react-dom/server'
+import {createServer} from 'vite'
 import {makeDispatch} from './dispatch-fixture.mjs'
 import {makeStore} from '../shared/store.mjs'
 import {defaultCatalog} from '../shared/catalog.mjs'
@@ -105,15 +108,40 @@ test('overview uses read-only archives, links the latest vehicle and reconciles 
   assert.deepEqual(result.rides[0],{
     id:live.id,createdAt:live.createdAt,expiresAt:live.expiresAt,status:'riding',vehicle:0,categoryTitle:'Standard',
     pickup:'Park',dropoff:'City Hall',stops:['Mall'],driverId:driver.id,rider:'Ali',riderId:digest('roam:admin:rider:'+live.historyOwner).slice(0,16),
+    assignedDriver:{name:car.name,plate:car.plate},
     km:2.3,totalCents:12500,netCents:6400,commissionCents:1500,
   })
   assert.equal(result.rides[3].rating,5)
+  assert.deepEqual(result.rides[3].assignedDriver,{name:car.name,plate:'OLD-10'})
   assert.equal(result.rides[3].paidAt,old.fare.paidAt)
   assert.equal(result.payments[1].reference,payments[1].reference)
   assert.deepEqual(await f.send(),result)
   const snapshot=await f.store.read(false,{action:'adminOverview'})
   assert.equal(await f.store.write(snapshot.rides,snapshot.version,snapshot),false)
   await assert.rejects(f.store.read(true,{action:'adminOverview'}),/read-only/)
+})
+
+test('admin lists and details use the assignment recorded on each ride after a vehicle change',async()=>{
+  const first=ride({createdAt:now-90000,expiresAt:now-85000,status:'completed',
+    driver:{...car,name:'Sam',plate:'OLD-10',phone:privateValue,email:privateValue}})
+  const second=ride()
+  const data=await fixture({rides:[second],archived:[first]}).send()
+  const drivers=new Map(data.drivers.map(d=>[d.id,d]))
+  const item=data.rides.find(r=>r.id===first.id)
+  assert.equal(drivers.get(item.driverId).plate,car.plate)
+  assert.deepEqual(item.assignedDriver,{name:'Sam',plate:'OLD-10'})
+  const server=await createServer({configFile:false,server:{middlewareMode:true,hmr:false,watch:null},
+    optimizeDeps:{noDiscovery:true},logLevel:'silent'})
+  try {
+    const {RideList,Details}=await server.ssrLoadModule('/admin/src/Records.jsx')
+    for(const rendered of [createElement(RideList,{rides:[item],drivers}),
+        createElement(Details,{selection:{kind:'ride',item},drivers,data})]) {
+      const html=renderToStaticMarkup(rendered)
+      assert.match(html,/Sam/)
+      assert.match(html,/OLD-10/)
+      assert.doesNotMatch(html,/STD-124/)
+    }
+  } finally {await server.close()}
 })
 
 test('paid airport records show the original rider and driver charges including a waived fee',async()=>{

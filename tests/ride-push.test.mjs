@@ -327,3 +327,78 @@ test('provider errors leave the booking, other deliveries and foreground accepta
   assert.equal((await f.list(first)).rides[0].id,ride.id)
   assert.equal((await f.drive(first,'accept',{id:ride.id})).ride.status,'accepted')
 })
+
+test('a pending admin offer does not silence another request available in the inbox',async()=>{
+  const f=await fixture()
+  const [driver]=f.drivers
+  await f.enroll(driver)
+  const {ride}=await f.send(booking())
+  f.take(driver,'request',ride.id)
+  await f.assign(ride.id,driver,'offer')
+  f.take(driver,'offer',ride.id)
+  const {ride:other}=await f.send(booking())
+  const notice=f.take(driver,'request',other.id)
+  assert.equal((await f.state(notice)).available,true)
+  assert.equal((await f.list(driver)).rides.length,2)
+  await f.drive(driver,'accept',{id:other.id})
+  assert.equal((await f.state(notice)).available,false)
+  assert.equal((await f.admin('adminLiveRides')).rides.find(r=>r.id===ride.id).manualOffer,undefined)
+})
+
+test('carpool priority alerts widen exactly once regardless of which rider chose nearest driver',async()=>{
+  for(const first of [true,false]) {
+    const f=await fixture()
+    const [nearest,other]=f.drivers
+    for(const d of [nearest,other])await f.enroll(d)
+    await f.drive(nearest,'presence',{nearby:true,women:false,lat:33.72,lon:73.055})
+    await f.drive(other,'presence',{nearby:true,women:false,lat:33.69,lon:73.055})
+    async function join(name,nearby) {
+      const {key,token:riderId}=await f.send({action:'registerRider',name,email:name+'@example.test',password:token()})
+      const auth={riderId,riderKey:key,token:token()}
+      const {ride}=await f.send({action:'create',plan,pool:{mode:'public'},...auth,historyToken:riderId,
+        priority:nearby?'nearby':'all'})
+      return {auth,ride}
+    }
+    const {auth,ride:{id}}=await join('Zain',first)
+    assert.equal(f.deliveries.length,0)
+    assert.equal((await join('Hadi',!first)).ride.pool.matched,true)
+    f.take(nearest,'request',id)
+    assert.equal(f.deliveries.length,0)
+    assert.equal((await f.list(other)).rides.length,0)
+    f.advance(30000)
+    await f.send({action:'status',...auth})
+    assert.equal((await f.list(other)).rides[0].id,id)
+    f.take(other,'request',id)
+    assert.equal(f.deliveries.length,0)
+  }
+})
+
+test('a suspended or switched driver releases an exclusive offer and other drivers receive it once',async()=>{
+  for(const suspended of [true,false]) {
+    const f=await fixture()
+    const [a,b]=f.drivers
+    for(const d of [a,b])await f.enroll(d)
+    const extra={car:'Teal Honda City',vehicle:1,plate:'KHI-222'}
+    if(!suspended)await f.drive(a,'addVehicle',{expectedPlate:a.plate,driver:extra})
+    const body=booking()
+    const {ride:{id}}=await f.send(body)
+    for(const d of [a,b])f.take(d,'request',id)
+    await f.assign(id,a,'offer')
+    f.take(a,'offer',id)
+    const {manualOfferId}=(await f.list(a)).rides[0]
+    assert.equal((await f.list(b)).rides.length,0)
+    if(suspended)await f.admin('setSuspension',{accountId:a.id,role:'driver',suspended:true,reason:'Testing suspension'})
+    else await f.drive(a,'switchVehicle',{expectedPlate:a.plate,plate:extra.plate})
+    const [live]=(await f.admin('adminLiveRides')).rides
+    assert.equal(live.manualOffer,undefined)
+    assert.deepEqual(live.eligible,[b.id])
+    f.loseWrites(1)
+    if(suspended)await f.send({action:'status',token:body.token})
+    assert.equal((await f.list(b)).rides[0].id,id)
+    const notice=f.take(b,'request',id)
+    assert.equal((await f.state(notice)).available,true)
+    assert.equal(f.deliveries.length,0)
+    await f.drive(a,'accept',{id,manualOfferId},suspended?403:409)
+    await f.drive(b,'accept',{id})
+  }
+})

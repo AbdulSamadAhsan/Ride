@@ -10,6 +10,8 @@ import {isLiveRide} from './customer.mjs'
 import {arrivalState,freshFix} from './arrival.mjs'
 import {defaultCatalog} from './catalog.mjs'
 import {driverOfferSeconds} from './rules.mjs'
+import {separateShiftPlans} from './shifts.mjs'
+import {plateId} from './garage.mjs'
 
 export const liveActions=['adminLiveRides','adminAssignDriver','adminWithdrawOffer']
 const allowed=status=>['searching','accepted','arrived'].includes(status)
@@ -53,6 +55,7 @@ export function setAvailability(snapshot,identity,time,online,{signingOut=false}
   // A passive poll can overlap a login on another device. It may update
   // only its own session, never erase a newer sibling or its offline marker.
   const keep=row=>row.owner!==owner || (row.session!==session && (checkingIn || ((online || signingOut) && valid.has(row.session))))
+  separateShiftPlans(book)
   book.driverShifts=shifts(snapshot,time).filter(keep)
   if(book.onlineDrivers)book.onlineDrivers=legacyTabs(snapshot,time).filter(keep)
   if(online) {
@@ -117,12 +120,14 @@ export function pendingOffer(ride,time) {
 
 // A bus run temporarily occupies its assigned driver, without discarding
 // their explicit shift preference when they reach the final stop.
-export function onBusDuty(snapshot,owner) {
-  return snapshot.office?.busTrips?.some(trip=>trip.status==='boarding' && trip.driverHash===owner)??false
+export function onBusDuty(snapshot,owner,plate) {
+  const number=typeof plate==='string' && plateId(plate)
+  return snapshot.office?.busTrips?.some(trip=>trip.status==='boarding' &&
+    (trip.driverHash===owner || (number && trip.plate && plateId(trip.plate)===number)))??false
 }
 
 export function canAssign(snapshot,ride,owner,driver,time) {
-  if(onBusDuty(snapshot,owner))return false
+  if(onBusDuty(snapshot,owner,driver?.plate))return false
   if(!allowed(ride.status) || !isLiveRide(ride,time) || reservedNext(ride,time) || !poolEligible(snapshot,ride,owner,time) || ride.driverHash===owner ||
     ride.plan.vehicle!==driver?.vehicle || ride.rejectedBy?.includes(owner) ||
     ride.previousDrivers?.some(d=>d.driverHash===owner) || airportRestricted(ride.plan,ride.category))return false
@@ -134,6 +139,21 @@ export function canAssign(snapshot,ride,owner,driver,time) {
 export function canReceiveOffer(snapshot,ride,owner,driver,time) {
   const offer=pendingOffer(ride,time)
   return offer?.owner===owner && offer.plate===driver?.plate && canAssign(snapshot,ride,owner,driver,time)
+}
+
+// A suspended driver or a different active vehicle cannot answer the
+// exclusive offer. A replacement offer must never drop the current driver.
+export function releaseInvalidOffers(snapshot,directory,time) {
+  const released=[]
+  const drivers=new Map(directory.map(d=>[d.owner,d.driver]))
+  for(const ride of snapshot.rides) {
+    const offer=pendingOffer(ride,time)
+    if(!offer || canReceiveOffer(snapshot,ride,offer.owner,drivers.get(offer.owner),time))continue
+    delete ride.manualOffer
+    ride.assignmentRevision=(ride.assignmentRevision??0)+1
+    released.push(ride)
+  }
+  return released
 }
 
 export function pauseOffers(snapshot,owner,busId) {
@@ -177,7 +197,7 @@ function inventory(snapshot,accounts,time) {
   }
   const drivers=[]
   for(const {owner,driverId,driver,sessions} of accounts) {
-    if(busy.has(owner) || onBusDuty(snapshot,owner))continue
+    if(busy.has(owner) || onBusDuty(snapshot,owner,driver.plate))continue
     const valid=new Set(sessions.map(sessionId))
     const matches=leases.filter(row=>row.owner===owner && valid.has(row.session) &&
       row.plate===driver.plate && row.vehicle===driver.vehicle)
@@ -230,6 +250,7 @@ export async function manageDispatch({body,request,accounts,read,write,now,assig
     if(directory instanceof Response)return directory
     const snapshot=await read(!viewing,{action:'list'})
     const time=now()
+    releaseInvalidOffers(snapshot,directory,time)
     const drivers=inventory(snapshot,directory,time)
     if(viewing)return reply(liveView(snapshot,drivers,time))
     const ride=snapshot.rides.find(r=>r.id===id && isLiveRide(r,time))

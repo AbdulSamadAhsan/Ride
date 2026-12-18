@@ -527,3 +527,69 @@ test('in-progress round trips without a recorded start keep their travel quote o
   assert.equal(fare.minutes,calculateFare(roundTripRoute(plan)).minutes)
   assert.equal(fare.roundTripAdjustment,undefined)
 })
+
+test('live rental upgrades remove only active deadlines and never revive a closed or elapsed trip',async()=>{
+  for(const mode of ['live','expired','closed']) {
+    const f=fixture()
+    await f.rider('create',{plan,service:rental})
+    for(const step of ['accept','arrive','start'])await f.driver(step)
+    const stored=f.state().rides[0]
+    stored.expiresAt=f.now()+10*3600000
+    if(mode==='closed')stored.status='cancelled'
+    if(mode==='expired')f.advance(10*3600000)
+    const expected=mode==='live'?'riding':mode==='expired'?'expired':'cancelled'
+    assert.equal((await f.rider('status')).ride.status,expected)
+    f.advance(11*3600000)
+    assert.equal((await f.rider('status')).ride.status,expected)
+    if(mode==='live') {
+      assert.equal(f.state().rides[0].expiresAt,undefined)
+      const {otp}=await f.rider('endOtp')
+      const {ride}=await f.driver('finish',{otp})
+      assert.equal(ride.fare.minutes,660)
+      assert.equal(ride.expiresAt,f.now())
+    }
+  }
+})
+
+test('matching a day early cannot trigger pickup, a rental clock or an immediate cancellation charge',async()=>{
+  const f=fixture()
+  const when=f.now()+24*3600000
+  await f.rider('create',{plan:{...plan,when},service:rental,autoDispatch:false})
+  await f.driver('list')
+  const {ride}=await f.driver('accept')
+  assert.equal(ride.serverNow,f.now())
+  const sync={syncTrip:true,matchRound:0,routeVersion:0}
+  for(const payload of [sync,{}])assert.match((await f.driver('arrive',payload,409)).error,/15 minutes/)
+  assert.equal((await f.rider('cancelQuote')).cancellation.chargeCents,0)
+  assert.equal((await f.rider('status')).ride.status,'accepted')
+  f.advance(when-15*60000-1-f.now())
+  await f.driver('arrive',{},409)
+  f.advance(1)
+  await f.driver('arrive',sync)
+  const {ride:started}=await f.driver('start')
+  assert.equal(started.service.startedAt,when-15*60000)
+})
+
+test('an already-arrived scheduled booking cannot start early, including through offline replay',async()=>{
+  const f=fixture()
+  const when=f.now()+3600000
+  await f.rider('create',{plan:{...plan,when}})
+  await f.driver('accept')
+  // An arrival saved before this rule must not allow an early start.
+  Object.assign(f.state().rides[0],{status:'arrived',arrivedAt:f.now()})
+  const sync={syncTrip:true,matchRound:0,routeVersion:0}
+  for(const payload of [sync,{}])assert.match((await f.driver('start',payload,409)).error,/15 minutes/)
+  assert.equal((await f.rider('status')).ride.status,'arrived')
+  f.advance(45*60000)
+  assert.equal((await f.driver('start',sync)).ride.status,'riding')
+})
+
+test('the rider can retry a cancelled parcel with its package size and driver preferences but no old contact or consent',async()=>{
+  const f=fixture()
+  await f.rider('create',{plan,service:parcel,priority:'nearby',womenOnly:true})
+  const {ride}=await f.rider('cancel')
+  assert.deepEqual(ride.service,{type:'parcel',size:parcel.size})
+  assert.equal(ride.womenOnly,true)
+  assert.equal(ride.priority,'nearby')
+  assert.doesNotMatch(JSON.stringify(ride),/0300|Aleeza|School books|confirmed/)
+})

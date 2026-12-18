@@ -16,8 +16,10 @@ function noticeFor(recipient,ride,kind,expiry) {
 function eligible(snapshot,ride,kind,owner,driver,time) {
   if(kind==='assigned')return ride.status==='accepted' && ride.driverHash===owner &&
     ride.driver?.plate===driver.plate && isLiveRide(ride,time)
+  // An exclusive offer reserves that ride, but the recipient can still
+  // accept other public requests in the inbox until they take a trip.
   if(snapshot.rides.some(r=>r!==ride && (r.driverHash===owner && isLiveRide(r,time) ||
-      reservedNext(r,time)?.owner===owner || pendingOffer(r,time)?.owner===owner)))return false
+      reservedNext(r,time)?.owner===owner)))return false
   if(kind==='offer')return canReceiveOffer(snapshot,ride,owner,driver,time)
   return ride.status==='searching' && !pendingOffer(ride,time) && canAssign(snapshot,ride,owner,driver,time)
 }
@@ -68,7 +70,12 @@ export function prepareRequest(snapshot,ride,time) {
     ride.deferredAlert={at:ride.dispatchAt}
     return
   }
-  if(ride.priority && time<ride.searchStartedAt+30000 && !ride.rejectedBy?.length && !ride.previousDrivers?.length) {
+  // Pairing resets both search clocks. Either booking can restrict the
+  // first round, while only the lead booking sends the shared alert.
+  const mate=poolMate(snapshot,ride)
+  if(ride.pool && !ride.pool.solo && !mate)return
+  const priority=r=>r?.priority && !r.rejectedBy?.length && !r.previousDrivers?.length
+  if((priority(ride) || priority(mate)) && time<ride.searchStartedAt+30000) {
     const first=(snapshot.office?.driverShifts??[]).filter(s=>s.online && s.until>time &&
       eligible(snapshot,ride,'request',s.owner,s,time)).map(s=>s.session)
     ride.deferredAlert={at:ride.searchStartedAt+30000,skip:first}

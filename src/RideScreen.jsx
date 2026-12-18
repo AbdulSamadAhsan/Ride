@@ -86,7 +86,7 @@ function SearchProgress({ride}) {
   </div>
 }
 
-export function RideScreen({kind='ride',changeKind,invitation,signIn,plan:outbound,returnAt,setReturnAt,request, tracking, saved, update, storageError, edit, chooseAgain, confirm, back, close,showRides,rider,editProfile,pickupOptions,setPickupOptions,emergency,shareDialog,guest,chooseGuest,swap,viewActive,draft,resumeDraft}) {
+export function RideScreen({kind='ride',initialBooking,changeKind,invitation,signIn,plan:outbound,returnAt,setReturnAt,request, tracking, saved, update, storageError, edit, chooseAgain, confirm, back, close,showRides,rider,editProfile,pickupOptions,setPickupOptions,emergency,shareDialog,guest,chooseGuest,swap,viewActive,draft,resumeDraft}) {
   const {ride,notice:waitingNotice} = usePickupWaiting(tracking ? request.ride : undefined)
   const receiptScores=useReceiptScores(ride)
   const status=ride?.status
@@ -101,11 +101,12 @@ export function RideScreen({kind='ride',changeKind,invitation,signIn,plan:outbou
     const timer=setInterval(()=>setNow(Date.now()),15000)
     return ()=>clearInterval(timer)
   },[roundBooking,outbound.when])
-  const [match,setMatch]=useState({autoDispatch:true,priority:'all',womenOnly:!!invitation?.womenOnly})
-  const [pool,setPool]=useState(()=>invitation?.pool??{mode:'public'})
-  const [bidPercent,setBid]=useState(100)
-  const [rental,setRental]=useState(()=>({type:'rental',hours:minimumRentalHours(outbound)}))
-  const [parcel,setParcel]=useState({type:'parcel'})
+  const [match,setMatch]=useState({autoDispatch:true,priority:initialBooking?.priority??'all',
+    womenOnly:!!(initialBooking?.womenOnly??invitation?.womenOnly)})
+  const [pool,setPool]=useState(()=>invitation?.pool??{mode:initialBooking?.mode??'public'})
+  const [bidPercent,setBid]=useState(initialBooking?.bidPercent??100)
+  const [rental,setRental]=useState(()=>({type:'rental',hours:initialBooking?.hours??minimumRentalHours(outbound)}))
+  const [parcel,setParcel]=useState({type:'parcel',size:initialBooking?.size??'box'})
   const bidding=kind==='bid',pooling=kind==='pool'
   const service=roundBooking ? {type:'roundTrip',returnAt} : kind==='rental'?rental:kind==='parcel'?parcel:undefined
   const [schedule,setSchedule]=useState()
@@ -130,7 +131,8 @@ export function RideScreen({kind='ride',changeKind,invitation,signIn,plan:outbou
   const estimate = booking && !needsChoice ? (bidding ? bidFare(plan,ratesFor(plan),bidPercent) :
     serviceFare(plan,ratesFor(plan),service)) : undefined
   const payment = useWalletPlan(request.active ? undefined : estimate, request.walletVersion, !!guest, plan.vehicle,
-    kind==='ride'&&!repeat&&plan.riders>1?plan.riders:0,pooling?poolOffer:undefined)
+    kind==='ride'&&!repeat&&plan.riders>1?plan.riders:0,pooling?poolOffer:undefined,
+    canRetry && !draft ? initialBooking?.splitCount : undefined)
   const selectionError=kind!=='ride'&&!roundBooking&&guest?'Choose Myself to book this service.':
     bidding&&plan.when?'Choose Pickup now to make a fare offer.':undefined
   const issue=selectionError || (pooling?poolError(pool,plan):serviceError(service,outbound,now))
@@ -204,6 +206,8 @@ export function RideScreen({kind='ride',changeKind,invitation,signIn,plan:outbou
           {bidding&&<BidPicker value={bidPercent} onChange={setBid} plan={plan} category={ratesFor(plan)} disabled={request.busy}/>}
           {roundBooking && <ReturnTime outbound={outbound} now={now} category={ratesFor(plan)} returnAt={returnAt}
             total={reviewedFare.totalCents} onChange={setReturnAt} disabled={request.busy}/>}
+          {sending && initialBooking?.kind==='parcel' && !parcel.confirmed &&
+            <p className="rs-note">Enter the parcel and recipient details again and confirm permission to share them.</p>}
           {service&&!roundBooking&&<BookingServices value={service} onChange={sending?setParcel:setRental} plan={plan} disabled={request.busy}/>}
         </>}
         {ride&&!canRetry&&<>
@@ -238,7 +242,8 @@ export function RideScreen({kind='ride',changeKind,invitation,signIn,plan:outbou
         {ride && searching && <CallAlertControl disabled={request.busy}/>}
         {ride && canRetry && <CancellationSummary ride={ride}/>}
         {canRetry && <p className="rs-note">{status === 'expired'
-          ? ride.matchRound ? 'No replacement driver accepted in time. You can search again.' : 'No driver accepted this request. Try searching again.'
+          ? ride.driver ? 'This trip expired after a driver was assigned. Check My rides or contact support if you need help.'
+            : ride.matchRound ? 'No replacement driver accepted in time. You can search again.' : 'No driver accepted this request. Try searching again.'
           : 'This request is closed. You can search again when you’re ready.'}</p>}
         {status === 'completed' && (ride?.fare ? <RiderFare ride={ride} fare={ride.fare} forGuest={!!ride.guest}/> :
           <p className="rs-note">Your driver marked this trip complete. Thanks for riding with Roam.</p>)}
@@ -335,7 +340,7 @@ export function RideScreen({kind='ride',changeKind,invitation,signIn,plan:outbou
         {status === 'riding' && !beforeReturn(ride.service) && !ride?.guest && !sending && <p className="rs-note">{tr('At your final destination, tap Show OTP above. Give the driver the six digits in person to complete your ride.')}</p>}
         {ride && status === 'completed' && <>
           {receiptScores?.own && <MyRating score={receiptScores.own}/>}
-          <RideRating key={ride.id} ride={ride} onRated={request.onRated}/>
+          <RideRating key={ride.id} ride={ride} scores={receiptScores} onRated={request.onRated}/>
           <button className="primary" onClick={close}>{tr('Done')} <Check size={18}/></button>
           <button className="past-rides-link text-link" onClick={showRides}>{tr('View past rides')}</button>
         </>}

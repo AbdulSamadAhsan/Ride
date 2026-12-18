@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {randomBytes} from 'node:crypto'
 import {makeDispatch} from '../api/dispatch.mjs'
+import {setAvailability} from '../shared/live-dispatch.mjs'
 import {makeAccounts,memoryAccounts,passwordRecord} from '../shared/accounts.mjs'
 import {pickupTimestamp,pickupFields} from '../shared/pakistan-time.mjs'
 
@@ -27,10 +28,10 @@ const call=async (dispatch,body,want=200)=>{
   }
   return result
 }
-function fixture(realAccounts) {
+function fixture(realAccounts,legacy={}) {
   let time=start,suspended=false,failedWrites=0
   let queue={version:0,rides:[{id:token(),status:'accepted'}],office:{
-    cases:[],payments:[],availability:[{driverHash:regular.owner}],busTrips:[{id:token()}],
+    cases:[],payments:[],availability:[{driverHash:regular.owner}],busTrips:[{id:token()}],...legacy,
   }}
   const accounts=realAccounts??{async authorize(role,body){
     assert.equal(role,'driver')
@@ -95,8 +96,8 @@ test('weekly plans keep Pakistan overnight times, apply atomically, and allow ad
   await f.save(regular,adjacent)
   await f.save(regular,{...adjacent,startsAt:shift.endsAt-minute},409)
   await f.save(bus,shift)
-  const {driverShifts,...office}=f.snapshot().office
-  assert.equal(driverShifts.length,5)
+  const {driverShiftPlans,...office}=f.snapshot().office
+  assert.equal(driverShiftPlans.length,5)
   assert.deepEqual(office,original.office)
   assert.deepEqual(f.snapshot().rides,original.rides)
 })
@@ -119,9 +120,9 @@ test('edits target one occurrence, reject stale revisions and cover active and e
   f.advance(second.endsAt-start-minute)
   assert.deepEqual((await f.list(regular)).shifts,[])
   await f.remove(regular,identity(second),409)
-  assert.equal(f.snapshot().office.driverShifts.length,1)
+  assert.equal(f.snapshot().office.driverShiftPlans.length,1)
   await f.save(bus,{startsAt:second.endsAt+minute,endsAt:second.endsAt+5*minute})
-  assert.equal(f.snapshot().office.driverShifts.length,1)
+  assert.equal(f.snapshot().office.driverShiftPlans.length,1)
 })
 
 test('rejects invalid shift ranges, repeat overflow, suspended accounts and invalid tokens',async()=>{
@@ -153,4 +154,27 @@ test('overlapping simultaneous saves only commit one schedule and retries are bo
   assert.deepEqual(results.map(r=>r.status).sort(),[200,409])
   assert.equal((await f.list(regular)).shifts.length,12)
   assert.equal(f.snapshot().version,1)
+})
+
+
+test('either writer separates legacy calendar rows and retains other drivers’ active and offline sessions',async()=>{
+  const planned={...shift,id:token().slice(0,24),revision:1,driverHash:bus.owner}
+  const sessions=[true,false].map(online=>({owner:token(),session:token(),online,until:start+day}))
+  const f=fixture(undefined,{driverShifts:[...sessions,planned]})
+  const [visible]=(await f.list(bus)).shifts
+  assert.equal(visible.id,planned.id)
+  assert.equal(f.snapshot().version,0)
+  const copy=f.snapshot()
+  const sessionHash=token()
+  assert.ok(setAvailability(copy,{owner:regular.owner,sessionHash,driver:{plate:'RIDE-55',vehicle:0},
+    sessions:[{hash:sessionHash,until:start+day}]},start,true))
+  assert.deepEqual(copy.office.driverShiftPlans,[planned])
+  assert.deepEqual(copy.office.driverShifts.slice(0,2),sessions)
+  assert.equal(copy.office.driverShifts.length,3)
+  f.lose(1)
+  const [changed]=(await f.save(bus,{...visible,endsAt:visible.endsAt+minute})).shifts
+  assert.deepEqual(f.snapshot().office.driverShifts,sessions)
+  assert.deepEqual(f.snapshot().office.driverShiftPlans,[{...changed,driverHash:bus.owner}])
+  assert.deepEqual((await f.list(bus)).shifts,[changed])
+  assert.deepEqual((await f.list(regular)).shifts,[])
 })

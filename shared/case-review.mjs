@@ -1,3 +1,5 @@
+import {bookingWalletPaid} from './totals.mjs'
+
 // Only allowlisted concepts go to the provider. Free text can contain a
 // person's address, credentials or instructions, even in a lost-item report.
 const topics = {
@@ -36,10 +38,15 @@ function recordEvidence(report,ride) {
   // treating incomplete or old imported fare records as proof of a negative.
   if (posted && report.type === 'fare') {
     if (report.topic === 'wallet') {
-      const cents = fare.walletPaidCents === undefined && ride.cancellationTerms === true ? 0 : fare.walletPaidCents
-      if (Number.isSafeInteger(cents) && cents>=0 && cents<=fare.totalCents && (fare.method!=='wallet' || cents===fare.totalCents)) {
-        return cents ? {verdict:'supported',check:'The receipt records a wallet debit for this ride.'}
-          : {verdict:'contradicted',check:'The receipt records no wallet debit for this ride.'}
+      // The claim is about the booker's wallet. Other passengers' payments
+      // are included in the receipt total but belong to separate accounts.
+      const total = fare.walletPaidCents === undefined && ride.cancellationTerms === true ? 0 : fare.walletPaidCents
+      const {passengerWalletCents:others=0}=fare
+      if (Number.isSafeInteger(total) && total>=0 && total<=fare.totalCents && (fare.method!=='wallet' || total===fare.totalCents)
+          && Number.isSafeInteger(others) && others>=0 && others<=total
+          && (!ride.shares || ride.shares[0]?.walletCents===bookingWalletPaid(fare))) {
+        return bookingWalletPaid(fare) ? {verdict:'supported',check:'The receipt records a debit from the booking wallet.'}
+          : {verdict:'contradicted',check:'The receipt records no wallet debit for the booker.'}
       }
     }
     if (report.topic === 'promo') {
@@ -64,7 +71,7 @@ export function recordContradicts(report,ride) {
 // The model can flag ambiguity. It cannot create facts, turn a denial into
 // proof, determine intent, assign a fee or write arbitrary text into a case.
 const instructions = `Assess a Roam case using only these structured facts. Keywords are incomplete, unordered hints.
-For the wallet topic the claim is that the trip debited the wallet. For promo it is that no discount was applied.
+For the wallet topic the claim is that the trip debited the booking rider’s own wallet. For promo it is that no discount was applied.
 Use contradicted only when a finalized receipt directly disproves that exact wallet or promo claim.
 If keywords suggest another issue or the driver agrees despite a conflicting receipt, choose uncertain.
 Use supported only when a receipt supports the exact claim, or a driver explicitly agrees and details align.

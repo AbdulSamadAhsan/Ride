@@ -28,6 +28,10 @@ function trip(ride, driverId, now) {
     pickup:label(plan?.pickup?.name,'Pickup'),dropoff:label(plan?.dropoff?.name,'Drop-off'),
     stops:(plan?.stops ?? []).map(stop=>label(stop.name,'Stop')),
     rider:label(ride.riderName,'Rider').split(/\s+/)[0],riderId,driverId,
+    // A driver can change vehicles or profile details between bookings.
+    ...(driverId && ride.driver && {assignedDriver:{
+      name:label(ride.driver.name,'Driver'),plate:label(ride.driver.plate,'Unknown'),
+    }}),
     ...(ride.noShow && {noShow:{arrivedAt:ride.noShow.arrivedAt,eligibleAt:ride.noShow.eligibleAt,reportedAt:ride.noShow.reportedAt},
       noShowChargeCents:ride.cancellation?.chargeCents??0,noShowWalletCents:ride.cancellation?.walletPaidCents??0,
       noShowDeferredCents:ride.cancellation?.deferredCents??0}),
@@ -64,6 +68,7 @@ function trip(ride, driverId, now) {
     }),
     walletReservedCents:status==='riding' ? ride.walletReservedCents : undefined,
     walletPaidCents:status==='completed' ? fare?.walletPaidCents : undefined,
+    ...(status==='completed' && fare?.splitCashCents && {splitCashCents:fare.splitCashCents}),
     adminCompletedAt:status==='completed' ? ride.adminCompletedAt : undefined,
     paidAt:fare?.paidAt,method:fare?.method,rating:ride.rating,
   }

@@ -290,3 +290,15 @@ test('both bookings must opt into the same driver preference, with independent c
   assert.equal((await f.check(2)).cancellation.deferredCents,charge)
   assert.equal((await f.check(1)).pool.matched,false)
 })
+
+test('acceptance rechecks the net shown for each carpool passenger independently',async()=>{
+  const f=fixture()
+  await f.book(0)
+  await f.book(1)
+  const [offer]=(await f.list()).rides
+  const decision={...answer(offer),expectedNetCents:offer.earnings.netCents,expectedPartnerNetCents:offer.pool.partnerNetCents}
+  await f.drive(0,'accept',{...decision,expectedPartnerNetCents:decision.expectedPartnerNetCents+1},409)
+  for(const i of [0,1])assert.equal((await f.check(i)).status,'searching')
+  await f.drive(0,'accept',decision)
+  for(const i of [0,1])assert.equal((await f.check(i)).status,'accepted')
+})

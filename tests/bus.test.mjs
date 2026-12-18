@@ -68,7 +68,7 @@ async function register() {
 }
 const seed=register()
 
-async function fixture() {
+async function fixture({legacyPlate}={}) {
   const {settings,records,key,staffKey,drivers,riders}=await seed
   const storage=memoryAccounts()
   await storage.write(records,0)
@@ -95,6 +95,13 @@ async function fixture() {
   const tickets=async user=>(await rider(user,'busTickets')).tickets
   const directory=await admin('adminBusTrips')
   const crew=drivers.map(d=>({...d,id:directory.drivers.find(row=>row.plate===d.plate).id}))
+  if(legacyPlate) {
+    // Pre-existing departure from when both directories accepted the same plate.
+    const driver=records.users.find(u=>u.driver.plate===crew[0].plate)
+    const bus=route(crew[0].id,{revision:1,plate:legacyPlate,stopIndex:0,tickets:[],
+      driverHash:driver.owner,driverName:driver.driver.name})
+    queue.office={payments:[],cases:[],busTrips:[bus]}
+  }
   const save=async trip=>(await admin('saveBusTrip',{trip})).trips.find(row=>row.id===trip.id)
   const publish=fields=>save(route(crew[0].id,fields))
   const begin=(trip,driver=crew[0],expected)=>drive(driver,'startBusTrip',{id:trip.id,revision:trip.revision},expected)
@@ -1082,4 +1089,119 @@ test('a bus ticket cannot spend credit held by a regular ride or a concurrent bo
   assert.equal(results.filter(Boolean).length,1)
   assert.equal(await balance(f,rider),0)
   assert.equal((await busEntries(f,rider)).length,1)
+})
+
+
+test('calendar plans, offline choices and eligibility survive unrelated driver check-ins and edits',async()=>{
+  const f=await fixture()
+  const bus=await captain(f,'Nadia')
+  const [online,offline]=f.crew
+  const list=d=>f.drive(d,'list',{sessionAvailability:true,expectedPlate:d.plate})
+  const calendar=async()=> (await f.drive(bus,'driverShifts')).shifts
+  const {shifts}=await f.drive(bus,'saveDriverShift',{startsAt:start+minute,endsAt:start+60*minute,weeks:4})
+  await list(online)
+  await f.drive(offline,'setDriverAvailability',{online:false})
+  await f.send(ride())
+  assert.deepEqual(await calendar(),shifts)
+  const eligible=async()=> (await f.admin('adminLiveRides')).rides[0].eligible
+  assert.deepEqual(await eligible(),[online.id])
+  const [first,...rest]=shifts
+  await f.drive(bus,'cancelDriverShift',{id:first.id,revision:first.revision})
+  assert.deepEqual(await eligible(),[online.id])
+  assert.equal((await list(offline)).online,false)
+  f.advance(2)
+  await list(online)
+  assert.deepEqual(await calendar(),rest)
+})
+
+test('suspended bus drivers pause public bookings while preserving existing tickets and unrelated departures',async()=>{
+  const f=await fixture()
+  const [driver,other]=f.crew
+  const affected=await f.publish()
+  const unaffected=await f.publish({driverId:other.id,plate:'OTHER-123'})
+  const ticket=await f.book(f.riders[0],affected)
+  const change={role:'driver',accountId:driver.id,suspended:true,reason:'Temporary review'}
+  await f.admin('setSuspension',{...change,durationMinutes:5})
+  assert.deepEqual((await f.schedule()).trips.map(t=>t.id),[unaffected.id])
+  assert.equal((await f.admin('adminBusTrips')).trips.find(t=>t.id===affected.id).driverUnavailable,true)
+  assert.equal((await f.tickets(f.riders[0]))[0].id,ticket.id)
+  await f.book(f.riders[1],affected,{seats:[2]},409)
+  f.advance(5)
+  assert.ok((await f.schedule()).trips.some(t=>t.id===affected.id))
+  await f.admin('setSuspension',change)
+  assert.deepEqual((await f.schedule()).trips.map(t=>t.id),[unaffected.id])
+  await f.admin('setSuspension',{...change,suspended:false})
+  assert.equal((await f.schedule()).trips.length,2)
+  await f.book(f.riders[1],affected,{seats:[2]})
+})
+
+test('new plates cannot double as bus plates or registered ride vehicles in either direction',async()=>{
+  const f=await fixture()
+  const [driver]=f.crew
+  const expectedPlate=driver.plate
+  const car=plate=>({car:'Blue Alto',plate,name:'Sana',vehicle:0})
+  await f.drive(driver,'addVehicle',{expectedPlate,driver:car('KHI-777')})
+  for(const plate of ['test zain','ＫＨＩ ７７７']) {
+    await f.admin('saveBus',{bus:vehicle({plate})},409)
+    await f.admin('saveBusTrip',{trip:route(driver.id,{plate})},409)
+  }
+  const bus=await saveBus(f,vehicle())
+  await f.publish({plate:'BUS-888'})
+  for(const plate of ['khi 803','ＢＵＳ８８８']) {
+    const registration={driver:car(plate),email:'guest@example.test',password:token()}
+    await f.send({action:'registerDriver',...registration},409)
+    await f.admin('adminRegisterDriver',registration,409)
+    await f.drive(driver,'updateDriver',{expectedPlate,driver:car(plate)},409)
+    await f.drive(driver,'addVehicle',{expectedPlate,driver:car(plate)},409)
+  }
+  await f.admin('saveBus',{bus:{...bus,plate:'khi777'}},409)
+})
+
+test('a legacy duplicate plate is blocked during boarding for both admin and driver, then released',async()=>{
+  const f=await fixture({legacyPlate:'TEST AMIR'})
+  const [,driver]=f.crew
+  const [trip]=(await f.admin('adminBusTrips')).trips
+  const list=()=>f.drive(driver,'list',{sessionAvailability:true,expectedPlate:driver.plate})
+  const {ride:{id}}=await f.send(ride())
+  assert.equal((await list()).rides[0].id,id)
+  await f.begin(trip)
+  const paused=await list()
+  assert.equal(paused.busVehicleBusy,true)
+  assert.deepEqual(paused.rides,[])
+  await f.drive(driver,'accept',{id},409)
+  const [item]=(await f.admin('adminLiveRides')).rides
+  assert.ok(!item.eligible.includes(driver.id))
+  await f.admin('adminAssignDriver',{id,mode:'direct',driverId:driver.id,expectedPlate:driver.plate,expectedVersion:item.version},409)
+  await f.admin('cancelBusTrip',{id:trip.id,revision:trip.revision})
+  assert.equal((await list()).rides[0].id,id)
+})
+
+test('a shared legacy plate can only begin one active assignment, regardless of commit order',async()=>{
+  for(const order of ['ride','bus','concurrent']) {
+    const f=await fixture({legacyPlate:'TEST AMIR'})
+    const [busDriver,driver]=f.crew
+    const [trip]=(await f.admin('adminBusTrips')).trips
+    const {ride:{id}}=await f.send(ride())
+    await f.drive(driver,'list',{sessionAvailability:true,expectedPlate:driver.plate})
+    const begin=()=>f.begin(trip,busDriver,[200,409])
+    const accept=()=>f.drive(driver,'accept',{id},[200,409])
+    if(order==='concurrent')await Promise.all([accept(),begin()])
+    else if(order==='ride') {await accept();await begin()}
+    else {await begin();await accept()}
+    const active=(await f.admin('adminLiveRides')).rides[0].status==='accepted'
+    const boarding=(await f.admin('adminBusTrips')).trips[0].status==='boarding'
+    assert.notEqual(active,boarding)
+    if(order!=='concurrent')assert.equal(active,order==='ride')
+  }
+})
+
+test('a legacy duplicate plate permits profile corrections and switching to a free vehicle',async()=>{
+  const f=await fixture({legacyPlate:'TEST AMIR'})
+  const [,driver]=f.crew
+  const expectedPlate=driver.plate
+  const profile={car:'Silver sedan',plate:expectedPlate,name:'Amir Khan',vehicle:0}
+  await f.drive(driver,'updateDriver',{expectedPlate,driver:profile})
+  await f.drive(driver,'addVehicle',{expectedPlate,driver:{...profile,plate:'ALT-101'}})
+  const {driver:changed}=await f.drive(driver,'switchVehicle',{expectedPlate,plate:'ALT-101'})
+  assert.equal(changed.plate,'ALT-101')
 })

@@ -50,14 +50,15 @@ export function splitView(ride,rider,time) {
   if (!ride.splitFare) return {}
   if (ride.status!=='completed' || !ride.shares) return {splitFare:true}
   const until=ride.expiresAt+windowMs
-  const shares=ride.shares.map(({amountCents,walletCents,cashCents,covered,inviteCode},index)=>({
+  const shares=ride.shares.map(({amountCents,walletCents,cashCents,cashAt,covered,inviteCode},index)=>({
     number:index+1,amountCents,walletCents,cashCents,...(covered && {covered}),
+    ...(rider && (index===0 || covered) && cashAt && {cashAt}),
     ...(rider && inviteCode && time<until && !ride.fare.paidAt && {inviteCode}),
   }))
   return {splitFare:true,split:{shares,until}}
 }
 
-function collect(ride,body) {
+function collect(ride,body,time) {
   const {number,expectedCents,confirmed}=body
   if (confirmed!==true || !Number.isSafeInteger(expectedCents) || expectedCents<=0 ||
       !(number==='all' || Number.isInteger(number) && number>0 && number<=ride.shares.length))
@@ -74,6 +75,7 @@ function collect(ride,body) {
     const cash=due(share)
     if (!cash) continue
     share.cashCents+=cash
+    share.cashAt=time
     if (all && share!==ride.shares[0]) share.covered=true
     delete share.inviteCode
   }
@@ -105,7 +107,7 @@ export async function handleSplit({body,owner,profile,identity,riderAccount,read
       if (!ride?.shares || ride.status!=='completed') return fail('This split receipt is unavailable.',404)
       const show=()=>reply({ride:driverView(ride,time)})
       if (!writing) return show()
-      const result=collect(ride,body)
+      const result=collect(ride,body,time)
       if (result.error) return fail(result.error,result.status)
       if (result.duplicate) return show()
       settle(ride,time)

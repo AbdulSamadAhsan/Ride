@@ -34,24 +34,69 @@ function clean(row) {
     earlier:Math.min(amount(row.earlier),total)}
 }
 
-export function financeRows(rides) {
+// The wallet is debited at completion. Cash can be collected in another
+// month, including before the last passenger settles a split receipt.
+function bookingRows({fare,expiresAt,split},ref) {
+  const completed=expiresAt ?? fare.paidAt
+  const booker=split?.shares[0]
+  const wallet=amount(booker ? booker.walletCents : fare.walletPaidCents)
+  const tip=amount(fare.bookingTipCents)
+  const base=(booker ? booker.amountCents : fare.totalCents)-tip
+  const cash=booker ? booker.cashCents : fare.paidAt ? fare.totalCents-wallet : 0
+  const cashAt=booker?.cashAt ?? fare.paidAt ?? completed
+  const payments=new Map()
+  function post(kind,at,total,fromWallet=0,due=0) {
+    if (!total) return
+    const key=kind+at
+    const row=payments.get(key) ?? {ref,at,kind,total:0,wallet:0,cash:0,paid:true,
+      split:!!split,transfer:fare.method==='transfer'}
+    row.total+=total
+    row.wallet+=fromWallet
+    row.cash+=total-fromWallet-due
+    if (due) row.paid=false
+    payments.set(key,row)
+  }
+  // Allocate only the booker's own payments to the tip. Cash covering
+  // another passenger's outstanding share is always a ride expense.
+  function charge(kind,total,fromWallet,collected) {
+    post(kind,completed,fromWallet,fromWallet)
+    post(kind,cashAt,collected)
+    const due=total-fromWallet-collected
+    if (due>0) post(kind,completed,due,0,due)
+  }
+  const rideWallet=Math.min(wallet,base)
+  const rideCash=Math.min(cash,base-rideWallet)
+  charge('Ride',base,rideWallet,rideCash)
+  charge('Tip',tip,wallet-rideWallet,cash-rideCash)
+  for (const share of split?.shares ?? []) {
+    if (share.covered) post('Ride',share.cashAt ?? fare.paidAt ?? completed,share.cashCents)
+  }
+  let earlier=amount(fare.priorFeeCents)
+  for (const row of payments.values()) {
+    if (row.kind!=='Ride') continue
+    row.earlier=Math.min(earlier,row.total)
+    earlier-=row.earlier
+  }
+  return [...payments.values()]
+}
+
+export function financeRows(rides,topUps=[]) {
   const rows=[]
+  // A fellow passenger receives a private debit, never the booker's trip.
+  // Only the generated short reference and an opaque suffix enter storage.
+  const included=new Set()
+  for (const entry of topUps) {
+    if (entry.method!=='split' || entry.status!=='confirmed' || !amount(-entry.amountCents)
+        || !/^[a-f0-9]{32}$/i.test(entry.id) || included.has(entry.id)) continue
+    const code=/^Ride #([a-f0-9]{8}) · [2-6]$/i.exec(entry.reference)?.[1]
+    const ref=code ? code.toLowerCase()+entry.id.slice(0,8) : entry.id.slice(0,16)
+    included.add(entry.id)
+    rows.push({ref,at:entry.createdAt,kind:'Ride',split:true,total:-entry.amountCents,wallet:-entry.amountCents,paid:true})
+  }
   for (const ride of rides) {
     const ref=ride.id.slice(0,16)
     const fare=ride.fare
-    if (ride.status==='completed' && fare) {
-      // Split one payment for reporting. Apply wallet funds to the fare
-      // first and allocate the remainder to the tip, including on mixed rides.
-      const tip=amount(fare.bookingTipCents)
-      const shares=ride.split?.shares
-      const total=(shares ? shares[0].amountCents+shares.reduce((sum,s)=>s.covered?sum+s.cashCents:sum,0) : fare.totalCents)-tip
-      const payment={ref,at:fare.paidAt || ride.expiresAt,paid:!!fare.paidAt,transfer:fare.method==='transfer'}
-      const wallet=shares ? shares[0].walletCents : fare.walletPaidCents
-      const cash=shares ? shares.reduce((sum,s,i)=>i===0||s.covered?sum+s.cashCents:sum,0) : 0
-      rows.push({...payment,kind:'Ride',total,wallet,earlier:fare.priorFeeCents,...(shares && {split:true,cash})})
-      if (tip) rows.push({...payment,kind:'Tip',total:tip,wallet:Math.max(0,amount(wallet)-total),
-        ...(shares && {split:true,cash:Math.min(tip,Math.max(0,cash+amount(wallet)-total))})})
-    }
+    if (ride.status==='completed' && fare) rows.push(...bookingRows(ride,ref))
     if (ride.status==='completed' && fare?.tipCents && fare.tippedAt) {
       rows.push({ref,kind:'Tip',at:fare.tippedAt,paid:true,total:fare.tipCents,wallet:fare.tipCents})
     }
@@ -65,6 +110,25 @@ export function financeRows(rides) {
     }
   }
   return rows.map(clean).filter(Boolean).sort((a,b)=>b.at-a.at)
+}
+
+// Keep a single business tag and reimbursement calculator per receipt,
+// even if its payment entries are visible in two different months.
+export function monthlyReceipts(rows,month) {
+  const receipts=new Map()
+  for(const row of rows) {
+    if(row.kind!=='Ride')continue
+    const receipt=receipts.get(row.ref) ?? {ref:row.ref,split:row.split,total:0,monthTotal:0,earlier:0,paid:true}
+    receipt.total+=row.total
+    receipt.earlier+=row.earlier
+    if(!row.paid)receipt.paid=false
+    if(monthKey(row.at)===month) {
+      receipt.at??=row.at
+      receipt.monthTotal+=row.total
+    }
+    receipts.set(row.ref,receipt)
+  }
+  return [...receipts.values()].filter(r=>r.at).sort((a,b)=>b.at-a.at)
 }
 
 export function savedTools(data) {

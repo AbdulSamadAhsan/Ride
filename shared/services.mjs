@@ -2,7 +2,7 @@ import {isRoundTrip,reservedWaitMinutes,returnSchedule,returnTimeError} from './
 import {calculateFare,estimateTrip,routePoints} from './fare.mjs'
 import {phoneInput} from './phone.mjs'
 
-// Trips have a ten-hour expiry. Leave time to complete the handover and OTP.
+// The booking window limits the reservation, not the time to confirm arrival.
 export const maxRentalHours=9
 export const minimumRentalHours=plan=>Math.max(1,Math.ceil(estimateTrip(routePoints(plan)).minutes/60))
 export const packages=Object.freeze({envelope:'Envelope',bag:'Small bag',box:'Small box'})

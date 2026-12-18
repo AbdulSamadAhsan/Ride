@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {financeRows,historyCSV,monthKey,savedTools,spending,splitFare,toolsScope} from '../src/ride-tools.mjs'
+import {financeRows,historyCSV,monthKey,monthlyReceipts,savedTools,spending,splitFare,toolsScope} from '../src/ride-tools.mjs'
 import {translate} from '../src/language.mjs'
 const at=Date.parse('2026-01-31T19:00:00Z')
 const id='ab493761442fd4cd43f17d8c'
@@ -26,9 +26,17 @@ test('PKT spending by payment date includes wallet debits once and excludes outs
     {...ride,id:'c'.repeat(24),expiresAt:at+1,fare:{totalCents:15000,walletPaidCents:1000}},
     {...ride,id:'d'.repeat(24),status:'expired',cases:[{resolvedAt:at,penalty:{walletPaidCents:300,deferredCents:100}}]},
   ])
-  assert.deepEqual(spending(rows,[id.slice(0,16)],'2026-02'),{rides:16501,fees:300,business:15501,total:16801,wallet:4300,due:14000})
-  assert.equal(spending(rows,[],'2026-01').total,200)
-  assert.equal(rows.find(r=>r.ref===id.slice(0,16)).earlier,500)
+  const tags=[id.slice(0,16)]
+  assert.deepEqual(spending(rows,tags,'2026-01'),{rides:3000,fees:200,business:3000,total:3200,wallet:3200,due:0})
+  assert.deepEqual(spending(rows,tags,'2026-02'),{rides:13501,fees:300,business:12501,total:13801,wallet:1300,due:14000})
+  assert.deepEqual(spending(rows,tags),{rides:16501,fees:500,business:15501,total:17001,wallet:4500,due:14000})
+  for (const month of ['2026-01','2026-02']) {
+    const receipts=monthlyReceipts(rows,month).filter(r=>r.ref===tags[0])
+    assert.equal(receipts.length,1)
+    assert.equal(receipts[0].earlier,500)
+    assert.equal(receipts[0].total,15501)
+    assert.equal(receipts[0].monthTotal,month==='2026-01' ? 3000 : 12501)
+  }
 })
 
 test('CSV and offline selection exclude personal details, spreadsheet formulas and raw session credentials',async()=>{
@@ -40,11 +48,12 @@ test('CSV and offline selection exclude personal details, spreadsheet formulas a
   const source=financeRows([ride])
   const tagged=source[0].ref
   assert.deepEqual(savedTools({tags:[tagged],rows:source}),{tags:[tagged]})
-  const rows=[{...source[0],identity:'private'}, {...source[0],ref:'=FORMULA'}, {...source[0],kind:'+Bad'}]
+  const rows=[...source.map(row=>({...row,identity:'private'})), {...source[0],ref:'=FORMULA'}, {...source[0],kind:'+Bad'}]
   const stored=savedTools({savedAt:at,tags:[tagged,tagged,token],rows})
   assert.deepEqual(stored,{tags:[tagged],savedAt:at,rows:source})
   const csv=historyCSV(rows,[tagged])
-  assert.match(csv,/2026-02-01 00:00,Roam-AB493761,Ride,Business,Paid,155.01,30.00,125.01,0.00,0.00/)
+  assert.match(csv,/2026-01-31 23:59,Roam-AB493761,Ride,Business,Paid,30.00,30.00,0.00,0.00,0.00/)
+  assert.match(csv,/2026-02-01 00:00,Roam-AB493761,Ride,Business,Paid,125.01,0.00,125.01,0.00,0.00/)
   assert.doesNotMatch(csv+JSON.stringify(stored),/FORMULA|SUM|Bad|private|43f17d8c/)
 })
 
@@ -70,7 +79,37 @@ test('booking tips are separated from ride spending without charging the wallet 
     assert.equal(totals.rides,13001)
     assert.equal(totals.tips,2500)
     assert.equal(totals.wallet,walletPaidCents)
-    assert.equal(rows.find(row=>row.kind==='Tip').wallet,Math.max(0,walletPaidCents-13001))
-    assert.match(historyCSV(rows,[]),/,Tip,,Paid,25.00,/)
+    const tips=rows.filter(row=>row.kind==='Tip')
+    const tipWallet=Math.max(0,walletPaidCents-13001)
+    assert.equal(tips.reduce((sum,row)=>sum+row.wallet,0),tipWallet)
+    assert.equal(spending(tips,[],'2026-01').total,tipWallet)
+    assert.equal(spending(tips,[],'2026-02').total,2500-tipWallet)
+    assert.equal(historyCSV(rows,[]).match(/,Tip,,Paid,/g).length,tips.length)
   }
+})
+
+test('private passenger debit is counted once while refunds, unrelated credits and private fields stay out of CSV',()=>{
+  const entry={method:'split',id:'a'.repeat(32),status:'confirmed',amountCents:-12100,createdAt:at,
+    reference:'Ride #AB493761 · 2',rideId:id,profile:'private-wallet',inviteCode:'private-code'}
+  const rows=financeRows([],[entry,entry,{...entry,id:'b'.repeat(32),method:'splitRefund',amountCents:12100},
+    {...entry,id:'c'.repeat(32),method:'riderPass'},{...entry,id:'d'.repeat(32),status:'pending'}])
+  assert.equal(rows.length,1)
+  assert.equal(rows[0].split,true)
+  const tags=[rows[0].ref]
+  assert.deepEqual(spending(rows,tags,'2026-02'),{rides:12100,fees:0,business:12100,total:12100,wallet:12100,due:0})
+  const csv=historyCSV(rows,tags)
+  assert.match(csv,/Roam-AB493761,Ride,Business,Paid,121.00,121.00,0.00,0.00,0.00/)
+  const copy=savedTools({rows,tags,savedAt:at})
+  assert.deepEqual(copy.rows,rows)
+  assert.doesNotMatch(csv+JSON.stringify(copy),/private|43f17d8c|aaaaaaaaaaaaaaaa|inviteCode|profile|rideId/)
+})
+
+test('later covered cash leaves the booking tip on the booker’s own share',()=>{
+  const rows=financeRows([{id,status:'completed',expiresAt:at-1,
+    fare:{totalCents:13000,bookingTipCents:1000,paidAt:at,method:'cash'},
+    split:{shares:[{amountCents:7000,walletCents:6800,cashCents:200,cashAt:at-1},
+      {amountCents:6000,walletCents:2000,cashCents:4000,covered:true,cashAt:at}]}}])
+  assert.deepEqual(spending(rows,[],'2026-01'),{rides:6000,tips:1000,fees:0,business:0,total:7000,wallet:6800,due:0})
+  assert.deepEqual(spending(rows,[],'2026-02'),{rides:4000,fees:0,business:0,total:4000,wallet:0,due:0})
+  assert.equal(monthlyReceipts(rows,'2026-01')[0].total,10000)
 })

@@ -1,5 +1,6 @@
 import {isDriverBlocked,isDriverFavourite} from './driver-safety.mjs'
 import {isPakistanPoint} from './region.mjs'
+import {pickupOpensAt} from './arrival.mjs'
 
 // Only opt-in, short-lived availability is used. An offer is always accepted
 // by a driver, even when the first invitation goes to the nearest one.
@@ -17,8 +18,8 @@ export function filterAvailability(book,now) {
   return (book?.available??[]).filter(d=>now>=d.at && now-d.at<90000)
 }
 export function mountMatch(ride,body,time) {
-  if(body.autoDispatch===true && ride.plan.when>time+900000) {
-    ride.dispatchAt=ride.plan.when-900000
+  if(body.autoDispatch===true && pickupOpensAt(ride.plan)>time) {
+    ride.dispatchAt=pickupOpensAt(ride.plan)
     ride.searchStartedAt=ride.dispatchAt
   }
   if(body.womenOnly===true)ride.womenOnly=true

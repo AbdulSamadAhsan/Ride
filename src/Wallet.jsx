@@ -78,7 +78,7 @@ function tipQuote(input='',{tipLimitCents:limit,driverTipPercent:percent=100}) {
   return {input,amount,limit,percent,share}
 }
 
-export function useWalletPlan(estimate,version,forGuest,vehicle,splitCount=0,forcedOffer) {
+export function useWalletPlan(estimate,version,forGuest,vehicle,splitCount=0,forcedOffer,initialSplitCount=0) {
   const [attempt,retry] = useState(0)
   const [state,setState] = useState()
   // Keep choices when stops move. Never carry a discount or reward quote
@@ -99,7 +99,8 @@ export function useWalletPlan(estimate,version,forGuest,vehicle,splitCount=0,for
       try {
         const {riderPass,rewards,walletBalanceCents,pendingFeeCents,pendingPenaltyCents,welcomeEligible,favourites} =
           await dispatch({action:'wallet',token:historyToken(),checkout:true,vehicle})
-        if (!stopped) setState({key,riderPass,rewards,balance:walletBalanceCents,pendingFeeCents,pendingPenaltyCents,welcomeEligible,favourites})
+        if (!stopped) setState({key,riderPass,rewards,balance:walletBalanceCents,pendingFeeCents,pendingPenaltyCents,welcomeEligible,favourites,
+          splitCount:initialSplitCount===splitCount ? splitCount : 0})
       } catch {
         if (!stopped) setState({key,failed:true})
       }

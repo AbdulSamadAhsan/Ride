@@ -2,9 +2,10 @@ import {createHash,randomBytes} from 'node:crypto'
 import {calculateFare} from './fare.mjs'
 import {checkoutState,customerFare,isLiveRide} from './customer.mjs'
 import {walletReservation,walletState} from './totals.mjs'
+import {pickupLead as lead} from './arrival.mjs'
 
 const minute=60_000, day=1440*minute
-const lead=15*minute, lateLimit=30*minute
+const lateLimit=30*minute
 const hash=value=>createHash('sha256').update(value).digest('hex')
 const hasActive=(rides,profile,time)=>rides.find(r=>r.historyOwner===profile && isLiveRide(r,time))
 const schedules=snapshot=>snapshot.office?.repeatBookings??[]

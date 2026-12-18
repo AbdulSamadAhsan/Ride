@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Star } from 'lucide-react'
 import { dispatch, displayRating, historyToken } from './dispatch.js'
+import { reviewFields } from './receipt-updates.mjs'
 import { tr } from './language.mjs'
 
 export function PersonScore({score,role}) {
@@ -25,7 +26,7 @@ export function MyRating({driver,score}) {
 async function readScores(key,token,id) {
   const result=await dispatch({scoresOnly:true,detailsId:id,
     ...(key ? {action:'driverHistory',key,token} : {action:'riderHistory',token:token ?? historyToken()})})
-  return {own:displayRating(key ? result.ratingSummary : result.riderRatingSummary),
+  return {own:displayRating(key ? result.ratingSummary : result.riderRatingSummary),submittedRating:result.submittedRating,
     other:id ? displayRating(result.counterpartScore) : undefined}
 }
 
@@ -45,7 +46,7 @@ function useVisibleScores({id,driver,riderId,profile=false,paused,review,paidAt,
       clearTimeout(timer)
       try {
         const result=await readScores(key,token,id)
-        if(!closed)setScores({id,token,review,...result})
+        if(!closed)setScores({id,token,review,attempt,...result})
       } catch {
         // Keep a previous rating on connection errors. Offer a retry when
         // there is no initial score instead of showing a fictitious 5.0.
@@ -71,7 +72,9 @@ function useVisibleScores({id,driver,riderId,profile=false,paused,review,paidAt,
   // A successful edit supplies a fresh counterpart score immediately.
   // Never overwrite it with a poll that began before that edit.
   if(!scores || scores.id!==id || scores.token!==token)return
-  return {own:scores.own,other:scores.review===review ? scores.other : undefined}
+  const current=scores.review===review && scores.attempt===attempt
+  return {own:scores.own,other:current ? scores.other : undefined,
+    submittedRating:current ? scores.submittedRating : undefined}
 }
 
 export function AccountRating({driver,riderId,paused=false}) {
@@ -84,31 +87,32 @@ export function AccountRating({driver,riderId,paused=false}) {
 
 // History dialogs already get these two aggregates from their history page.
 export function useReceiptScores(ride,driver) {
-  return useVisibleScores({driver,id:ride?.status==='completed' ? ride.id : undefined,
+  const [attempt,refresh]=useState(0)
+  const scores=useVisibleScores({attempt,driver,id:ride?.status==='completed' ? ride.id : undefined,
     review:driver?.key ? ride?.riderRating : ride?.rating,paidAt:ride?.fare?.paidAt})
+  return {...scores,onReviewed:()=>refresh(n=>n+1)}
 }
 
-export function RideRating({ride,onRated,access,driver}) {
+export function RideRating({ride,onRated,access,driver,scores}) {
   const [editing,setEditing] = useState(false)
   const [pending,setPending] = useState()
   const [error,setError] = useState('')
-  const saved = driver ? ride.riderRating : ride.rating
+  const saved = scores?.submittedRating ?? (driver ? ride.riderRating : ride.rating)
   const score = pending ?? saved ?? 0
   const title = tr(driver ? 'Rate your rider' : 'Rate your driver')
 
   async function rate(value) {
     if (pending) return
     setError('')
-    if (value===saved && !error) {
-      setEditing(false)
-      return
-    }
+    // Another device may have edited the review since the last poll.
+    // The server handles repeat submissions idempotently.
     setPending(value)
     try {
       const {ride:updated} = await dispatch({id:ride.id,rating:value,includeScore:true,
         ...(driver ? {action:'rateRider',key:driver.key,token:driver.token}
           : {action:'rate',token:access ?? historyToken()})})
-      onRated(updated,driver ? updated.riderScore : updated.driverScore)
+      onRated(reviewFields(updated,driver),driver ? updated.riderScore : updated.driverScore,'review')
+      scores?.onReviewed?.()
       setEditing(false)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : tr('Couldn’t save your rating. Tap a star to try again.'))

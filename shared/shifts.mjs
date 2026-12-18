@@ -6,6 +6,20 @@ const day=24*60*minute
 const token=value=>typeof value==='string' && /^[a-f0-9]{64}$/.test(value)
 const time=value=>Number.isSafeInteger(value) && value%minute===0
 
+// Older releases stored private calendar plans and online sessions in the
+// same list. Split them on either writer's next conditional commit. Keep
+// session records in place so existing availability and push reads still work.
+export function separateShiftPlans(office) {
+  const legacy=office.driverShifts?.filter(row=>Number.isSafeInteger(row.endsAt))
+  if(!legacy?.length)return
+  const plans=new Map((office.driverShiftPlans??[]).map(row=>[row.id,row]))
+  for(const row of legacy) {
+    if(!plans.has(row.id) || plans.get(row.id).revision<row.revision)plans.set(row.id,row)
+  }
+  office.driverShiftPlans=[...plans.values()]
+  office.driverShifts=office.driverShifts.filter(row=>!Number.isSafeInteger(row.endsAt))
+}
+
 // A shift is a private calendar entry, never evidence of hours worked or
 // consent to go online. Keep it separate from assignments and availability.
 function schedule(rows,owner,now) {
@@ -59,15 +73,16 @@ export async function handleShifts({body,request,accounts,read,write,now,fail,re
     if(identity.suspended)return fail('This account is suspended.',403)
     const snapshot=await read(writing,{action:'list'})
     const at=now()
-    const rows=snapshot.office?.driverShifts??[]
+    const office=writing ? (snapshot.office??={cases:[],payments:[]}) : {...snapshot.office}
+    separateShiftPlans(office)
+    const rows=office.driverShiftPlans??[]
     if(!writing)return reply(schedule(rows,identity.owner,at))
     // Only retain current and upcoming plans. A concurrent reservation,
     // account change or edit requires rechecking the complete series.
     const shifts=rows.filter(s=>s.endsAt>at)
     const error=update(shifts,identity.owner,body,at,fail)
     if(error)return error
-    const office=snapshot.office??={cases:[],payments:[]}
-    office.driverShifts=shifts
+    office.driverShiftPlans=shifts
     if(await write(snapshot.rides,snapshot.version,snapshot))
       return reply(schedule(shifts,identity.owner,at))
   }

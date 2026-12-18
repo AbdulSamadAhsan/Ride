@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react'
 import { ArrowRight, CarFront, ChevronLeft, ChevronRight, Inbox, LoaderCircle, Search, Star, X, ShieldCheck, Radio, Trophy } from 'lucide-react'
 import { Dialog } from './Dialog.jsx'
+import { remainingCash } from '../../shared/totals.mjs'
 import {
   active,caseTitle,cashCollectors,dayStart,documentKinds,labels,matches,money,paid,ref,reportTopics,ridersFor,shortDay,stamp,sum,time,
 } from './model.js'
 
-const driverFor=(drivers,r)=>drivers.get(r.driverId||'')
+const driverFor=(drivers,r)=>r.assignedDriver ?? drivers.get(r.driverId||'')
 function Status({value}) {
   return <span className={'status s-'+value}>{labels[value]||value}</span>
 }
@@ -233,6 +234,7 @@ export function Details({selection,data,drivers,close,select,track}) {
   }
   const r=selection.item
   const driver=driverFor(drivers,r)
+  const account=drivers.get(r.driverId)
   const adjustment=r.roundTripAdjustment
   const rental=r.rentalAdjustment
   const released=(rental??adjustment)?.walletReleasedCents
@@ -290,9 +292,10 @@ export function Details({selection,data,drivers,close,select,track}) {
       <ShieldCheck size={18}/> Complete ride with admin OTP
     </button>)}
     {r.adminCompletedAt&&<div className="completion-note"><ShieldCheck size={18}/><span>Completed by Fleet Office<small>{stamp(r.adminCompletedAt)}</small></span></div>}
-    {!!r.walletPaidCents&&<Facts items={[
-      ['Paid from wallet',money(r.walletPaidCents)],
-      ...(!paid(r)?[['Cash due',money(r.totalCents-r.walletPaidCents)]]:[]),
+    {!!(r.walletPaidCents||r.splitCashCents)&&<Facts items={[
+      ...(r.walletPaidCents?[['Paid from wallet',money(r.walletPaidCents)]]:[]),
+      ...(r.splitCashCents?[['Cash collected',money(r.splitCashCents)]]:[]),
+      ...(!paid(r)?[['Cash due',money(remainingCash(r))]]:[]),
     ]}/>}
     {paid(r)&&<Facts items={[['Paid',stamp(r.paidAt)],['Driver commission',money(r.commissionCents)],
       ...(r.riderCommissionCents?[['Rider commission',money(r.riderCommissionCents)]]:[]),
@@ -308,7 +311,7 @@ export function Details({selection,data,drivers,close,select,track}) {
     {cashTopUp&&<button className="assignment" onClick={()=>select({kind:'review',item:cashTopUp})}>
       {labels.cashTopUp} <Status value={cashTopUp.status}/><ArrowRight size={16}/>
     </button>}
-    {driver&&<button className="assignment" onClick={()=>select({kind:'driver',item:driver})}>Driver details <ArrowRight size={16}/></button>}
+    {account&&<button className="assignment" onClick={()=>select({kind:'driver',item:account})}>Driver details <ArrowRight size={16}/></button>}
     {driverReports?.map(item=><button key={item.id} className="assignment" onClick={()=>select({kind:'driverReport',item})}>
       Driver report · {reportTopics[item.topic]} <Status value={item.status}/><ArrowRight size={16}/>
     </button>)}

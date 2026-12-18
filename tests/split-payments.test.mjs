@@ -8,7 +8,12 @@ import {bookingWalletPaid,remainingCash,splitAmounts,splitWalletTotal,walletStat
 import {calculateFare} from '../shared/fare.mjs'
 import {driverFunds} from '../shared/funds.mjs'
 import {refundRide,transferView} from '../shared/top-ups.mjs'
-import {financeRows} from '../src/ride-tools.mjs'
+import {financeRows,historyCSV,monthlyReceipts,spending} from '../src/ride-tools.mjs'
+import {adminOverview} from '../shared/admin.mjs'
+import {money} from '../admin/src/model.js'
+import {createElement} from 'react'
+import {renderToStaticMarkup} from 'react-dom/server'
+import {createServer} from 'vite'
 
 const secret=()=>randomBytes(32).toString('hex')
 const plan={pickup:{name:'Empress Market',lat:24.8632,lon:67.0298},
@@ -237,4 +242,64 @@ test('partial and full split refunds are proportionate, guarded against duplicat
     const personal=f.riders.flatMap(r=>transferView(office,r.profile).topUps.filter(t=>['refund','splitRefund'].includes(t.method)))
     assert.equal(personal.reduce((sum,t)=>sum+t.amountCents,0),amount)
   }
+})
+
+test('admin cash due matches the driver as split cash and passenger wallet payments arrive',async()=>{
+  const f=fixture({balances:[0,high,0]})
+  const initial=await f.complete()
+  const [booker,passenger,cash]=initial.split.shares
+  const server=await createServer({configFile:false,server:{middlewareMode:true,hmr:false,watch:null},
+    optimizeDeps:{noDiscovery:true},logLevel:'silent'})
+  try {
+    const {Details}=await server.ssrLoadModule('/admin/src/Records.jsx')
+    const check=async expected=>{
+      const data=adminOverview(f.queue(),f.now())
+      const item=data.rides[0]
+      const {ride}=await f.drive('splitDriverStatus')
+      assert.equal(remainingCash(ride.fare),expected)
+      assert.equal(remainingCash(item),expected)
+      assert.doesNotMatch(JSON.stringify(item),/inviteCode|shares|passengerWalletCents/)
+      const details=renderToStaticMarkup(createElement(Details,{
+        data,selection:{kind:'ride',item},drivers:new Map(data.drivers.map(d=>[d.id,d]))
+      })).replace(/<[^>]+>/g,' ').replace(/\s+/g,' ')
+      assert.ok(details.includes('Cash collected '+money(item.splitCashCents)))
+      if(expected)assert.ok(details.includes('Cash due '+money(expected)))
+      else assert.doesNotMatch(details,/Cash due/)
+    }
+    await f.cash(3,cash.amountCents)
+    await check(initial.fare.totalCents-cash.amountCents)
+    await f.rider(1,'paySplit',await f.payment(1,passenger.inviteCode))
+    await check(booker.amountCents)
+    await f.cash(1,booker.amountCents)
+    await check(0)
+  } finally {await server.close()}
+})
+
+test('passenger expenses come from their own wallet, independent of the booker’s ride and later cash collection',async()=>{
+  const f=fixture({balances:[1000,high,0]})
+  const initial=await f.complete()
+  const [a,b,c]=initial.split.shares
+  await f.rider(1,'paySplit',await f.payment(1,b.inviteCode))
+  const expenses=async index=>{
+    const page=await f.rider(index,'riderHistory')
+    return financeRows(page.rides,page.topUps)
+  }
+  const passenger=await expenses(1)
+  assert.equal(spending(passenger,[]).wallet,b.amountCents)
+  assert.equal(spending(passenger,[]).total,high-await f.wallet(1))
+  assert.ok(historyCSV(passenger,[]).includes(initial.id.slice(0,8).toUpperCase()))
+  assert.doesNotMatch(JSON.stringify(passenger),/pickup|dropoff|riders|inviteCode|plan|plate|walletBalance/)
+  assert.equal(spending(await expenses(0),[],'2026-12').total,1000)
+  f.advance(minute)
+  await f.cash(1,a.amountCents-1000)
+  const before=spending(await expenses(0),[],'2026-12')
+  assert.equal(before.total,a.amountCents)
+  f.advance(15*24*60*minute)
+  await f.cash('all',c.amountCents)
+  const booker=await expenses(0)
+  assert.deepEqual(spending(booker,[],'2026-12'),before)
+  assert.equal(spending(booker,[],'2027-01').total,c.amountCents)
+  assert.equal(spending(booker,[]).total+b.amountCents,initial.fare.totalCents)
+  assert.equal(monthlyReceipts(booker,'2026-12').length,1)
+  assert.deepEqual(await expenses(1),passenger)
 })

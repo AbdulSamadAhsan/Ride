@@ -1,3 +1,5 @@
+import {pickupOpensAt} from '../shared/arrival.mjs'
+
 // Keep a small, replayable list of driver milestones. Never persist the trip
 // itself, addresses, contact details, session keys, verification codes or cash.
 export const progressKey=token=>'roam.driver.progress.1.'+token.slice(0,32)
@@ -48,8 +50,9 @@ function checkStep(ride,step) {
 
 // This preview only suggests the next action on the pending-updates panel.
 // Never present a queued step as a confirmed change to a rider or driver.
-export function nextProgress(ride,queue) {
+export function nextProgress(ride,queue,now=Date.now()) {
   if(!ride || ride.pool || ride.routeChange || (queue && !matches(queue,ride)))return
+  if((ride.status==='accepted'||ride.status==='arrived') && now<pickupOpensAt(ride.plan))return
   const preview={...ride}
   for(const step of queue?.steps??[]) {
     const decision=checkStep(preview,step)
@@ -78,6 +81,7 @@ export async function syncProgress(ride,queue,send,valid) {
     const decision=checkStep(ride,step)
     if(decision==='conflict')return conflict()
     if(decision==='done')continue
+    if((step==='arrive'||step==='start') && (ride.serverNow??Date.now())<pickupOpensAt(ride.plan))return conflict()
     const {id,matchRound,routeVersion}=queue
     const action=typeof step==='number'?'stopReached':step
     try {

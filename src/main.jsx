@@ -21,6 +21,7 @@ import { Office } from './Office.jsx'
 import { Emergency } from './Emergency.jsx'
 import { canShareTrip, ShareTripButton } from './TripSafety.jsx'
 import { BookingKind,bookingHint } from './BookingKind.jsx'
+import {retryBooking} from './booking-retry.mjs'
 import { PoolJoin } from './Carpool.jsx'
 import { RoleSwitch, RiderProfile } from './Accounts.jsx'
 import { RiderAccount } from './RiderAccount.jsx'
@@ -84,12 +85,15 @@ function App({busReturn}) {
   const [pickupOptions,setPickupOptions] = useState({})
   const [passenger,setPassenger] = useState({})
   const [kind,setKind]=useState('ride')
+  const [retryDefaults,setRetryDefaults]=useState()
   const [returnAt,setReturnAt]=useState()
   const stopLimit=kind==='roundTrip' ? roundTripStops : maxStops
   const [invitation,setInvitation]=useState()
   function changeKind(value) {
     if(value==='bus')return setBus('find')
-    if(retryRound){
+    if(retryOptions){
+      if(value===retryOptions.kind)return
+      setRetryDefaults(undefined)
       setQuote(plan)
       populate(plan)
       setPassenger({guest})
@@ -303,6 +307,7 @@ function App({busReturn}) {
   }
 
   function selectPlan({roundTrip,...plan},pool,womenOnly) {
+    setRetryDefaults(undefined)
     setKind(pool?'pool':roundTrip?'roundTrip':'ride')
     setReturnAt(undefined)
     setInvitation(pool?{pool,womenOnly}:undefined)
@@ -339,7 +344,14 @@ function App({busReturn}) {
   const round=isRoundTrip(request.ride?.service)
   const original=round ? outboundRoute(request.ride.plan) : request.ride?.plan
   const pendingDraft = tracking && quote && original && !samePlan(quote,original) ? quote : undefined
-  const retryRound = retry && round && !pendingDraft
+  const retryOptions = retry && !pendingDraft ? retryBooking(request.ride) : undefined
+  const retryRound = retryOptions?.kind==='roundTrip'
+  const booking = retryOptions ?? retryDefaults
+  function editRetry() {
+    if(!retryOptions)return
+    setKind(retryOptions.kind)
+    setRetryDefaults(retryOptions)
+  }
   const plan = tracking ? (retry ? pendingDraft ?? original : request.ride?.plan) : quote
   const guest = passenger.retry===retry ? passenger.guest :
     retry && !pendingDraft && request.ride?.guest ? {name:request.ride.guest.name} : undefined
@@ -356,7 +368,7 @@ function App({busReturn}) {
     fromSaved.current = false
     setQuote(next)
     if (retry) {
-      if(retryRound)setKind('roundTrip')
+      editRetry()
       // Start a fresh draft without changing the closed request in history.
       setPassenger({guest})
       populate(next)
@@ -375,7 +387,7 @@ function App({busReturn}) {
   const goHome = () => open(null)
   const chooseAgain=()=>{
     if (!plan) return
-    if(retryRound)setKind('roundTrip')
+    editRetry()
     setPassenger({guest})
     setQuote(plan)
     populate(plan)
@@ -400,6 +412,7 @@ function App({busReturn}) {
     setPassenger({})
     setPickupOptions({})
     setInvitation(undefined)
+    setRetryDefaults(undefined)
     setKind('ride')
     setReturnAt(undefined)
     enterRide()
@@ -467,14 +480,16 @@ function App({busReturn}) {
     </header>
     <Bulletin audience="rider"/>
     {screen ? plan ?
-      <RideScreen {...store} kind={retryRound?'roundTrip':kind} returnAt={returnAt} setReturnAt={setReturnAt} changeKind={changeKind} invitation={invitation} signIn={()=>openAccount('signin')} request={request} plan={plan} tracking={tracking}
+      <RideScreen key={retry} {...store} kind={retryOptions?.kind??kind} initialBooking={booking}
+        returnAt={returnAt===undefined ? booking?.returnAt : returnAt} setReturnAt={value=>setReturnAt(value??null)}
+        changeKind={changeKind} invitation={invitation} signIn={()=>openAccount('signin')} request={request} plan={plan} tracking={tracking}
         viewActive={enterRide} draft={pendingDraft} resumeDraft={()=>open('review')}
         emergency={showEmergency} shareDialog={shareDialog}
         pickupOptions={pickupOptions} setPickupOptions={setPickupOptions}
         guest={guest} chooseGuest={chooseGuest} swap={swapQuotedStops}
         rider={riderDisplay} editProfile={editProfile}
         close={goHome} confirm={confirm} showRides={showRides} chooseAgain={chooseAgain}
-        edit={() => {if(retryRound)setKind('roundTrip'); setPassenger({guest}); populate(plan); focusField(from)}}
+        edit={() => {editRetry(); setPassenger({guest}); populate(plan); focusField(from)}}
         back={tracking || invitation ? goHome : () => open(fromSaved.current ? 'saved' : 'prices')} />
       : <Recover request={request} close={goHome} emergency={showEmergency}/>
     : <main onClick={() => menu && setMenu(false)}>

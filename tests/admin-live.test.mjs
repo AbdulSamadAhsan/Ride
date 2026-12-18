@@ -665,3 +665,23 @@ test('a driver returning from the background can complete a rider booking and bo
   assert.equal(riderHistory.walletBalanceCents,0)
   assert.equal((await f.live()).drivers[0].driverId,d.id)
 })
+
+test('a replacement offer with stale earnings or a suspended recipient preserves the active assignment',async()=>{
+  const f=await fixture()
+  const [a,b,c]=f.drivers
+  const {id}=await f.book()
+  for(const d of [a,b,c])await sessionList(f,d)
+  await f.drive(a,'accept',{id})
+  await f.assign(await f.first(),b,'offer')
+  const [offer]=(await sessionList(f,b)).rides
+  await f.drive(b,'accept',{...answer(offer),expectedNetCents:offer.earnings.netCents+1},409)
+  assert.equal((await f.status()).driver.plate,a.plate)
+  assert.equal((await f.first()).manualOffer.plate,b.plate)
+  await f.admin('setSuspension',{accountId:b.id,role:'driver',suspended:true,reason:'Testing suspension'})
+  const current=await f.first()
+  assert.equal(current.manualOffer,undefined)
+  assert.equal(current.driver.plate,a.plate)
+  assert.deepEqual(current.eligible,[c.id])
+  await f.assign(current,c)
+  assert.equal((await f.status()).driver.plate,c.plate)
+})
