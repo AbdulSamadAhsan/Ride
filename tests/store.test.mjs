@@ -430,6 +430,46 @@ test('new matches count both sides’ ratings from archived and recent trips onc
   assert.deepEqual(data().rides.slice(0,recent.length),recent)
 })
 
+test('reviews of archived and recent rides refresh both live scores without reading archives on polls',async()=>{
+  const key='rating-fixture'
+  const auth={key,token:hash('driver for existing trip')}
+  const historyToken=hash('rider history for existing trip')
+  const driverHash=hash('driver:'+auth.token),historyOwner=hash('history:'+historyToken)
+  const records=seed(257)
+  Object.assign(records[0],{driverHash,historyOwner,rating:2,riderRating:3})
+  Object.assign(records[256],{driverHash,historyOwner})
+  const {store,read,write,operations}=fixture(records)
+  assert.equal(await write(await read()),true)
+  const send=dispatchClient(store,key)
+  const token=hash('current trip')
+  const plan={pickup:{name:'Liberty Market',lat:31.788,lon:74.4075},
+    dropoff:{name:'Gaddafi Stadium',lat:31.7955,lon:74.3937},riders:1,vehicle:0,when:null}
+  const {ride:{id}}=await send({action:'create',token,historyToken,plan})
+  await send({action:'accept',...auth,id,driver:{name:'Alex',car:'Blue sedan',plate:'TEST',vehicle:0}})
+  async function check(riderScore,driverScore) {
+    operations.length=0
+    const {ride:active}=await send({action:'list',...auth,vehicle:0,includeScore:true})
+    const {ride:status}=await send({action:'status',token,includeScore:true})
+    assert.deepEqual(active.riderScore,riderScore)
+    assert.deepEqual(status.driverScore,driverScore)
+    assert.ok(operations.every(([,path])=>path===root))
+  }
+  await check({count:1,average:3},{count:1,average:2})
+  for(const [index,rating,riderRating,riderScore,driverScore] of [
+    [256,4,5,{count:2,average:4},{count:2,average:3}],
+    [0,5,2,{count:2,average:3.5},{count:2,average:4.5}],
+  ]) {
+    const receipt=records[index].id
+    const [{ride:customer},{ride:driver}]=await Promise.all([
+      send({action:'rate',token:historyToken,id:receipt,rating,includeScore:true}),
+      send({action:'rateRider',...auth,id:receipt,rating:riderRating,includeScore:true}),
+    ])
+    assert.deepEqual(customer.driverScore,driverScore)
+    assert.deepEqual(driver.riderScore,riderScore)
+    await check(riderScore,driverScore)
+  }
+})
+
 test('competing archives reuse a page but only one root change commits', async () => {
   const {read, write, files, data} = fixture(seed(257))
   const a = await read()

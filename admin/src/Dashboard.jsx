@@ -311,7 +311,7 @@ export function Dashboard({access,initial,logout}) {
       <CategoryEditor catalog={selected.catalog} current={selected.item} save={save} close={()=>setSelected(undefined)}
         refresh={()=>{setSelected(undefined);void refresh()}}/>:
       selected.kind==='complete'?
-      <CompleteRide ride={selected.item} generate={generate} save={save} close={()=>setSelected(undefined)}/>:
+      <CompleteRide ride={selected.item} clockOffset={data.now-receivedAt} generate={generate} save={save} close={()=>setSelected(undefined)}/>:
       selected.kind==='driverPass'?
       <PassReview entry={selected.item} save={save} close={()=>setSelected(undefined)}/>:
       selected.kind==='payout'?

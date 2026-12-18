@@ -1,5 +1,5 @@
 import {beforeReturn,isRoundTrip,roundTripRoute} from '../shared/round-trip.mjs'
-import {settleTimedFare,startReturn} from '../shared/timed-settlement.mjs'
+import {previewOvertime,settleTimedFare,startReturn} from '../shared/timed-settlement.mjs'
 import {serviceError,normalizeService,serviceFare,serviceView} from '../shared/services.mjs'
 import {validBid,bidFare} from '../shared/bids.mjs'
 import {negotiationView,driverBidView,handleNegotiation} from '../shared/negotiation.mjs'
@@ -365,7 +365,7 @@ function view(r, isRider = false, serverNow) {
 }
 
 function riderView(r,time) {
-  const ride = view(r, true,time)
+  const ride = view(previewOvertime(r,time,bookedEarnings),true,time)
   if (r.cases?.length) ride.cases=r.cases
   if (ride.fare?.paidAt && r.rewards) {
     const {loyaltyCents,referralCents}=r.rewards
@@ -440,13 +440,16 @@ function ratingSummary(history, field) {
   return {count:scores.length, average:Math.round(scores.reduce((sum,n)=>sum+n,0)*10/scores.length)/10}
 }
 
-// Look up only the relevant person's history. Save the averages at matching
-// time so listing requests and polling an active ride never need archive reads.
+// Match by stable account or history identity, never display name, plate or trip ID.
+function belongsTo(r,query) {
+  if(query.action==='driverHistory')return r.driverHash===query.owner
+  return r.historyOwner ? r.historyOwner===query.profile : r.owner===query.owner
+}
+
 async function matchingRides(read, query, snapshot) {
   const driver = query.action === 'driverHistory'
   const {rides,office} = snapshot && !snapshot.archives?.length ? snapshot : await read(false,query)
-  const owned=rides.filter(r => driver ? r.driverHash === query.owner
-    : r.historyOwner ? r.historyOwner === query.profile : r.owner === query.owner)
+  const owned=rides.filter(r=>belongsTo(r,query))
   return driver ? withTips(owned,office) : withRewards(withCases(owned,office),rides,query.profile)
 }
 
@@ -477,26 +480,71 @@ async function adminWallet(body,recipient,read,write,now) {
   return fail('Wallet activity changed. Refresh before trying again.',409)
 }
 
-async function scoreFor(read,query,snapshot) {
-  return ratingSummary(await matchingRides(read,query,snapshot), query.action === 'driverHistory' ? 'rating' : 'riderRating')
+async function scoreFor(read,query,snapshot,pending) {
+  const driver=query.action==='driverHistory'
+  if(!query.owner && (driver || !query.profile))return
+  const source=snapshot && !snapshot.archived && !snapshot.archives?.length ? snapshot : await read(false,query)
+  const records=source.rides.filter(r=>belongsTo(r,query))
+  // A history read made before a queue commit still contains the old review.
+  // Replace that one row, never average an already rounded score.
+  const history=pending && source!==snapshot ? records.map(r=>r.id===pending.id?pending:r) : records
+  return ratingSummary(history,driver?'rating':'riderRating')
 }
 
-// Trip cards retain their booking-time snapshots. Receipts can request
-// the latest aggregate for the other person, including archived reviews.
+// Receipts request the latest aggregate for the other participant only.
 function counterpartQuery(receipt,isDriver) {
   return isDriver ? {action:'riderHistory',owner:receipt.owner,profile:receipt.historyOwner}
     : {action:'driverHistory',owner:receipt.driverHash}
 }
 
+// Refresh all affected offers, scheduled trips, active assignments and next
+// pickups in one write. Polling the driver's inbox never scans the archives.
+async function refreshLiveScore(read,snapshot,review,byDriver,pending=false) {
+  const query=counterpartQuery(review,byDriver)
+  const targets=[]
+  for(const r of snapshot.rides) {
+    if(closed(r))continue
+    if(belongsTo(r,query))targets.push(r)
+    if(!byDriver && r.nextRide && r.nextRide.owner===query.owner)targets.push(r.nextRide)
+  }
+  if(!targets.length)return
+  const score=await scoreFor(read,query,snapshot,pending?review:undefined)
+  if(!score)return
+  for(const target of targets)target[byDriver?'riderScore':'driverScore']=score
+  return score
+}
+
+// An in-flight booking may predate live rating updates. Repair its visible
+// score from the queue in one pass when it contains the entire history.
+// Never replace a complete average with a subset from one archive page.
+function restoreLiveScores(snapshot,forDriver) {
+  if(snapshot.archived || snapshot.archives?.length)return
+  const field=forDriver?'riderRating':'rating'
+  const key=r=>forDriver ? r.historyOwner??r.owner : r.driverHash
+  const records=new Map()
+  for(const r of snapshot.rides) {
+    if(r.status!=='completed' || !r[field] || !key(r))continue
+    if(!records.has(key(r)))records.set(key(r),[])
+    records.get(key(r)).push(r)
+  }
+  for(const r of snapshot.rides) {
+    if(closed(r))continue
+    const history=records.get(key(r))
+    if(history)r[forDriver?'riderScore':'driverScore']=ratingSummary(history,field)
+  }
+}
+
 function driverView(r,time) {
-  const ride = view(r,false,time)
+  const preview=previewOvertime(r,time,bookedEarnings)
+  const ride = view(preview,false,time)
   if (ride.fare?.priorPenaltyCents) {
     ride.fare={...ride.fare}
     delete ride.fare.priorPenaltyCents
   }
   if (r.status === 'completed' && r.riderRating) ride.riderRating = r.riderRating
   // No retroactive fees on pre-existing requests or receipts.
-  if (r.earnings && (!closed(r) || r.status === 'completed')) ride.earnings = earningsWithBonus(r)
+  if (r.earnings && (!closed(r) || r.status === 'completed')) ride.earnings = earningsWithBonus(preview)
+  if (ride.service?.extraMinutes) ride.service.extraNetCents=preview.earnings.netCents-r.earnings.netCents
   return ride
 }
 
@@ -878,15 +926,14 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, incident
         const catalog=action==='create' ? normalizeCatalog(snapshot.catalog) : snapshot.catalog ?? defaultCatalog
         const time = now()
         const rides = snapshot.rides
+        if(body.includeScore===true && (action==='list' || action==='status'))restoreLiveScores(snapshot,isDriver)
+        let reviewedScore
         const receiptView=r=>present(r.fare?.paidAt ? withTips([r],snapshot.office)[0] : r,time)
         async function updatedReceipt(r) {
           const result=receiptView(r)
           if(body.includeScore===true && r.status==='completed' && r.driverHash && r.owner) {
             try {
-              // Only the complete active ledger can answer without another
-              // read. A single archived page never represents a full history.
-              const full=snapshot.archives?.length===0 ? snapshot : undefined
-              result[isDriver?'riderScore':'driverScore']=await scoreFor(read,counterpartQuery(r,isDriver),full)
+              result[isDriver?'riderScore':'driverScore']=reviewedScore ?? await scoreFor(read,counterpartQuery(r,isDriver),snapshot)
             } catch { /* A history read failure cannot undo a saved review or payment. */ }
           }
           return result
@@ -1430,6 +1477,10 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, incident
             const field = isDriver ? 'riderRating' : 'rating'
             if (ride[field] === body.rating) return reply({ride:await updatedReceipt(ride)})
             ride[field] = body.rating
+            if(!snapshot.archived) {
+              try { reviewedScore=await refreshLiveScore(read,snapshot,ride,isDriver,true) }
+              catch { /* A temporary archive outage must not prevent saving the review. */ }
+            }
           } else if (action === 'cancel' || action === 'cancelQuote' || action === 'reportNoShow') {
             const reporting = action==='reportNoShow'
             const eligibleAt = reporting ? noShowAt(ride) : undefined
@@ -1621,6 +1672,18 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, incident
         if (closed(ride) || ride.status === 'riding') clearCoordination(ride)
         const event=notify && (action==='create' || (action==='reject' && ride.deferredAlert)) && prepareRequest(snapshot,ride,time)
         if (await write(rides,snapshot.version,snapshot)) {
+          // An archived receipt commits independently from the active queue.
+          // Re-read the latest aggregate on every retry so an older edit can
+          // never overwrite a newer one. A cache failure cannot undo a review.
+          if(snapshot.archived && (action==='rate' || action==='rateRider')) {
+            try {
+              for(let retry=0;retry<3;retry++) {
+                const active=await read(true,{action:'list'})
+                reviewedScore=await refreshLiveScore(read,active,ride,isDriver)
+                if(!reviewedScore || await write(active.rides,active.version,active))break
+              }
+            } catch { /* Receipt and account summaries read the original reviews. */ }
+          }
           if(event)await notify(snapshot,[event])
           // Notify only the winning write. Provider failures cannot undo a call.
           if (delivery) {

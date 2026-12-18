@@ -215,7 +215,7 @@ function PaymentDetails({plan,total,disabled,waitingEnabled,returnWaiting,hourly
         <p>{useWallet ? 'We’ll reserve the fare and pay it from your wallet when the ride ends.'
           : 'We’ll use your wallet balance first. Pay the rest in cash at the end of the ride.'}</p>
       </> : <p>Pay {hourly?'the final fare':money(total)} in cash or by transfer after the ride. Your wallet balance stays available.</p>}
-      {hourly && expectedWalletCents>0 && <p>We’ll release any unused wallet credit when the rental ends.</p>}
+      {hourly && expectedWalletCents>0 && <p>We’ll release any unused wallet credit when the rental ends. Overtime won’t increase the hold. Pay any extra balance to the driver.</p>}
       {returnWaiting && expectedWalletCents>0 ? <p>When your ride ends, we’ll release any unused wallet credit. Pay waiting charges separately in cash.</p>
         : waitingEnabled && expectedWalletCents>0 && <p>Any pickup waiting charge is payable in cash at drop-off, separately from this wallet hold.</p>}
     </div>

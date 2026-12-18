@@ -38,7 +38,8 @@ export function normalizeService(service,plan,now) {
   if(!service)return
   if(isRoundTrip(service))return {type:service.type,returnAt:service.returnAt,
     reservedWaitMinutes:reservedWaitMinutes(plan,service.returnAt,now)}
-  if(service.type==='rental')return {type:'rental',hours:service.hours}
+  // Freeze the terms on new rentals. Existing reservations retain their cap.
+  if(service.type==='rental')return {type:'rental',hours:service.hours,overtime:true}
   return {type:'parcel',size:service.size??'box',description:service.description.trim(),
     recipient:service.recipient.trim(),phone:phoneInput(service.phone),confirmed:true}
 }
@@ -55,9 +56,12 @@ export function serviceView(ride,role,now) {
     return {type:service.type,...returnSchedule(service),...(status==='riding' && {serverNow:now})}
   }
   if(service?.type==='rental') {
-    const {hours,startedAt}=service
-    return {type:'rental',hours,...(status==='riding' && Number.isSafeInteger(startedAt) &&
-      {startedAt,serverNow:now})}
+    const {hours,startedAt,overtime}=service
+    const adjustment=ride.fare?.rentalAdjustment
+    return {type:'rental',hours,...(overtime===true && {overtime:true}),
+      ...(status==='riding' && Number.isSafeInteger(startedAt) && {startedAt,serverNow:now}),
+      ...(status==='riding' && adjustment?.extraMinutes>0 &&
+        {extraMinutes:adjustment.extraMinutes,extraCents:adjustment.extraCents})}
   }
   if(service?.type!=='parcel')return
   const {size,description,recipient,phone}=service

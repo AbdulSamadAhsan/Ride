@@ -23,18 +23,31 @@ export function startReturn(ride,time) {
 function billElapsedTime(ride,elapsed,bookedEarnings) {
   const old=ride.fare
   const minutes=Math.max(1,Math.ceil(elapsed/minute))
-  if(minutes>=old.minutes)return
+  const overtime=minutes>old.minutes && ride.service.type==='rental' && ride.service.overtime===true
+  if(minutes===old.minutes || (minutes>old.minutes && !overtime))return
   const base=calculateFare(ride.plan,ride.category,{bookedMinutes:minutes})
   const next=reprice(ride,ride.plan,bookedEarnings,base)
-  // A change in the pricing model must never raise a confirmed total.
+  // Only additional minutes on a metered rental can raise a confirmed total.
+  const difference=next.fare.totalCents+(old.returnWaitCents??0)-old.totalCents
   if(base.baseCents!==old.baseCents || base.distanceCents!==old.distanceCents ||
-     next.fare.totalCents+(old.returnWaitCents??0)>old.totalCents)return
+     (overtime ? difference<0 : difference>0))return
   ride.fare=next.fare
   ride.earnings=next.earnings
   if(next.walletCents)ride.walletReservedCents=next.walletCents
   else delete ride.walletReservedCents
   if(old.returnWaitCents!=null)
     addReturnWait(ride,{returnWaitMinutes:old.returnWaitMinutes,returnWaitCents:old.returnWaitCents})
+}
+
+// Polling can show the current fare without updating the quote, reserving
+// more credit or charging the same minute again on the next poll.
+export function previewOvertime(ride,time,bookedEarnings) {
+  const service=ride.service
+  if(ride.status!=='riding' || service?.type!=='rental' || service.overtime!==true ||
+     !Number.isSafeInteger(service.startedAt) || !(time>service.startedAt+service.hours*60*minute))return ride
+  const preview={...ride,fare:{...ride.fare}}
+  settleTimedFare(preview,time,bookedEarnings)
+  return preview
 }
 
 // Both end-OTP paths call this inside the same write as wallet settlement.
@@ -62,7 +75,9 @@ export function settleTimedFare(ride,time,bookedEarnings) {
   const walletReleasedCents=held-(ride.walletReservedCents??0)
   const savingsCents=old.totalCents-ride.fare.totalCents
   if(rental) {
-    ride.fare.rentalAdjustment={reservedMinutes:old.minutes,savingsCents,walletReleasedCents}
+    const extraMinutes=ride.fare.minutes-old.minutes
+    ride.fare.rentalAdjustment={reservedMinutes:old.minutes,savingsCents:Math.max(0,savingsCents),walletReleasedCents,
+      ...(extraMinutes>0 && {extraMinutes,extraCents:ride.fare.totalCents-old.totalCents})}
   } else {
     ride.fare.roundTripAdjustment={
       estimatedMinutes:old.minutes,reservedWaitMinutes,travelSavingsCents:savingsCents,

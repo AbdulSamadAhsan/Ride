@@ -55,7 +55,7 @@ export function Prices({ plan, kind='ride', preferred, choose, changeRiders, edi
     <SwapStops names={plan.stops?.map(stop=>stop.name) ?? []} destination={plan.dropoff.name} swap={swap}/>
     <div className="distance"><Clock3 size={16}/> About {minutes} min · {km} km</div>
     {kind==='roundTrip'&&<p className="note">Includes the return to {plan.pickup.name} with the same driver. Set your return time at checkout. Waiting costs the category’s per-minute rate.</p>}
-    {kind==='rental'&&<p className="note">Estimates for {hours} {hours===1?'hour':'hours'}. Choose a duration at checkout. Finish early to pay only for the minutes used, subject to the minimum fare.</p>}
+    {kind==='rental'&&<p className="note">Estimates for {hours} {hours===1?'hour':'hours'}. Choose a duration at checkout. The fare adjusts to the minutes used, including overtime. The minimum fare applies.</p>}
     {kind==='pool'&&<p className="note">Includes 20% off. Shared rides need room for at least one more passenger.</p>}
     {kind==='bid'&&<p className="note">Choose a category to offer 80–120% of its regular fare.</p>}
     {airport && options.length>0 && <div className="airport-note"><Plane size={18} aria-hidden/>

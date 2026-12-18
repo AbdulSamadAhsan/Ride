@@ -19,16 +19,18 @@ const revision=ride=>[ride.id,ride.matchRound??0,ride.routeVersion??0,ride.reach
 // until the start action settles it, after which both totals include it.
 function RouteReview({ride,proposal,driver}) {
   const current=estimateTrip(routePoints(ride.plan))
+  // Compare both routes at the reserved duration, even during overtime.
+  const currentTotal=ride.quoteCents-(ride.service?.extraCents??0)
   const oldWallet=ride.walletReservedCents??0
   const newWallet=proposal.walletCents??0
   const rows=[
     ['Distance',current.km+' km',proposal.km+' km'],
     ['Time',current.minutes+' min',proposal.minutes+' min'],
-    [driver?'Rider fare':'Total fare',money(ride.quoteCents),money(proposal.totalCents)],
+    [driver?'Rider fare':'Total fare',money(currentTotal),money(proposal.totalCents)],
     ['Wallet',money(oldWallet),money(newWallet)],
-    ['Cash',money(ride.quoteCents-oldWallet),money(proposal.totalCents-newWallet)],
+    ['Cash',money(currentTotal-oldWallet),money(proposal.totalCents-newWallet)],
   ]
-  if (driver) rows.push(['You keep',money(ride.earnings.netCents),money(proposal.netCents)])
+  if (driver) rows.push(['You keep',money(ride.earnings.netCents-(ride.service?.extraNetCents??0)),money(proposal.netCents)])
   return <div className="route-review">
     <Itinerary plan={proposal.plan} reached={ride.reachedStops}/>
     <table aria-label="Trip comparison">
@@ -37,7 +39,7 @@ function RouteReview({ride,proposal,driver}) {
         <th scope="row">{label}</th><td>{from}</td><td>{to}</td>
       </tr>)}</tbody>
     </table>
-    {ride.service?.type==='rental' && <p>Both estimates include the full reservation. The rental clock stays the same. Finishing early can lower the final fare.</p>}
+    {ride.service?.type==='rental' && <p>Both estimates use the reserved duration. The rental clock stays the same. Finishing early can lower the final fare.{ride.service.overtime && ' Extra minutes are charged separately at the booked rate.'}</p>}
     {ride.status!=='riding' && !!ride.category?.waitPerMinuteCents &&
       <p>Pickup waiting charges are separate until the ride starts.</p>}
     {!!ride.waitingCents && <p>Both fares include {money(ride.waitingCents)} for pickup waiting.</p>}

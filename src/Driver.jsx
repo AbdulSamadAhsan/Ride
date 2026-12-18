@@ -384,7 +384,7 @@ export function useDriver(driverMode, riderRide, onChange) {
         const result = await dispatch({ action: 'list', key, token, vehicle: driver.vehicle, previousId: tripId,
           includeNext:nextOpen && driverMode && !document.hidden || undefined,
           tripOnly:offline || undefined, countOnly:!driverMode || undefined,
-          sessionAvailability:true,includeScore:!!tripId,expectedPlate:driver.plate })
+          sessionAvailability:true,includeScore:!!tripId || driverMode,expectedPlate:driver.plate })
         if (version !== sequence.current) return
         let syncNotice=''
         const saved=readProgress(token)

@@ -1688,7 +1688,7 @@ test('two reviews and a collection survive simultaneous writes without exposing 
   assert.equal(f.version(),writes+3)
 })
 
-test('rider and driver scores follow their separate identities, round to one decimal and stay fixed once matched', async () => {
+test('rider and driver scores follow their separate identities, round to one decimal and update even after matching', async () => {
   const f = fixture()
   const profile = token()
   const stranger = token()
@@ -1723,17 +1723,20 @@ test('rider and driver scores follow their separate identities, round to one dec
   assert.equal(offer.riderName,undefined)
   assert.equal(offer.driverScore,undefined)
   assert.equal(offer.riderRating,undefined)
-  // The rider's score is fixed at request time. The driver's score is fixed at acceptance.
+  // An existing offer changes when the rider is reviewed, even before matching.
   await f.ok(rateRider(first.id,5))
   await f.ok(rate(profile,first.id,4))
-  assert.deepEqual((await f.list()).rides.find(r=>r.id===next.id).riderScore,riderScore)
+  const latestRider={count:3,average:4.7}
+  const refreshed=(await f.list()).rides
+  assert.deepEqual(refreshed.find(r=>r.id===next.id).riderScore,latestRider)
+  assert.deepEqual(refreshed.find(r=>r.id===different.id).riderScore,{count:1,average:1})
   const {ride} = await f.ok({...accept(next.id),driverScore:forged,riderScore:forged})
-  assert.deepEqual(ride.riderScore,riderScore)
+  assert.deepEqual(ride.riderScore,latestRider)
   const matchedScore = {count:3,average:3.3}
   assert.deepEqual((await f.status()).driverScore,matchedScore)
   await f.ok(rate(profile,first.id,1))
-  assert.deepEqual((await f.list()).ride.riderScore,riderScore)
-  assert.deepEqual((await f.status()).driverScore,matchedScore)
+  assert.deepEqual((await f.list()).ride.riderScore,latestRider)
+  assert.deepEqual((await f.status()).driverScore,{count:3,average:2.3})
   await f.ok({action:'cancel',token:rider})
   const later = await book(profile,secondRider)
   assert.deepEqual((await f.list()).rides.find(r=>r.id===later.id).riderScore,{count:3,average:4.7})
@@ -1741,6 +1744,30 @@ test('rider and driver scores follow their separate identities, round to one dec
   const restored = fixture(f.snapshot())
   assert.deepEqual((await restored.ok({action:'status',token:secondRider})).ride.driverScore,{count:3,average:2.3})
   assert.deepEqual((await restored.list()).ride.riderScore,{count:3,average:4.7})
+})
+
+test('concurrent first ratings refresh an already accepted scheduled trip without altering its fare or state',async()=>{
+  const f=fixture()
+  const profile=token()
+  const {id}=await complete(f,(await f.ok(book(profile))).ride.id)
+  const {ride:next}=await f.ok(book(profile,{token:rider,plan:{...plan,when:f.clock()+30*60000}}))
+  const accepted=(await f.ok(accept(next.id))).ride
+  const riderBefore=await f.status()
+  assert.equal(accepted.riderScore,undefined)
+  assert.equal(riderBefore.driverScore,undefined)
+  await Promise.all([f.ok(rateRider(id,4)),f.ok(rate(profile,id,2))])
+  const riderScore={count:1,average:4},driverScore={count:1,average:2}
+  assert.deepEqual((await f.list()).ride,{...accepted,riderScore,driverScore})
+  assert.deepEqual(await f.status(),{...riderBefore,riderScore,driverScore})
+  assert.deepEqual((await f.ok(driverHistory())).ratingSummary,driverScore)
+  assert.deepEqual((await f.ok(riderHistory(profile))).riderRatingSummary,riderScore)
+  const legacy=f.snapshot()
+  const stale=legacy.find(ride=>ride.id===next.id)
+  delete stale.riderScore
+  stale.driverScore={count:1,average:5}
+  const resumed=fixture(legacy)
+  assert.deepEqual((await resumed.ok({action:'list',...driver,vehicle:0,includeScore:true})).ride.riderScore,riderScore)
+  assert.deepEqual((await resumed.ok({action:'status',token:rider,includeScore:true})).ride.driverScore,driverScore)
 })
 
 test('only participants can see current counterpart averages on a completed receipt', async () => {
@@ -1783,7 +1810,7 @@ test('only participants can see current counterpart averages on a completed rece
   await f.denied({...driverQuery,key:token(),detailsId:shared.id},403)
 })
 
-test('includeScore refreshes both receipts after reviews and edits without changing active trip scores', async () => {
+test('includeScore refreshes completed receipts and both live trip scores after edits', async () => {
   const f = fixture()
   const profile = token()
   const receipt = async body => (await f.ok({...body, includeScore:true})).ride
@@ -1819,8 +1846,11 @@ test('includeScore refreshes both receipts after reviews and edits without chang
   assert.deepEqual(retry.fare,paid.fare)
   assert.deepEqual(retry.riderScore,editedRider)
   assert.equal(f.version(),version)
-  assert.deepEqual((await receipt(status)).driverScore,driverScore)
-  assert.deepEqual((await f.list()).ride.riderScore,riderScore)
+  assert.deepEqual((await receipt(status)).driverScore,editedDriver)
+  assert.deepEqual((await f.list()).ride.riderScore,editedRider)
+  const resumed=fixture(f.snapshot())
+  assert.deepEqual((await resumed.ok(status)).ride.driverScore,editedDriver)
+  assert.deepEqual((await resumed.list()).ride.riderScore,editedRider)
 
   await f.ok({action:'arrive',...driver,id:next.id})
   await f.ok({action:'start',...driver,id:next.id})

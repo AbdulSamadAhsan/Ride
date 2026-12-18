@@ -429,3 +429,69 @@ test('shorter hourly rentals settle the discounted minutes against the wallet an
     assert.equal(record.netCents,earningsFor(0,adjusted.subtotalCents,false,category).netCents+waiting)
   }
 })
+
+test('rental overtime keeps the booked rates and wallet hold, including admin completion, discounts and pickup waiting',async()=>{
+  const terms={...rules,perMinuteCents:415,riderCommissionPercent:3,driverCommissionPercent:12}
+  const category={...defaultCatalog.categories[0],...terms}
+  const quote=bookedMinutes=>customerFare(calculateFare(route,category,{bookedMinutes}),offerFor('ROAM10'))
+  const original=quote(60)
+  const adjusted=quote(76)
+  const extraCents=adjusted.totalCents-original.totalCents
+  assert.ok(extraCents>0)
+  for(const admin of [false,true]) {
+    const f=fixture()
+    const credit=admin?adjusted.totalCents+5000:2000
+    const seed=await f.book()
+    for(const action of ['accept','arrive','start'])await seed.drive(action)
+    await seed.finish()
+    await seed.drive('collect',{method:'cash',cashReceivedCents:seed.ride.quoteCents+credit})
+    await f.configure(terms)
+    const hold=Math.min(credit,original.totalCents)
+    const r=await f.book({service:{type:'rental',hours:1},promoCode:'ROAM10',
+      useWallet:credit>=original.totalCents,expectedWalletCents:hold,expectedTotalCents:original.totalCents})
+    await f.configure({perMinuteCents:1200,driverCommissionPercent:60,riderCommissionPercent:7,waitPerMinuteCents:0})
+    await r.drive('accept')
+    await r.drive('arrive')
+    f.advance(4*minute)
+    await r.drive('start')
+    f.advance(75*minute+1000)
+    const total=adjusted.totalCents+terms.waitPerMinuteCents
+    const net=earningsFor(0,adjusted.subtotalCents,false,category).netCents+terms.waitPerMinuteCents
+    const live=await r.status()
+    const driver=(await r.drive('list')).ride
+    assert.equal(live.service.extraNetCents,undefined)
+    assert.equal(driver.earnings.netCents,net)
+    for(const preview of [live,driver]) {
+      assert.equal(preview.service.extraMinutes,16)
+      assert.equal(preview.service.extraCents,extraCents)
+      assert.equal(preview.quoteCents,total)
+      assert.equal(preview.walletReservedCents,hold)
+    }
+    if(admin) {
+      const {otp}=await f.company('adminEndOtp',{id:r.id})
+      await f.company('adminFinish',{id:r.id,otp})
+    } else await r.finish()
+    const {fare}=await r.status()
+    for(const field of ['minutes','timeCents','gstCents','insuranceCents','commissionCents','discountCents'])
+      assert.equal(fare[field],adjusted[field],field)
+    assert.equal(fare.totalCents,total)
+    assert.equal(fare.walletPaidCents,hold)
+    assert.equal(fare.waitingCents,terms.waitPerMinuteCents)
+    assert.equal(fare.paidAt,undefined)
+    assert.deepEqual(fare.rentalAdjustment,{reservedMinutes:60,savingsCents:0,walletReleasedCents:0,extraMinutes:16,extraCents})
+    await r.drive('collect',{method:'cash',cashReceivedCents:total-hold-1},400)
+    await r.drive('collect',{method:'cash',cashReceivedCents:total-hold})
+    const wallet=await f.customer('wallet')
+    assert.equal(wallet.walletReservedCents,0)
+    assert.equal(wallet.walletBalanceCents,credit-hold)
+    const record=(await f.company('adminOverview')).rides.find(item=>item.id===r.id)
+    assert.deepEqual(record.rentalAdjustment,fare.rentalAdjustment)
+    assert.equal(record.totalCents,total)
+    assert.equal(record.netCents,net)
+    for(const {rides} of [await f.customer('riderHistory'),await r.drive('driverHistory')]){
+      const receipt=rides.find(item=>item.id===r.id).fare
+      assert.deepEqual(receipt.rentalAdjustment,fare.rentalAdjustment)
+      assert.ok(receipt.paidAt)
+    }
+  }
+})

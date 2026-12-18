@@ -44,10 +44,14 @@ function trip(ride, driverId, now) {
       walletReleasedCents:adjustment.walletReleasedCents,
     }}),
     ...(rental && {rental:{hours:ride.service.hours,
+      ...(ride.service.overtime===true && {overtime:true,
+        ...(status==='riding' && Number.isSafeInteger(ride.category?.perMinuteCents) && {perMinuteCents:ride.category.perMinuteCents})}),
       ...(Number.isSafeInteger(ride.service.startedAt) && {startedAt:ride.service.startedAt})}}),
     ...(rentalAdjustment && {minutes:fare.minutes,rentalAdjustment:{
       reservedMinutes:rentalAdjustment.reservedMinutes,savingsCents:rentalAdjustment.savingsCents,
       walletReleasedCents:rentalAdjustment.walletReleasedCents,
+      ...(ride.service.overtime===true && rentalAdjustment.extraMinutes>0 &&
+        {extraMinutes:rentalAdjustment.extraMinutes,extraCents:rentalAdjustment.extraCents}),
     }}),
     ...(fare?.waitingCents && {waitingCents:fare.waitingCents,waitingMinutes:fare.waitingMinutes}),
     totalCents,netCents:earnings?.netCents ?? fare?.subtotalCents ?? totalCents,

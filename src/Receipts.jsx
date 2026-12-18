@@ -7,7 +7,7 @@ import { Car, Modal } from './Shared.jsx'
 import { dispatch, displayRating, historyToken } from './dispatch.js'
 import { countLabel, vehicleFor } from './rides.js'
 import { DriverEarnings, EarningsSummary, money } from './Earnings.jsx'
-import { PersonScore, RideRating } from './Rating.jsx'
+import { MyRating, PersonScore, RideRating, useReceiptScores } from './Rating.jsx'
 import { bookingWalletPaid,cashPortion,remainingCash } from '../shared/totals.mjs'
 import { PayShare,PrintedShares,SplitReceipt } from './SplitPayments.jsx'
 import { ServiceDetails } from './BookingServices.jsx'
@@ -46,7 +46,13 @@ function Total({fare,driver=false,split}) {
 
 function TimeSummary({fare,driver=false}) {
   if(fare.rentalAdjustment) {
-    const {reservedMinutes,savingsCents,walletReleasedCents}=fare.rentalAdjustment
+    const {reservedMinutes,savingsCents,walletReleasedCents,extraMinutes,extraCents}=fare.rentalAdjustment
+    if(extraMinutes>0)return <section className="return-summary rental-overtime" aria-label="Hourly rental overtime">
+      <strong>Overtime · {extraMinutes} min</strong>
+      <div><span>Reserved time</span><b>{reservedMinutes} min</b></div>
+      <div><span>Rental time billed</span><b>{fare.minutes} min</b></div>
+      <div><span>Increase included in fare</span><b>+{money(extraCents)}</b></div>
+    </section>
     return <section className="return-summary" aria-label="Hourly rental fare adjustment">
       <strong>{savingsCents>0 ? (driver?'Rider saved ':'You saved ')+money(savingsCents) : 'Hourly rental'}</strong>
       <div><span>Rental time billed</span><b>{fare.minutes} of {reservedMinutes} min</b></div>
@@ -68,7 +74,7 @@ function TimeSummary({fare,driver=false}) {
 }
 
 function FareBasis({fare}) {
-  if(fare.rentalAdjustment)return <p className="payment-note">Rental time is rounded up to the next minute and capped at the reservation. Base fare and distance stay the same. The minimum fare applies.</p>
+  if(fare.rentalAdjustment)return <p className="payment-note">Rental time runs from trip start to end OTP confirmation, rounded up once to a whole minute. The time charge includes any overtime. The minimum fare applies.</p>
   return <p className="payment-note">{fare.roundTripAdjustment
     ? 'Driving time combines both legs, rounded up once and capped at the estimate. Base fare and distance stay the same. The minimum fare applies.'
     : 'Based on the estimated distance and time for the agreed route.'}</p>
@@ -244,7 +250,9 @@ function TripDetails({ride, driver, score}) {
   </div>
 }
 
-export function ReceiptDialog({ride,driver,close,back,onUpdate,rebook,riderAccess,counterpartScore,refreshCases}) {
+export function ReceiptDialog({ride,driver,close,back,onUpdate,rebook,riderAccess,historyScores,refreshCases}) {
+  const liveScores=useReceiptScores(historyScores ? undefined : ride,driver)
+  const scores=historyScores ?? liveScores
   const [method,setMethod] = useState('cash')
   const [cash,setCash] = useState()
   const [returned,setReturned] = useState()
@@ -340,7 +348,8 @@ export function ReceiptDialog({ride,driver,close,back,onUpdate,rebook,riderAcces
           {!driver && <FareBasis fare={fare}/>}
         </>}
         <TripDetails ride={ride} driver={!!driver} score={ride.status==='completed'
-          ? counterpartScore ?? displayRating(driver ? ride.riderScore : ride.driverScore) : undefined}/>
+          ? scores?.other ?? displayRating(driver ? ride.riderScore : ride.driverScore) : undefined}/>
+        {ride.status==='completed' && scores?.own && <MyRating driver={driver} score={scores.own}/>}
         {fare && <PrintReceipt ride={ride} driver={!!driver}/>}
         {!driver && ride.driver && <DriverSafety ride={ride} access={riderAccess}/>}
         {ride.status==='completed' && <RideRating driver={driver} ride={ride} onRated={onUpdate} access={riderAccess}/>}
@@ -376,7 +385,7 @@ function HistoryItem({ride,select,walletOnly,driver}) {
       {outgoing && <span className="score-chip" title="Rating you gave" aria-label={'You gave '+outgoing+' out of 5'}><Star size={13} fill="currentColor"/>{outgoing}</span>}
     </span>
     {fare && <strong>{money(fare.totalCents)}</strong>}
-    {fare?.rentalAdjustment && <span className="history-credit">Hourly rental · {fare.minutes} of {fare.rentalAdjustment.reservedMinutes} min billed</span>}
+    {fare?.rentalAdjustment && <span className="history-credit">Hourly rental · {fare.minutes} min billed{fare.rentalAdjustment.extraMinutes ? ' · '+fare.rentalAdjustment.extraMinutes+' min overtime' : ' of '+fare.rentalAdjustment.reservedMinutes+' reserved'}</span>}
     {isRoundTrip(ride.service) && <span className="history-credit">Round trip · {ride.service.returnStartedAt?'Return started':'Scheduled return'} {stamp(ride.service.returnStartedAt??ride.service.returnAt)}</span>}
     {ride.guest && <span className="history-credit">Passenger · {ride.guest.name}</span>}
     {ride.cases?.filter(c=>walletOnly || driver || c.type==='lost').map(c=><span key={c.id} className="history-credit">
@@ -505,19 +514,22 @@ function HistoryList({driver,onUpdate,rebook,latest,access,walletOnly,toggleWall
         if (!stopped) setFetching(false)
         clearTimeout(timer)
         if ((pending || watchScores) && !stopped) {
-          const delay=Date.now()-opened<120000 ? (pending ? 9000 : 12000) : 60000
+          const delay=Date.now()-opened<120000 ? (pending ? 9000 : 5000) : 60000
           timer = window.setTimeout(()=>load(pending?'history':'scores'),delay)
         }
       }
     }
+    const focus=()=>load(watchScores && !pending ? 'scores' : 'history')
     load()
     document.addEventListener('visibilitychange',load)
+    window.addEventListener('focus',focus)
     window.addEventListener('online',load)
     if (!key) window.addEventListener('roam-bus-wallet',load)
     return ()=>{
       stopped = true
       window.clearTimeout(timer)
       document.removeEventListener('visibilitychange',load)
+      window.removeEventListener('focus',focus)
       window.removeEventListener('online',load)
       window.removeEventListener('roam-bus-wallet',load)
     }
@@ -533,10 +545,7 @@ function HistoryList({driver,onUpdate,rebook,latest,access,walletOnly,toggleWall
   return <div className="history-body">
     {error && <div className="error" role="alert">{tr(error)} <button className="text-link" onClick={()=>setRefresh(refresh+1)}>{tr('Retry')}</button></div>}
     {!rides && !error && <div className="history-loading" role="status"><LoaderCircle size={18} className="spin"/>{tr('Loading rides…')}</div>}
-    {rides && !walletOnly && (!driver || !rides.length) && <div className="history-rating">
-      {tr(driver ? 'Your driver rating' : 'Your rider rating')}
-      <PersonScore role={driver ? 'driver' : 'rider'} score={ratings}/>
-    </div>}
+    {rides && !walletOnly && (!driver || !rides.length) && <MyRating driver={driver} score={ratings}/>}
     {rides && !driver && <RiderWallet balance={balance} held={held} active={walletOnly} toggle={toggleWallet}/>}
     {rides && !driver && access===historyToken() && <PayShare token={access} signedIn={!!riderSession()} onPaid={()=>setRefresh(n=>n+1)}/>}
     {rides && !driver && riderPass && riderSession()?.id===access && <RiderPass key={'pass-'+access} token={access}
@@ -576,7 +585,7 @@ function HistoryList({driver,onUpdate,rebook,latest,access,walletOnly,toggleWall
       driver={driver ? {key:driver.key,token:access} : undefined} riderAccess={driver ? undefined : access}
       close={dismiss} back={dismiss} rebook={rebook}
       refreshCases={refreshCases}
-      counterpartScore={selected.status==='completed' && counterpart?.id===choice ? counterpart.score : undefined}
+      historyScores={{own:displayRating(ratings),other:counterpart?.id===choice ? counterpart.score : undefined}}
       onUpdate={(ride,score)=>{
         setRides(prev=>prev?.map(r=>r.id===ride.id ? ride : r))
         if(score) setCounterpart({id:ride.id,score})

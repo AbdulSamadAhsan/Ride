@@ -172,6 +172,7 @@ dialog .rs-shortcut+.library-tabs{margin-top:14px}
   text-align:start;
   break-inside:avoid;
 }
+.return-summary.rental-overtime {background:#fff7df;border-color:#f4de9e;color:#614313}
 .return-summary>strong {display:block;font-size:16px;line-height:1.35}
 .return-summary>div {display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 8px;margin-top:5px}
 .return-summary>p {border-top:1px solid #cbe6db;margin:9px 0 0;padding-top:8px;font-size:inherit;color:inherit}

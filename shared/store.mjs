@@ -69,7 +69,7 @@ export function makeStore({ get, head, put, setTtl, now = Date.now }) {
     }
     const page = action !== 'list' && id && queue.archives.find(p => p.ids.includes(id))
     const snapshot = page ? await load(page.path, mutating) : queue
-    return {...snapshot,...(page && queue.office?.tips?.length && {office:{tips:queue.office.tips}}), path:page?.path ?? root, writable:mutating, ids:ids(snapshot.rides)}
+    return {...snapshot,...(page && {archived:true}),...(page && queue.office?.tips?.length && {office:{tips:queue.office.tips}}), path:page?.path ?? root, writable:mutating, ids:ids(snapshot.rides)}
   }
 
   async function commit(path, body, version) {

@@ -241,7 +241,7 @@ export function Details({selection,data,drivers,close,select,track}) {
   const adjustable=r.status==='riding' && (r.rental?.startedAt!=null ||
     (r.roundTrip?.startedAt!=null && r.roundTrip.reservedWaitMinutes!=null && r.roundTrip.returnStartedAt!=null))
   const hasWait=r.waitingCents>0 || r.returnWaitCents!=null
-  const totalLabel=adjustable?'Maximum fare':'Total fare'
+  const totalLabel=adjustable?(r.rental?.overtime?'Quoted fare':'Maximum fare'):'Total fare'
   const beforeWaiting=r.rental && (rental || adjustable) ? (hasWait?'Fare before waiting':totalLabel) :
     adjustment?'Fare before waiting':r.bookingTipCents?'Booked total including tip':'Booked fare'
   const refund=data.topUps?.find(t=>t.method==='refund'&&t.rideId===r.id)
@@ -265,8 +265,10 @@ export function Details({selection,data,drivers,close,select,track}) {
       ]:[]),
       ...(r.rental?[
         ...(r.rental.startedAt!=null?[['Rental started',stamp(r.rental.startedAt)]]:[]),
-        rental?['Rental time billed',r.minutes+' of '+rental.reservedMinutes+' min']:
-          ['Hourly rental reserved',r.rental.hours*60+' min'],
+        ['Hourly rental reserved',(rental?.reservedMinutes??r.rental.hours*60)+' min'],
+        ...(rental?[['Rental time billed',r.minutes+' min']]:[]),
+        ...(rental?.extraMinutes>0?[['Overtime included · '+rental.extraMinutes+' min',money(rental.extraCents)]]:[]),
+        ...(adjustable&&r.rental.overtime?[['Overtime starts',stamp(r.rental.startedAt+r.rental.hours*3_600_000)]]:[]),
       ]:[]),
       ...(r.km!=null?[['Trip distance',r.km+' km']]:[]),
       ...(adjustment?[['Driving time billed',r.minutes+' of '+adjustment.estimatedMinutes+' min']]:[]),

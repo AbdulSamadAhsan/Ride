@@ -1,10 +1,32 @@
 import { useEffect, useRef, useState } from 'react'
 import { Flag, RefreshCw, ShieldCheck } from 'lucide-react'
 import { Dialog } from './Dialog.jsx'
-import { money, ref } from './model.js'
+import { money, ref, stamp } from './model.js'
 import './complete.css'
 
-export function CompleteRide({ride,generate,save,close}) {
+// Use the server clock for this preview. Dispatch settles the fare at the OTP.
+function RentalOvertime({rental,clockOffset}) {
+  const end=rental.startedAt+rental.hours*3_600_000
+  const elapsed=()=>Math.max(0,Math.ceil((Date.now()+clockOffset-end)/60_000))
+  const [extra,setExtra]=useState(elapsed)
+  useEffect(()=>{
+    const tick=()=>setExtra(elapsed())
+    tick()
+    const timer=window.setInterval(tick,1000)
+    document.addEventListener('visibilitychange',tick)
+    return ()=>{
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange',tick)
+    }
+  },[end,clockOffset])
+  return <>
+    <div><dt>Reserved until</dt><dd>{stamp(end)}</dd></div>
+    {rental.perMinuteCents!=null&&<div><dt>Overtime base rate</dt><dd>{money(rental.perMinuteCents)} per min</dd></div>}
+    {extra>0&&<div role="status"><dt>Overtime so far</dt><dd>{extra} min</dd></div>}
+  </>
+}
+
+export function CompleteRide({ride,clockOffset=0,generate,save,close}) {
   const [code,setCode]=useState()
   const [entered,setEntered]=useState('')
   const [seconds,setSeconds]=useState(0)
@@ -16,6 +38,7 @@ export function CompleteRide({ride,generate,save,close}) {
   const cash=ride.totalCents-wallet
   const adjustable=ride.rental?.startedAt!=null ||
     (ride.roundTrip?.startedAt!=null && ride.roundTrip.reservedWaitMinutes!=null)
+  const overtime=ride.rental?.overtime && ride.rental.startedAt!=null
 
   useEffect(()=>{
     if(!code) return
@@ -70,21 +93,24 @@ export function CompleteRide({ride,generate,save,close}) {
       <div className="review-summary">
         <span className="review-symbol"><Flag size={19} aria-hidden/></span>
         <div><strong dir="auto">{ride.dropoff}</strong><span>Destination · {ride.rider}</span></div>
-        <div className="review-sum"><strong>{money(ride.totalCents)}</strong><span>{adjustable?'Maximum fare':'Total fare'}</span></div>
+        <div className="review-sum"><strong>{money(ride.totalCents)}</strong><span>{overtime?'Quoted fare':adjustable?'Maximum fare':'Total fare'}</span></div>
       </div>
       <dl className="review-facts">
         {ride.rental&&<div><dt>Hourly rental reserved</dt><dd>{ride.rental.hours*60} min</dd></div>}
+        {overtime&&<RentalOvertime rental={ride.rental} clockOffset={clockOffset}/>}
         {!!ride.waitingCents&&<div><dt>Includes waiting · {ride.waitingMinutes} min</dt><dd>{money(ride.waitingCents)}</dd></div>}
         {ride.returnWaitCents!=null&&<div><dt>Return wait · {ride.returnWaitMinutes} min</dt><dd>{money(ride.returnWaitCents)}</dd></div>}
         <div><dt>{adjustable?'Wallet credit on hold':'Wallet credit to apply'}</dt><dd>{money(wallet)}</dd></div>
-        <div><dt>{adjustable?'Maximum cash due':'Cash due to driver'}</dt><dd>{money(cash)}</dd></div>
+        <div><dt>{overtime?'Cash on quoted fare':adjustable?'Maximum cash due':'Cash due to driver'}</dt><dd>{money(cash)}</dd></div>
       </dl>
       <form onSubmit={verify} autoComplete="off" aria-busy={busy}>
-        {adjustable&&<p>{ride.rental
+        {adjustable&&<p>{overtime
+          ? 'The quote excludes overtime. Roam bills each started minute until OTP confirmation at the booked rate. Finishing early can lower the fare, subject to the minimum. Any extra fare is due in cash.'
+          : ride.rental
           ? 'Roam charges for the minutes used from trip start to OTP confirmation, rounded up and capped at the reserved time. The minimum fare applies.'
           : 'The return wait covers only the minutes used. If driving took less time than estimated, Roam recalculates the fare at completion.'}
           {wallet>0?' Roam also releases any unused wallet credit.':''}</p>}
-        <p>Complete this ride only after the passenger reaches the destination. {cash>0
+        <p>Complete this ride only after the passenger reaches the destination. {cash>0 || overtime
           ?'The driver must confirm any final cash payment separately.'
           :'The wallet covers the full fare. Completing the ride will mark it paid.'}</p>
         {code ? <>

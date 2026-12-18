@@ -37,7 +37,7 @@ import { GuestChoice, GuestTrip } from './GuestRide.jsx'
 import { CancellationSummary, RiderCharges, RiderFare, PrintReceipt } from './Receipts.jsx'
 import { PaymentPlan, useWalletPlan, WalletHold } from './Wallet.jsx'
 import { money } from './Earnings.jsx'
-import { PersonScore, RideRating } from './Rating.jsx'
+import { MyRating, PersonScore, RideRating, useReceiptScores } from './Rating.jsx'
 import { countLabel, ratesFor, directionsLink, samePlan, timeLabel, tripCalendar, vehicleFor, vehicles } from './rides.js'
 import {riderSession} from './rider-scope.mjs'
 import { activeRide } from './dispatch.js'
@@ -88,6 +88,7 @@ function SearchProgress({ride}) {
 
 export function RideScreen({kind='ride',changeKind,invitation,signIn,plan:outbound,returnAt,setReturnAt,request, tracking, saved, update, storageError, edit, chooseAgain, confirm, back, close,showRides,rider,editProfile,pickupOptions,setPickupOptions,emergency,shareDialog,guest,chooseGuest,swap,viewActive,draft,resumeDraft}) {
   const {ride,notice:waitingNotice} = usePickupWaiting(tracking ? request.ride : undefined)
+  const receiptScores=useReceiptScores(ride)
   const status=ride?.status
   const canRetry = status === 'expired' || status === 'cancelled'
   const roundBooking=(!ride || canRetry) && kind==='roundTrip'
@@ -247,7 +248,7 @@ export function RideScreen({kind='ride',changeKind,invitation,signIn,plan:outbou
         {shownDriver && <div className="rs-driver">
           <span className="rs-initial">{shownDriver.name.slice(0,1).toUpperCase()}</span>
           <div className="rs-identity">
-            <div><strong>{shownDriver.name}</strong><PersonScore score={ride.driverScore} role="driver"/></div>
+            <div><strong>{shownDriver.name}</strong><PersonScore score={receiptScores?.other ?? ride.driverScore} role="driver"/></div>
             <small>{shownDriver.car}</small>
           </div>
           <b>{shownDriver.plate}</b>
@@ -333,6 +334,7 @@ export function RideScreen({kind='ride',changeKind,invitation,signIn,plan:outbou
         </strong>}
         {status === 'riding' && !beforeReturn(ride.service) && !ride?.guest && !sending && <p className="rs-note">{tr('At your final destination, tap Show OTP above. Give the driver the six digits in person to complete your ride.')}</p>}
         {ride && status === 'completed' && <>
+          {receiptScores?.own && <MyRating score={receiptScores.own}/>}
           <RideRating key={ride.id} ride={ride} onRated={request.onRated}/>
           <button className="primary" onClick={close}>{tr('Done')} <Check size={18}/></button>
           <button className="past-rides-link text-link" onClick={showRides}>{tr('View past rides')}</button>

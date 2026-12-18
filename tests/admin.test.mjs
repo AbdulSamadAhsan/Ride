@@ -236,3 +236,24 @@ test('admin shows reserved rental time and wallet hold before completion and onl
   assert.equal(legacy.totalCents,72500)
   assert.equal(legacy.rentalAdjustment,undefined)
 })
+
+test('admin separates the rental quote from the overtime charge and final cash due',async()=>{
+  const service={type:'rental',hours:2,startedAt:now-126*60_000,overtime:true,notes:privateValue}
+  const adjustment={reservedMinutes:120,savingsCents:0,walletReleasedCents:0,extraMinutes:6,extraCents:3000}
+  const current=ride({service,category:{...defaultCatalog.categories[0],perMinuteCents:400},
+    walletReservedCents:72500,fare:{totalCents:72500,minutes:120}})
+  const settled=ride({status:'completed',expiresAt:now-1,service,
+    fare:{totalCents:75500,minutes:126,walletPaidCents:72500,rentalAdjustment:{...adjustment,notes:privateValue}}})
+  const {rides}=await fixture({rides:[current],archived:[settled]}).send()
+  const quote=rides.find(r=>r.id===current.id)
+  assert.deepEqual(quote.rental,{hours:2,startedAt:service.startedAt,overtime:true,perMinuteCents:400})
+  assert.equal(quote.totalCents,quote.walletReservedCents)
+  assert.equal(quote.rentalAdjustment,undefined)
+  const record=rides.find(r=>r.id===settled.id)
+  assert.deepEqual(record.rental,{hours:2,startedAt:service.startedAt,overtime:true})
+  assert.deepEqual(record.rentalAdjustment,adjustment)
+  assert.equal(record.minutes,126)
+  assert.equal(record.totalCents,75500)
+  assert.equal(record.totalCents-record.walletPaidCents,adjustment.extraCents)
+  assert.equal(record.paidAt,undefined)
+})
