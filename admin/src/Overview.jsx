@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowRight, Banknote, ChartNoAxesCombined, CheckCheck, ChevronRight, CircleDollarSign, FileQuestion, Flag, IdCard, PackageSearch, Radio, Route, Wallet } from 'lucide-react'
+import { ArrowRight, Banknote, ChartNoAxesCombined, CheckCheck, ChevronRight, CircleDollarSign, FileQuestion, Flag, IdCard, PackageSearch, Radio, Route, UserRoundX, Wallet } from 'lucide-react'
 import { active, money, rideActivity, shortDay, sum } from './model.js'
 import { RideList } from './Records.jsx'
 import { Broadcast } from './Broadcast.jsx'
@@ -27,6 +27,7 @@ export function Overview({data,counts,drivers,select,navigate,save,saving}) {
     {page:'Wallet top-ups',name:'Wallet top-ups',count:topUps.length,subtitle:topUps.length?money(sum(topUps,t=>t.amountCents))+(cashCount?' · '+cashCount+' cash':' submitted'):'All top-ups reviewed',icon:Wallet,filter:'pending'},
     {page:'Driver documents',name:'Driver documents',count:counts['Driver documents'],subtitle:'Identity and vehicle checks',icon:IdCard,filter:'pending'},
     {page:'Driver reports',name:'Driver reports',count:counts['Driver reports'],subtitle:'Concerns from riders',icon:Flag,filter:'pending'},
+    {page:'Passenger reports',name:'Passenger reports',count:counts['Passenger reports'],subtitle:'Concerns from drivers',icon:UserRoundX,filter:'pending'},
     {page:'Disputes',name:'Open disputes',count:reports.length,subtitle:'Ride and fare claims',icon:FileQuestion,filter:'open'},
     {page:'Lost items',name:'Lost items',count:cases.length-reports.length,subtitle:'Open reports',icon:PackageSearch,filter:'open'},
   ]

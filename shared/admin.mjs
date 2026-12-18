@@ -1,6 +1,6 @@
+import {fleetRiderId} from './passenger-safety.mjs'
 import {returnSchedule} from './round-trip.mjs'
 import {adminPasses} from './passes.mjs'
-import {createHash} from 'node:crypto'
 import {filterAvailability} from './matching.mjs'
 import {cashEligible,refundableFare,transferView} from './top-ups.mjs'
 import {cashCollector,withTips} from './totals.mjs'
@@ -22,7 +22,7 @@ function trip(ride, driverId, now) {
   const rentalAdjustment=status==='completed' && rental && fare?.rentalAdjustment
   // Group by booking history, not by first name. A session credential or
   // owner hash must never be needed in the admin browser.
-  const riderId = createHash('sha256').update('roam:admin:rider:'+(ride.historyOwner || ride.owner || id)).digest('hex').slice(0,16)
+  const riderId = fleetRiderId(ride.historyOwner || ride.owner || id)
   return {
     id,status,createdAt,expiresAt,vehicle:plan?.vehicle ?? 0,
     categoryTitle:(ride.category ?? defaultCatalog.categories[plan?.vehicle ?? 0])?.title,

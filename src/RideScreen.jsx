@@ -122,7 +122,8 @@ export function RideScreen({kind='ride',initialBooking,match,setMatch,rentalHour
   const driverMap=useDriverMap(driver ? ride : undefined)
   // Retrying starts a new booking. Active rides keep their original charges.
   const booking = !ride || canRetry
-  const hourly = booking ? kind==='rental' : ride.service?.type==='rental'
+  const selectedService=booking ? service : ride.service
+  const hourly = selectedService?.type==='rental'
   const vehicle = vehicleFor(plan.vehicle,booking ? undefined : ride.category)
   const airportUnavailable = booking && airportRestricted(plan,vehicles[plan.vehicle])
   const needsChoice = booking && (airportUnavailable || !vehicles[plan.vehicle] || vehicle.seats < plan.riders)
@@ -347,7 +348,7 @@ export function RideScreen({kind='ride',initialBooking,match,setMatch,rentalHour
         </button>}
         {(!tracking || canRetry || (plan.when && driver)) && <div className="rs-links">
           {(!tracking || canRetry) && <a href={directionsLink(plan)} target="_blank" rel="noreferrer">View route in Google Maps <ArrowUpRight size={16}/></a>}
-          {plan.when && (!roundBooking || !issue) && <a href={tripCalendar(plan,roundBooking ? returnAt : ride?.service?.returnAt)} download="roam-reminder.ics"><CalendarPlus size={16}/>Add to calendar</a>}
+          {plan.when && (!roundBooking || !issue) && <a href={tripCalendar(plan,selectedService?.returnAt,selectedService?.hours)} download="roam-reminder.ics"><CalendarPlus size={16}/>Add to calendar</a>}
         </div>}
         {ride && <div className="rs-id">Ride reference · {ride.id.slice(0,8).toUpperCase()}</div>}
       </div>

@@ -63,9 +63,9 @@ test('real driver and bus sessions can use private shifts independently of dispa
     adminPassword:await passwordRecord(password)})
   const f=fixture(accounts)
   const {key}=await call(f.dispatch,{action:'loginAdmin',email:'owner@example.test',password})
-  const rideDriver=await call(f.dispatch,{action:'registerDriver',email:'driver@example.test',password,
+  const rideDriver=await call(f.dispatch,{action:'registerDriver',cnic:'12345-1234567-1',email:'driver@example.test',password,
     driver:{name:'Ali',plate:'KHI-002',car:'Silver sedan',vehicle:0}})
-  await call(f.dispatch,{action:'adminRegisterDriver',key,driver:{name:'Bilal',busOnly:true},
+  await call(f.dispatch,{action:'adminRegisterDriver',cnic:'12345-1234567-1',key,driver:{name:'Bilal',busOnly:true},
     email:'bus@example.test',password})
   const busDriver=await call(f.dispatch,{action:'loginDriver',email:'bus@example.test',password})
   const rider=await call(f.dispatch,{action:'registerRider',email:'rider@example.test',password,name:'Faris'})

@@ -20,18 +20,39 @@ function fit(points,width,height) {
   return {x:(west+east)/2,y:(north+south)/2,zoom:clamp(Math.log2(scale/256),3,14)}
 }
 
-export function MapTiles({left,top,width,height,zoom,scale}) {
+// Each failed tile contributes one warning until it loads or leaves the map.
+// Retrying one image must not clear the warning for its neighbours.
+export function watchFailedTile(update,retry,events=window) {
+  update(n=>n+1)
+  events.addEventListener('online',retry)
+  return ()=>{
+    events.removeEventListener('online',retry)
+    update(n=>n-1)
+  }
+}
+
+function MapTile({path,style,update}) {
   const [failed,fail]=useState(false)
+  const [attempt,retry]=useState(0)
+  useEffect(()=>{
+    if(failed)return watchFailedTile(update,()=>retry(n=>n+1))
+  },[failed,update])
+  return <img key={attempt} draggable={false} alt="" referrerPolicy="origin" hidden={failed}
+    src={'https://tile.openstreetmap.org/'+path+'.png'} style={style}
+    onLoad={()=>fail(false)} onError={()=>fail(true)}/>
+}
+
+export function MapTiles({left,top,width,height,zoom,scale}) {
+  const [missing,update]=useState(0)
   const z=Math.round(zoom),tiles=[],count=2**z,size=scale/count
   for(let x=Math.max(0,Math.floor(left/size));x*size<left+width && x<count;x++) {
     for(let y=Math.max(0,Math.floor(top/size));y*size<top+height && y<count;y++) {
       const path=[z,x,y].join('/')
-      tiles.push(<img key={path} draggable={false} alt="" referrerPolicy="origin"
-        src={'https://tile.openstreetmap.org/'+path+'.png'} onError={()=>fail(true)}
+      tiles.push(<MapTile key={path} path={path} update={update}
         style={{left:Math.round(x*size-left),top:Math.round(y*size-top),width:Math.ceil(size),height:Math.ceil(size)}}/>)
     }
   }
-  return <>{tiles}{failed&&<span className="arm-unavailable" role="status">Map tiles unavailable</span>}</>
+  return <>{tiles}{missing>0&&<span className="arm-unavailable" role="status">Map tiles unavailable</span>}</>
 }
 
 // Keep all rides at overlapping pickups reachable without offsetting their

@@ -4,13 +4,14 @@ import {randomBytes} from 'node:crypto'
 import {makeAccounts,memoryAccounts,passwordRecord} from '../shared/accounts.mjs'
 import {makeDispatch} from '../api/dispatch.mjs'
 import {defaultCatalog} from '../shared/catalog.mjs'
+import {normalizeCNIC} from '../shared/cnic.mjs'
 import {adminGateway} from '../admin/api/admin.mjs'
 
 const secret=()=>randomBytes(32).toString('hex')
 const owner={email:'owner@example.test',password:secret()}
 const hash=passwordRecord(owner.password)
 const driver={name:'Sana',car:'White Suzuki Alto',plate:'KHI-710',vehicle:0}
-const signup={action:'adminRegisterDriver',driver,email:'Sana@Example.test',password:secret().slice(0,6)}
+const signup={action:'adminRegisterDriver',cnic:'12345-1234567-1',driver,email:'Sana@Example.test',password:secret().slice(0,6)}
 const custom={...defaultCatalog.categories[0],id:defaultCatalog.categories.length,title:'Custom'}
 const catalog={revision:3,categories:[...defaultCatalog.categories,custom]}
 
@@ -40,7 +41,7 @@ async function fixture() {
     const result=await response.json()
     assert.ok([status].flat().includes(response.status),body.action+' '+response.status+' '+(result.error??''))
     assert.match(response.headers.get('cache-control'),/no-store/)
-    assert.doesNotMatch(JSON.stringify(result),/"(?:gender|passwordHash|password|owner|cookieHash|legacyToken)":/)
+    assert.doesNotMatch(JSON.stringify(result),/"(?:cnic|cnicHash|gender|passwordHash|password|owner|cookieHash|legacyToken)":/)
     if (body.action==='adminRegisterDriver') {
       assert.equal(queue.version,before)
       assert.equal(response.headers.get('set-cookie'),null)
@@ -52,6 +53,56 @@ async function fixture() {
   const admin=(body,status)=>send({key,...body},status,gateway)
   return {admin,send,key,state:async()=>(await storage.read()).data}
 }
+
+test('CNIC normalization accepts Pakistani formatting and Urdu or Arabic digits without repairing malformed input',()=>{
+  for(const value of [signup.cnic,'1234512345671',' ۱۲۳۴۵-۱۲۳۴۵۶۷-۱ ','١٢٣٤٥١٢٣٤٥٦٧١']) {
+    assert.equal(normalizeCNIC(value),'1234512345671')
+  }
+  for(const value of [undefined,null,1234512345671,[signup.cnic],{},'','123451234567','12345123456710',
+    '1234-51234567-1','12345-12345671','123451234567-1','12345 1234567 1','00000-0000000-0',
+    '۹۹۹۹۹۹۹۹۹۹۹۹۹','12345-1234567-A'])assert.equal(normalizeCNIC(value),'')
+})
+
+test('new public, fleet and dedicated bus driver accounts require CNIC before saving a user or session',async()=>{
+  const f=await fixture()
+  const before=await f.state()
+  for(const cnic of [undefined,'1234-51234567-1','11111-1111111-1',1234512345671]) {
+    const fields={...signup,cnic}
+    const errors=[
+      await f.send({...fields,action:'registerDriver'},400),
+      await f.admin(fields,400),
+      await f.admin({...fields,driver:{name:'Aisha',busOnly:true}},400),
+    ]
+    for(const response of errors)assert.match(response.error,/CNIC/)
+  }
+  assert.deepEqual(await f.state(),before)
+  await f.send({action:'registerRider',email:signup.email,password:signup.password})
+  assert.equal((await f.state()).riders.length,1)
+})
+
+test('registration saves separately salted CNIC hashes and omits CNIC from sessions and fleet listings',async()=>{
+  const f=await fixture()
+  const raw='۱۲۳۴۵-۱۲۳۴۵۶۷-۱'
+  const publicSignup=await f.send({...signup,action:'registerDriver',cnic:raw,driver:{...driver,cnic:raw}})
+  const adminSignup=await f.admin({...signup,email:'fleet@example.test',driver:{...driver,plate:'KHI-711'}})
+  const busSignup=await f.admin({...signup,email:'bus@example.test',driver:{name:'Aisha',busOnly:true}})
+  const directory=await f.admin({action:'adminAccounts'})
+  const state=await f.state()
+  const hashes=state.users.map(user=>user.cnicHash)
+  assert.equal(new Set(hashes).size,3)
+  const responses=JSON.stringify([publicSignup,adminSignup,busSignup,directory])
+  for(const record of hashes){
+    assert.match(record,/^s1:[a-f0-9]{32}:[a-f0-9]{64}$/)
+    assert.ok(!responses.includes(record))
+  }
+  const stored=JSON.stringify(state)
+  for(const number of [raw,signup.cnic,normalizeCNIC(raw)]) {
+    assert.ok(!stored.includes(number))
+    assert.ok(!responses.includes(number))
+  }
+  assert.deepEqual(publicSignup.driver,driver)
+  assert.ok(!JSON.stringify(state.audit).includes('cnic'))
+})
 
 test('owner registers a custom category driver without signing in as the driver or claiming past rides',async()=>{
   const f=await fixture()

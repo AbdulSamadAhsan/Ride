@@ -1,7 +1,7 @@
 import {changingDriver} from './fleet-guard.mjs'
 import {returnSchedule} from './round-trip.mjs'
 import {revokeLocation,trackingSession} from './bus-tracking.mjs'
-import {reservedNext} from './next-ride.mjs'
+import {reservedNext,releaseInvalidNext} from './next-ride.mjs'
 import {poolEligible,poolLock} from './pool.mjs'
 import {createHash,randomBytes} from 'node:crypto'
 import {fleetDriverId,label} from './driver-safety.mjs'
@@ -274,6 +274,11 @@ export async function manageDispatch({body,request,accounts,read,write,now,assig
     const time=now()
     refreshPresence(snapshot,directory,time)
     releaseInvalidOffers(snapshot,directory,time)
+    // The map projects the same release as the next inbox poll. If an
+    // admin write wins first, persist the handoff for that poll to claim.
+    for(const ride of releaseInvalidNext(snapshot,directory,time)) {
+      if(notify)ride.deferredAlert={at:time}
+    }
     const drivers=inventory(snapshot,directory,time)
     if(viewing)return reply(liveView(snapshot,drivers,time))
     const ride=snapshot.rides.find(r=>r.id===id && isLiveRide(r,time))
@@ -294,7 +299,15 @@ export async function manageDispatch({body,request,accounts,read,write,now,assig
         // Private dispatch invalidates the original public notification.
         // If the driver takes a different ride or the offer ends, the next
         // dispatch poll can notify replacements once. Assignment clears it.
-        if(notify && ride.status==='searching')ride.deferredAlert={...ride.deferredAlert,at:time}
+        if(notify && ride.status==='searching') {
+          // Only the selected driver has received an intervening offer.
+          // Other priority recipients need a fresh, actionable notice on
+          // reopening, even if the first round fell back to everyone.
+          const prior=ride.deferredAlert?.skip
+          const skip=prior && shifts(snapshot,time).filter(s=>s.owner===chosen.owner &&
+            prior.includes(s.session)).map(s=>s.session)
+          ride.deferredAlert={at:time,...(skip?.length && {skip})}
+        }
         ride.manualOffer={id:randomBytes(16).toString('hex'),owner:chosen.owner,plate:chosen.driver.plate,
           name:chosen.driver.name,routeVersion:ride.routeVersion??0,expiresAt:time+driverOfferSeconds(ride)*1000}
       } else {

@@ -43,6 +43,7 @@ import { usePickupWaiting } from './Waiting.jsx'
 import { PickupInfo, StartPin } from './Pickup.jsx'
 import { FinishRide } from './EndRide.jsx'
 import { DriverFunds } from './DriverFunds.jsx'
+import { PassengerReport } from './DriverSafety.jsx'
 import { DriverCases } from './TripCases.jsx'
 import { RideChat } from './RideChat.jsx'
 import { countLabel, timeLabel, vehicleFor, vehicles } from './rides.js'
@@ -167,6 +168,7 @@ function RequestCard({ ride:bookedRide, savedUpdates, pending, act, chat, auth, 
     <div className="dr-person">
       <div className="dr-rider"><UserRound size={18}/>{!open && (ride.guest?.name || ride.riderName) || (parcel?'Sender':'Rider')}</div>
       <PersonScore score={ride.riderScore} role="rider"/>
+      {!open && auth && <PassengerReport key={ride.id} auth={auth} ride={ride}/>}
     </div>
     {!open && ride.guest && <div className="dr-guest">
       <p>Passenger · <strong>{ride.guest.name}</strong><br/>Booked by {ride.riderName || 'another rider'}. The booker handles chat and calls and can share the end OTP with the passenger at drop-off.</p>
@@ -849,6 +851,7 @@ export function Driver({account, riding, suggested}) {
           {auth && <DriverTools key={'tools-'+auth.token} auth={auth} trip={trip} tools={account.tools}/>}
           {auth && !trip && !offline && !busDuty && <DriverMatching key={'matching-'+auth.token} auth={auth} driver={profile}/>}
           {auth && <DriverCases key={'cases-'+auth.token} auth={auth}/>}
+          {auth && <PassengerReport key={'passengers-'+auth.token} auth={auth}/>}
           {auth && <DriverFunds key={'funds-'+auth.token} auth={auth} refreshKey={[trip?.id,checkout?.id,checkout?.fare?.paidAt,history].join('/')}/>}
           {editing && !trip && <ProfileEditor driver loginEmail={account.email} value={editing} save={next=>updateProfile(next,editing)} close={()=>setEditing(undefined)}/>}
         </aside>

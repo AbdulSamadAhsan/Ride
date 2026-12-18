@@ -1,3 +1,7 @@
+.ds-passenger{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:12px;color:#8c3325;font-size:14px;font-weight:650}
+.ds-passenger:hover{background:#fff4ef}
+.dr-person .ds-passenger{margin-left:auto}
+.modal-wrap .ds-passenger{width:100%;margin:0 0 14px}
 .ds-actions,.ds-form,.ds-panel{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
 .ds-actions{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:12px 0 16px}
 .ds-actions button,.ds-manager,.rp-button,.ds-refresh,.ds-unblock,.ds-cancel{

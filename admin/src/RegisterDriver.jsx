@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { AccessError, adminRegisterDriver } from './client.js'
 import { X } from 'lucide-react'
 import { Dialog } from './Dialog.jsx'
+import { normalizeCNIC } from '../../shared/cnic.mjs'
 
 export function RegisterDriver({access,categories,logout,close,registered,dedicatedBus=false,inline=false}) {
   const [busOnly,setBusOnly]=useState(dedicatedBus)
@@ -24,6 +25,12 @@ export function RegisterDriver({access,categories,logout,close,registered,dedica
     const gender=fields.get('gender')
     const name=fields.get('name').trim()
     if(!name)return setError('Enter the driver’s first name.')
+    const cnic=normalizeCNIC(fields.get('cnic'))
+    if(!cnic) {
+      const field=form.elements.namedItem('cnic')
+      field.setCustomValidity('Enter a valid 13-digit CNIC number.')
+      return field.reportValidity()
+    }
     const driver=busOnly?{name,busOnly:true}:{name,plate:fields.get('plate').trim().toUpperCase(),
       car:fields.get('car').trim(),vehicle:Number(fields.get('vehicle'))}
     if(!busOnly) {
@@ -39,8 +46,9 @@ export function RegisterDriver({access,categories,logout,close,registered,dedica
     setBusy(true)
     setError('')
     form.elements.namedItem('password').value=''
+    form.elements.namedItem('cnic').value=''
     try {
-      const next=await adminRegisterDriver(access,{email,password,gender,driver})
+      const next=await adminRegisterDriver(access,{email,password,gender,cnic,driver})
       const account=next.find(row=>row.role==='driver'&&row.email===email)
       if(!account||!!account.busOnly!==busOnly)throw new Error('Couldn’t confirm the new driver. Refresh accounts before trying again.')
       registered(next,account)
@@ -74,6 +82,10 @@ export function RegisterDriver({access,categories,logout,close,registered,dedica
             </select>
           </label>
         </div>
+        <label>CNIC number<input name="cnic" type="text" required inputMode="numeric" dir="ltr" maxLength={32}
+          autoComplete="off" spellCheck={false} placeholder="XXXXX-XXXXXXX-X" aria-describedby="registration-cnic-hint"
+          onInput={e=>e.currentTarget.setCustomValidity('')}/></label>
+        <small id="registration-cnic-hint">Enter 13 digits with or without hyphens. Use the driver’s CNIC only with their permission.</small>
         <label>Email address<input name="email" type="email" required maxLength={254} spellCheck={false} autoCapitalize="none"/></label>
         <label>New password<input name="password" type="password" autoComplete="new-password" required
           minLength={6} maxLength={128} aria-describedby="registration-password-hint"/></label>

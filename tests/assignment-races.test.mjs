@@ -35,7 +35,7 @@ async function register() {
   const dispatch=makeDispatch({accounts,now,read:async()=>({rides:[]})})
   const {key}=await post(dispatch,{action:'loginAdmin',email:settings.adminEmail,password})
   const login={email:'ali@example.test',password}
-  const first=auth(await post(dispatch,{action:'registerDriver',driver,...login}))
+  const first=auth(await post(dispatch,{action:'registerDriver',cnic:'12345-1234567-1',driver,...login}))
   const second=auth(await post(dispatch,{action:'loginDriver',...login}))
   const {accounts:[{id}]}=await post(dispatch,{action:'adminAccounts',key})
   return {settings,key,id,first,second,records:(await storage.read()).data}

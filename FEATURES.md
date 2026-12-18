@@ -4,6 +4,8 @@
 
 ## Driver verification
 
+New drivers must enter a 13-digit Pakistani CNIC number, with or without the two standard hyphens. The public form and both admin registration forms accept English, Urdu and Arabic digits. The account stores a salted hash of this entry. It checks the number’s format only. Returning drivers keep their existing credentials and document status. Submit identity documents separately for manual review.
+
 1. Sign in under **Driver** and open **Documents**. Submit your CNIC, driving licence and vehicle registration separately. Each upload accepts one PDF or up to two JPG or PNG images. The total limit per document is 2.5 MiB after photo resizing.
 2. Open **Driver documents** in Roam Admin. Inspect each page before choosing **Approve** or **Reject**. Include a reason when rejecting a document. Verification staff can review pending submissions. The owner can also inspect prior decisions.
 3. Open **Documents** again for the current status. Drivers can resubmit rejected documents. The dashboard shows a verified status after all three are approved. A car or plate change requires new vehicle proof. A driver can continue to receive rides throughout review unless an admin separately suspends the account.
@@ -11,6 +13,13 @@
 This is a manual review by the fleet. Roam does not check a national registry, verify expiry automatically or scan PDFs for malware. Use a trusted PDF viewer, keep downloaded files private and delete local copies after review. Never send identity documents through chat, support or a driver report.
 
 The service validates upload sizes and file signatures and uses a separate AES-256-GCM key for each encrypted document. Private Vercel Blob stores the files outside the dispatch queue. Their keys are in the private account record. Keep both stores and their backups restricted. A person who obtains unrestricted access to both can decrypt files. Protect the storage token, limit staff access and set a retention policy before collecting real identity documents. Changing a vehicle or replacing a rejected document removes its key from the current account record and attempts to delete the previous file. Backups have a separate retention period.
+
+## Passenger reports
+
+- On an assigned trip or a receipt in **Driver → Ride history**, choose **Report passenger**. Select a reason and describe what happened in 5–500 characters. Omit contact details, personal identification, codes and payment information. Each assigned driver can file one report per ride. **My passenger reports** shows the status and the owner's reply.
+- In [**Roam Admin → Passenger reports**](https://roam-fleet-admin.vercel.app/#passenger-reports), the fleet owner can resolve or dismiss a report and write a reply. Only the reporting driver sees the reply outside the admin panel. Reporting or resolving a report never changes a fare or blocks anyone automatically.
+- To restrict access separately, choose **Block passenger**, enter a private reason and confirm. For a registered rider this suspends their account until the owner restores it. **Unblock passenger** reverses the restriction. An active ride can still finish. Existing rides, payments and ratings stay on file.
+- A block applies to the booking profile. Check carefully when someone booked for a guest or sent a parcel. An anonymous guest restriction follows the same saved history, even if later linked to a login. A different browser can have a different guest profile. Restore an original guest restriction on its report.
 
 ## Booking options
 

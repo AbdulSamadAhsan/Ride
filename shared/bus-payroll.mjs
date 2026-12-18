@@ -83,7 +83,10 @@ export function payrollView(office,drivers,time) {
     rows.push({driverId,name,unavailable,revision:pay?.revision??0,...summary,history,payments})
     entries.delete(driverHash)
   }
-  for(const d of drivers)if(d.busOnly)append(d.owner,d.id,d.name,false)
+  for(const d of drivers) {
+    if(!d.busOnly || (d.unavailable && !entries.has(d.owner) && !totals.has(d.owner)))continue
+    append(d.owner,d.id,d.name,!!d.unavailable)
+  }
   // A suspension must not hide money already owed or prevent stopping pay.
   for(const p of entries.values())append(p.driverHash,p.driverId,p.name,true)
   return {now:time,period,nextPeriod:nextMonth(period),drivers:rows}
@@ -96,7 +99,7 @@ export function changePayroll(snapshot,drivers,body,time) {
     return invalid('Check the driver, payroll version and month.')
   const current=month(time)
   const entries=records(snapshot.office)
-  const driver=drivers.find(d=>d.busOnly && d.id===driverId)
+  const driver=drivers.find(d=>d.busOnly && !d.unavailable && d.id===driverId)
   const old=entries.find(p=>p.driverId===driverId)
   if((!driver&&!old) || (old&&driver&&driver.owner!==old.driverHash))return invalid('Choose a registered bus driver.')
   if((old?.revision??0)!==revision)return conflict('Payroll changed. Refresh and check this driver before trying again.')

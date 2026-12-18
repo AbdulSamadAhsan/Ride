@@ -38,6 +38,25 @@ function release(ride,time) {
   ride.assignmentRevision=(ride.assignmentRevision??0)+1
 }
 
+// A reservation is conditional on the driver's eligibility, even when the
+// first trip still has hours to go. Reopen only the waiting booking. The
+// active driver keeps all contact, safety, completion and payment actions.
+export function releaseInvalidNext(snapshot,directory,time) {
+  const released=[]
+  const drivers=new Map(directory.map(d=>[d.owner,d.driver]))
+  for(const ride of snapshot.rides) {
+    const next=reservedNext(ride,time)
+    if(!next)continue
+    const driver=drivers.get(next.owner)
+    if(driver && driver.plate===next.driver.plate && driver.vehicle===next.driver.vehicle &&
+        !isDriverBlocked(snapshot.office,ride,next.owner) && snapshot.rides.some(r=>
+          r.id===next.afterId && r.driverHash===next.owner && r.status==='riding' && isLiveRide(r,time)))continue
+    release(ride,time)
+    released.push(ride)
+  }
+  return released
+}
+
 export async function nextAction({snapshot,current,ride,driver,owner,body,time,currentOffer,assign,fail}) {
   if (current?.status!=='riding' || current.id!==body.currentId || current.driverHash!==owner ||
       !isLiveRide(current,time)) return fail('The current trip changed. Refresh your dashboard.',409)

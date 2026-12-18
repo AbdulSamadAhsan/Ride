@@ -33,7 +33,7 @@ async function credentials() {
   const drivers=[]
   for(const name of ['Ahmed','Sara']) {
     const driver={name,plate:'TEST-'+name.toUpperCase(),vehicle:0,car:'Green Alto'}
-    const {key,token}=await send(dispatch,{action:'registerDriver',driver,email:name+'@example.test',password:secret()})
+    const {key,token}=await send(dispatch,{action:'registerDriver',cnic:'12345-1234567-1',driver,email:name+'@example.test',password:secret()})
     drivers.push({key,token,plate:driver.plate,onlineInstance:secret().slice(0,32)})
   }
   return {data:(await storage.read()).data,rider,drivers}

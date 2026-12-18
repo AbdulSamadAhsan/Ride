@@ -60,8 +60,24 @@ async function deliver(push,accounts,jobs) {
   if(gone.length)await accounts.retireRideAlerts(gone)
 }
 
-// Scheduled dispatch and the end of a priority window are claimed on a
-// regular dispatch check. Never start or renew the driver's inbox timer here.
+function eligibleShift(snapshot,ride,shift,time) {
+  return shift.online && shift.until>time && eligible(snapshot,ride,'request',shift.owner,shift,time)
+}
+
+// A nearby driver may become unavailable partway through the priority
+// window. Alert their replacement as soon as the inbox allows acceptance.
+// A scheduled pickup with no initial delivery must still wait for its time.
+export function requestDue(snapshot,ride,time) {
+  const deferred=ride.deferredAlert
+  if(!deferred)return false
+  if(deferred.at<=time)return true
+  if(!deferred.skip)return false
+  const sent=new Set(deferred.skip)
+  return snapshot.office?.driverShifts?.some(s=>!sent.has(s.session) && eligibleShift(snapshot,ride,s,time))
+}
+
+// Scheduled dispatch and priority handoffs are claimed on a regular
+// dispatch check. Never start or renew the driver's inbox timer here.
 export function prepareRequest(snapshot,ride,time) {
   if(ride.pool?.peer && !ride.pool.leader)ride=poolMate(snapshot,ride)??ride
   const skip=ride.deferredAlert?.skip??[]
@@ -76,9 +92,14 @@ export function prepareRequest(snapshot,ride,time) {
   if(ride.pool && !ride.pool.solo && !mate)return
   const priority=r=>r?.priority && !r.rejectedBy?.length && !r.previousDrivers?.length
   if((priority(ride) || priority(mate)) && time<ride.searchStartedAt+30000) {
-    const first=(snapshot.office?.driverShifts??[]).filter(s=>s.online && s.until>time &&
-      eligible(snapshot,ride,'request',s.owner,s,time)).map(s=>s.session)
-    ride.deferredAlert={at:ride.searchStartedAt+30000,skip:first}
+    const sent=new Set(skip),audience=new Set()
+    for(const shift of snapshot.office?.driverShifts??[]) {
+      if(!sent.has(shift.session) && eligibleShift(snapshot,ride,shift,time))audience.add(shift.session)
+    }
+    ride.deferredAlert={at:ride.searchStartedAt+30000,skip:[...sent,...audience]}
+    // Directory reads can cross the deadline. Limit this push to the
+    // sessions claimed by this write so the final handoff never rings twice.
+    return {ride,kind:'request',audience}
   }
   return {ride,kind:'request',skip}
 }
@@ -97,8 +118,9 @@ export function makeRideNotifier({accounts,push,background,now}) {
         if(!online(snapshot,recipient,time))continue
         for(const event of events) {
           if(!event)continue
-          const {ride,kind,skip}=event
-          if(skip?.includes(driverShift(snapshot,recipient,time).session) ||
+          const {ride,kind,skip,audience}=event
+          const session=driverShift(snapshot,recipient,time).session
+          if((audience && !audience.has(session)) || skip?.includes(session) ||
               !eligible(snapshot,ride,kind,recipient.owner,recipient.driver,time))continue
           const expiresAt=kind==='offer' ? ride.manualOffer.expiresAt : time+45000
           const expiry=Math.ceil(expiresAt/1000).toString(16).padStart(8,'0')

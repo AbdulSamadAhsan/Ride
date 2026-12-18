@@ -1,3 +1,4 @@
+import {adminPassengerReports,guestBlocked,passengerReport,passengerReportView} from './passenger-safety.mjs'
 import {recentActivity} from './audit.mjs'
 import {randomBytes} from 'node:crypto'
 import {recordContradicts,reviewCase} from './case-review.mjs'
@@ -15,8 +16,8 @@ import {addDriverReport,fleetDriverId,safetyView,setDriverPreference} from './dr
 
 export {isDriverBlocked,isDriverFavourite} from './driver-safety.mjs'
 
-export const companyActions=['staffQueue','office','reviewCase','adminRefundRide','reviewDriverReport','reviewPayment','reviewDriverPass','reviewPayout','adminOverview','reviewTopUp','reviewCashTopUp','saveTopUpAccounts','publishBulletin','clearBulletin']
-export const driverOfficeActions=['driverCases','driverFunds','payCompany','requestDriverPass','requestPayout','caseReply']
+export const companyActions=['reviewPassengerReport','setGuestBlock','staffQueue','office','reviewCase','adminRefundRide','reviewDriverReport','reviewPayment','reviewDriverPass','reviewPayout','adminOverview','reviewTopUp','reviewCashTopUp','saveTopUpAccounts','publishBulletin','clearBulletin']
+export const driverOfficeActions=['passengerReports','reportPassenger','driverCases','driverFunds','payCompany','requestDriverPass','requestPayout','caseReply']
 const safetyActions=['driverSafety','reportDriver','setDriverBlock','setDriverFavourite']
 export const riderOfficeActions=['reportRide','resolveItem','requestTopUp','tipDriver','buyRiderPass',...safetyActions,...groupActions]
 const topics={ride:['pickup','route','service'],fare:['wallet','amount','promo'],lost:['item']}
@@ -112,7 +113,7 @@ async function receipt(snapshot,read,id) {
 // Ledger writes share the root queue's ETag with bookings and wallet holds.
 // A losing write reloads balances and permissions, but reuses the provider
 // verdict only if the receipt facts are unchanged.
-export async function handleOffice({body,owner,profile,driver,staffRole,read,write,now,reviewEnv,reviewFetch,accountActivity,pendingDocuments,riderAccount,suspended,riderName,activeRider}) {
+export async function handleOffice({body,owner,profile,driver,staffRole,read,write,now,reviewEnv,reviewFetch,accountActivity,pendingDocuments,riderAccount,suspended,riderName,activeRider,registeredRider}) {
   const {action,id}=body
   if (action==='staffQueue') {
     if (!['finance','support'].includes(staffRole))return fail('Staff access required.',403)
@@ -133,13 +134,13 @@ export async function handleOffice({body,owner,profile,driver,staffRole,read,wri
     const snapshot=await read(false,{action})
     const time=now()
     const {bulletin}=readBulletin(snapshot.office,'all',time)
-    return reply({...adminOverview(snapshot,time),...recentActivity(snapshot.office,accountActivity),...(bulletin && {bulletin}),...(pendingDocuments>0 && {pendingDocuments})})
+    return reply({...adminOverview(snapshot,time),...adminPassengerReports(snapshot.office),...recentActivity(snapshot.office,accountActivity),...(bulletin && {bulletin}),...(pendingDocuments>0 && {pendingDocuments})})
   }
   if (action==='reviewCashTopUp') return reviewCashTopUp(body,read,write,now)
   const groupAction=groupActions.includes(action)
   if (action==='buyRiderPass' && (!riderAccount || suspended)) return fail('Sign in to an active rider account to buy a pass.',403)
   if (groupAction && (!riderAccount || suspended)) return fail('Sign in to an active rider account to manage groups.',403)
-  const writing=!['office','driverFunds','driverCases','driverSafety','riderGroups'].includes(action)
+  const writing=!['passengerReports','office','driverFunds','driverCases','driverSafety','riderGroups'].includes(action)
   let cached
   async function assess(report,ride) {
     const identity=JSON.stringify([ride.id,ride.fare,report.type,report.topic,report.description,report.driverReply?.answer,report.driverReply?.note])
@@ -167,7 +168,44 @@ export async function handleOffice({body,owner,profile,driver,staffRole,read,wri
     let result
     if (action==='office') return reply(await officeView(book,snapshot,read))
     if (action==='driverCases') return reply({cases:cases.filter(c=>c.driverHash===owner).map(c=>publicCase(c,true))})
-    if (action==='buyRiderPass') {
+    if (action==='passengerReports') {
+      const reports=(book.passengerReports??[]).filter(r=>r.driverHash===owner && (id===undefined || r.rideId===id))
+      return reply({reports:reports.map(passengerReportView)})
+    }
+    if (action==='reportPassenger') {
+      if (typeof id!=='string' || !/^[a-f0-9]{24}$/.test(id)) return fail('Select a valid ride.')
+      const {topic,description}=body
+      if (!['safety','conduct','damage','payment','other'].includes(topic)) return fail('Choose a passenger report topic.')
+      if (!text(description,5,500) || personal(description)) return fail('Use 5–500 characters without contact details, codes or links.')
+      const ride=await receipt(snapshot,read,id)
+      if (!ride) return unavailable()
+      const report=passengerReport(book,ride,owner,ref(),topic,description,time)
+      if (report===false) return fail('You already reported this passenger for this ride.',409)
+      if (!report) return unavailable()
+      result={report:passengerReportView(report)}
+    } else if (action==='reviewPassengerReport' || action==='setGuestBlock') {
+      if (staffRole) return fail('Fleet owner access required.',403)
+      const report=book.passengerReports?.find(r=>r.id===id)
+      if (!report) return unavailable()
+      if (action==='reviewPassengerReport') {
+        if (report.status!=='pending') return notOpen()
+        if (!['resolved','dismissed'].includes(body.decision) || !text(body.resolution,5,300) || personal(body.resolution))
+          return fail('Choose a decision and explain it in 5–300 characters without personal details or codes.')
+        Object.assign(report,{status:body.decision,resolution:body.resolution.trim(),reviewedAt:time})
+      } else {
+        const {blocked,reason}=body
+        if (typeof blocked!=='boolean' || (blocked && (!text(reason,3,200) || personal(reason))))
+          return fail('Enter a block reason of 3–200 characters without contact details, codes or links.')
+        if (guestBlocked(book,report.profile)===blocked) return fail('Access changed. Refresh and try again.',409)
+        if (blocked) {
+          if (!registeredRider || await registeredRider(report.profile))
+            return fail('This passenger has a registered account. Refresh and manage access in Accounts.',409)
+          const blocks=book.guestBlocks??=[]
+          blocks.push({profile:report.profile,reportId:id,reason:reason.trim(),blockedAt:time})
+        } else book.guestBlocks=book.guestBlocks.filter(b=>b.profile!==report.profile)
+      }
+      result={ok:true}
+    } else if (action==='buyRiderPass') {
       result=buyRiderPass({book,body,profile,time,rules:snapshot.catalog?.rules,rides:await history(false)})
       if (result.error) return fail(result.error,result.status)
       if (result.duplicate) return reply(result)

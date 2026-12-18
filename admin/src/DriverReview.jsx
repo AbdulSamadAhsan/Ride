@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { Check, CircleAlert, Download, Eye, Flag, IdCard, LoaderCircle, ZoomIn, ZoomOut } from 'lucide-react'
 import { AccessError, adminDocuments, viewDocument } from './client.js'
 import { Dialog } from './Dialog.jsx'
+import { PassengerAccess } from './PassengerAccess.jsx'
 import { Records } from './Records.jsx'
-import { documentKinds, labels, ref, reportTopics, stamp } from './model.js'
+import { documentKinds, labels, passengerTopics, ref, reportTopics, stamp } from './model.js'
 import './review.css'
 import './driver-review.css'
 
@@ -101,13 +102,14 @@ function DocumentFile({item,index,access,logout,inspected,disabled}) {
   </div>
 }
 
-function DriverSummary({item,document}) {
+function DriverSummary({item,document,passenger}) {
+  const topics=passenger?passengerTopics:reportTopics
   const Icon=document?IdCard:Flag
   return <>
     <div className="review-summary driver-summary">
       <span className="review-symbol"><Icon size={21}/></span>
       <div>
-        <strong>{document?documentKinds[item.kind]:reportTopics[item.topic]}</strong>
+        <strong>{document?documentKinds[item.kind]:topics[item.topic]}</strong>
         <span dir="auto">{document?item.name:item.driver}</span>
       </div>
       <b className={'status s-'+item.status}>{labels[item.status]}</b>
@@ -128,6 +130,9 @@ function DriverSummary({item,document}) {
 export function DriverReview({selection,access,logout,save,close}) {
   const {item}=selection
   const document=selection.kind==='document'
+  const passenger=selection.kind==='passengerReport'
+  const [changingAccess,setChangingAccess]=useState(false)
+  const accessChanged=useRef(false)
   const [seen,setSeen]=useState([])
   const [decision,setDecision]=useState('')
   const [confirmed,setConfirmed]=useState(false)
@@ -137,13 +142,14 @@ export function DriverReview({selection,access,logout,save,close}) {
   const sending=useRef(false)
   const editable=item.status==='pending'
   const options=document?{approved:'Approve',rejected:'Reject'}:{resolved:'Resolve',dismissed:'Dismiss'}
-  const title=document?editable?'Review document':'Document details':editable?'Review driver report':'Driver report details'
+  const subject=document?'document':passenger?'passenger report':'driver report'
+  const title=editable?'Review '+subject:subject[0].toUpperCase()+subject.slice(1)+' details'
   const reviewed=document&&item.files.every((file,i)=>seen.includes(i))
   const message=note.replace(/[\x00-\x1f\x7f-\x9f]+/g,' ').trim()
   const min=document?3:5
   const max=document?200:300
   const valid=decision&&(decision==='approved'?reviewed&&confirmed:message.length>=min&&message.length<=max)
-  const dismiss=()=>{if(!sending.current) close(!!error)}
+  const dismiss=()=>{if(!busy && !sending.current) close(!!error || accessChanged.current)}
   async function submit(event) {
     event.preventDefault()
     if (!valid||!editable||sending.current) return
@@ -153,7 +159,7 @@ export function DriverReview({selection,access,logout,save,close}) {
     try {
       await save(document
         ? {action:'reviewDocument',id:item.id,decision,reason:decision==='rejected'?message:''}
-        : {action:'reviewDriverReport',id:item.id,decision,resolution:message})
+        : {action:passenger?'reviewPassengerReport':'reviewDriverReport',id:item.id,decision,resolution:message})
     } catch(e) {
       setError(e.message)
     } finally {
@@ -164,7 +170,7 @@ export function DriverReview({selection,access,logout,save,close}) {
 
   return <Dialog title={title} close={dismiss} busy={busy}>
     <div className="review-panel">
-      <DriverSummary item={item} document={document}/>
+      <DriverSummary item={item} document={document} passenger={passenger}/>
       <div className="review-records">
         {document?<>
           {item.files.map((file,i)=><DocumentFile key={i} item={item} index={i} access={access} logout={logout} disabled={busy}
@@ -172,11 +178,13 @@ export function DriverReview({selection,access,logout,save,close}) {
           {item.files.some(file=>file.type==='application/pdf')&&<p>Check the PDF on a trusted device. Delete the downloaded copy after review.</p>}
           {item.reason&&<div><strong>Reason for rejection</strong><p dir="auto">{item.reason}</p></div>}
         </>:<>
-          <div><strong>Rider’s report</strong><p dir="auto">{item.description}</p></div>
-          {item.resolution&&<div><strong>Reply to rider</strong><p dir="auto">{item.resolution}</p></div>}
+          <div><strong>{passenger?'Driver’s report':'Rider’s report'}</strong><p dir="auto">{item.description}</p></div>
+          {item.resolution&&<div><strong>{passenger?'Reply to driver':'Reply to rider'}</strong><p dir="auto">{item.resolution}</p></div>}
         </>}
       </div>
-      {editable?<form onSubmit={submit} autoComplete="off" aria-busy={busy}>
+      {passenger&&<PassengerAccess item={item} access={access} logout={logout} busy={busy} setBusy={setBusy}
+        editing={changingAccess} setEditing={setChangingAccess} changed={()=>{accessChanged.current=true}}/>}
+      {changingAccess?null:editable?<form onSubmit={submit} autoComplete="off" aria-busy={busy}>
         <fieldset disabled={busy}>
           <legend>{document?'Document decision':'Report decision'}</legend>
           <div className="review-options">
@@ -186,17 +194,18 @@ export function DriverReview({selection,access,logout,save,close}) {
             </label>)}
           </div>
         </fieldset>
+        {passenger&&<p>Resolving or dismissing this report leaves booking access unchanged.</p>}
         {document&&decision!=='rejected'&&!reviewed&&<p role="status">Open and inspect each file before approving this document.</p>}
         {decision==='approved'&&<label className="review-check">
           <input type="checkbox" checked={confirmed} disabled={busy||!reviewed} required onChange={e=>setConfirmed(e.target.checked)}/>
           <span>I inspected every file and verified the document against the driver’s details.</span>
         </label>}
         {(!document||decision==='rejected')&&<div className="review-reason">
-          <label htmlFor="driver-review-note">{document?'Reason for rejection':'Reply to rider'}</label>
+          <label htmlFor="driver-review-note">{document?'Reason for rejection':passenger?'Reply to driver':'Reply to rider'}</label>
           <span>{note.length}/{max}</span>
           <textarea id="driver-review-note" rows={3} dir="auto" required disabled={busy} value={note} minLength={min}
             maxLength={max} aria-describedby="driver-review-help" onChange={e=>setNote(e.target.value)}/>
-          <p id="driver-review-help">Visible to the {document?'driver':'rider'}. Use at least {min} characters and leave out personal details.</p>
+          <p id="driver-review-help">Visible to the {document||passenger?'driver':'rider'}. Use at least {min} characters and leave out personal details.</p>
         </div>}
         {error&&<div className="form-error" role="alert">{error}</div>}
         <div className="review-actions">

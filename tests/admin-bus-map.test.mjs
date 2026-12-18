@@ -38,7 +38,7 @@ async function fixture() {
   const gateway=adminGateway((url,init)=>dispatch(new Request(url,init)))
   const {key}=await post(gateway,{action:'loginAdmin',email,password})
   const admin=(action,fields={},expected)=>post(gateway,{action,key,...fields},expected)
-  const driver=await post(dispatch,{action:'registerDriver',email:'driver@example.test',password:token(),
+  const driver=await post(dispatch,{action:'registerDriver',cnic:'12345-1234567-1',email:'driver@example.test',password:token(),
     driver:{name:'Amir',vehicle:0,plate:'TEST-100',car:'Silver sedan'}})
   const drive=(action,fields={})=>post(dispatch,{action,key:driver.key,token:driver.token,...fields})
   const driverId=(await admin('adminBusTrips')).drivers[0].id
@@ -95,7 +95,7 @@ test('driver GPS disappears on timeout, stop, suspension or logout',async()=>{
   await f.share(trip,{version:1})
   // A dedicated bus driver's simultaneous departure has its own consent.
   const credentials={email:'second@example.test',password:token()}
-  const {accounts}=await f.admin('adminRegisterDriver',{driver:{name:'Sara',busOnly:true},...credentials})
+  const {accounts}=await f.admin('adminRegisterDriver',{cnic:'12345-1234567-1',driver:{name:'Sara',busOnly:true},...credentials})
   const driverId=accounts.find(a=>a.email===credentials.email).id
   const {key,token:id}=await post(f.dispatch,{action:'loginDriver',...credentials})
   const second=await f.schedule({driverId,plate:'BUS-202',departsAt:start+24*minute})

@@ -20,3 +20,8 @@
 @media(min-width:961px) {
   .sidebar nav button:has(b) {font-size:14px;gap:7px;padding-inline:10px;text-align:left}
 }
+.passenger-access{display:grid;gap:8px;margin-top:18px;padding:14px;border:1px solid var(--line);border-radius:14px}
+.passenger-access .passenger-warning{background:#fff5d7;color:#785106;padding:10px;border-radius:10px}
+.passenger-access .passenger-notice{color:#126446;font-weight:650}
+.passenger-access>.secondary{justify-self:start;min-height:44px}
+.passenger-access form{padding:0;gap:12px}

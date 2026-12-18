@@ -66,7 +66,7 @@ async function fixture() {
     const {key}=await send({action:'loginAdmin',...admin},200,gateway)
     const register=email=>send({action:'registerRider',email,password:secret(),name:'Ali'})
     const r=await register('ali@example.test'),other=await register('ali2@example.test')
-    const d=await send({action:'registerDriver',email:r.email,password:secret(),
+    const d=await send({action:'registerDriver',cnic:'12345-1234567-1',email:r.email,password:secret(),
       driver:{name:'Ali',car:'Silver Alto',plate:'TEST-311',vehicle:0}})
     const {accounts}=await send({action:'adminAccounts',key},200,gateway)
     const account=(role,email)=>accounts.find(a=>a.role===role&&a.email===email).id
@@ -107,15 +107,20 @@ test('only a signed-in admin can inspect or credit a registered rider wallet',as
     }
   }
   assert.deepEqual(await f.inspect(),{accountId:f.accountId,...balance()})
+  assert.equal(f.writes(),0)
   await f.office({action:'setSuspension',role:'rider',accountId:f.accountId,suspended:true,reason:'Review required'})
+  // Suspensions reserve and release the rider in dispatch. Only these
+  // two writes are expected. Denied credit requests must stay read-only.
+  assert.equal(f.writes(),2)
   await f.office(credit,'denied')
   await f.send({...credit,key:f.key,suspended:false},'denied')
   await f.office({action:'setSuspension',role:'rider',accountId:f.accountId,suspended:false})
   assert.deepEqual(await f.wallet(),balance())
+  assert.deepEqual(await f.entries(),[])
   await f.office({action:'logoutAdmin'})
   await f.office(inspect,'denied')
   await f.office(credit,'denied')
-  assert.equal(f.writes(),0)
+  assert.equal(f.writes(),2)
 })
 
 test('credit validation rejects malformed input and requires an unchanged available balance',async()=>{

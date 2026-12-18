@@ -39,7 +39,7 @@ async function setup() {
   }
   const register=name=>send({action:'registerRider',name,email:name+'@example.test',password:secret()})
   const a=await register('Sana'), b=await register('Ali')
-  const d=await send({action:'registerDriver',email:'driver@example.test',password:secret(),
+  const d=await send({action:'registerDriver',cnic:'12345-1234567-1',email:'driver@example.test',password:secret(),
     driver:{name:'Sam',car:'Silver Alto',plate:'LHR-104',vehicle:0}})
   const history=(s,extra={})=>send({action:'riderHistory',...account(s),...extra})
   const wallet=s=>send({action:'wallet',...account(s),checkout:true})

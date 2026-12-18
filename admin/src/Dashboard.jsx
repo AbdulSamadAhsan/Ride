@@ -4,7 +4,7 @@ import DriverRewards from './DriverRewards.jsx'
 import Incidents from './Incidents.jsx'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ArrowUpRight, MapPinned, BadgeDollarSign, Award, Siren, Bus, BusFront, CircleAlert, ContactRound, CreditCard, FileQuestion, Flag, IdCard, LayoutDashboard, LogOut, Menu, PackageSearch,
+  ArrowUpRight, UserRoundX, MapPinned, BadgeDollarSign, Award, Siren, Bus, BusFront, CircleAlert, ContactRound, CreditCard, FileQuestion, Flag, IdCard, LayoutDashboard, LogOut, Menu, PackageSearch,
   RefreshCw, Route, ShieldCheck, SquareCheck, Tags, Users, CarFront, Wallet, X, ChartColumn, Radio, Trophy,
 } from 'lucide-react'
 import { Brand } from './Brand.jsx'
@@ -31,9 +31,9 @@ import { TopUpAccountEditor, TopUpDestinations } from './TopUpAccounts.jsx'
 import { Accounts } from './Accounts.jsx'
 import { DriverDocuments, DriverReview } from './DriverReview.jsx'
 
-const icons=[LayoutDashboard,ChartColumn,Radio,Route,BusFront,MapPinned,Bus,ContactRound,BadgeDollarSign,CarFront,Trophy,Award,Users,ShieldCheck,Tags,CreditCard,Wallet,IdCard,Flag,Siren,FileQuestion,PackageSearch]
+const icons=[LayoutDashboard,ChartColumn,Radio,Route,BusFront,MapPinned,Bus,ContactRound,BadgeDollarSign,CarFront,Trophy,Award,Users,ShieldCheck,Tags,CreditCard,Wallet,IdCard,Flag,UserRoundX,Siren,FileQuestion,PackageSearch]
 const usesOwnFeed=page=>['Live rides','Bus routes','Live buses','Buses','Bus payroll','Driver rewards','Accident reports'].includes(page)
-const pageLinks={'#bus-payroll':'Bus payroll','#driver-rewards':'Driver rewards','#accident-reports':'Accident reports',
+const pageLinks={'#passenger-reports':'Passenger reports','#bus-payroll':'Bus payroll','#driver-rewards':'Driver rewards','#accident-reports':'Accident reports',
   '#live-buses':'Live buses','#buses':'Buses','#bus-drivers':'Bus drivers','#bus-routes':'Bus routes'}
 const info={
   'Bus drivers':'Register dedicated drivers, manage account access and schedule a departure.',
@@ -48,6 +48,7 @@ const info={
   Payments:'Review driver passes, payouts and company payments against your records.',
   'Wallet top-ups':'Review cash and transfer requests or add credit directly to a rider’s wallet.',
   'Driver documents':'Verify identity, driving licences and vehicle registration.',
+  'Passenger reports':'Review driver concerns, manage passenger access and reply to the driver.',
   'Driver reports':'Review rider concerns about drivers and reply to the rider.',
   Disputes:'Review rider reports, driver replies and fare assessments.',
   'Lost items':'Follow reports and driver replies. Riders close their own reports.',
@@ -95,6 +96,7 @@ export function Dashboard({access,initial,logout}) {
     Payments:[data.payments,data.payouts,data.driverPasses].reduce((n,list)=>n+(list?.filter(p=>p.status==='pending').length??0),0),
     'Wallet top-ups':data.topUps?.filter(p=>p.status==='pending').length,
     'Driver documents':data.pendingDocuments??0,
+    'Passenger reports':data.passengerReports?.filter(r=>r.status==='pending').length??0,
     'Driver reports':data.driverReports?.filter(r=>r.status==='pending').length??0,
     Disputes:data.cases.filter(c=>c.type!=='lost'&&c.status==='open').length,
     'Lost items':data.cases.filter(c=>c.type==='lost'&&c.status==='open').length,
@@ -166,10 +168,10 @@ export function Dashboard({access,initial,logout}) {
       } else if(decision.action==='reviewPayout') {
         setSuccess(decision.decision==='confirmed'?'Driver payout recorded.':'Payout request rejected.')
         window.scrollTo(0,0)
-      } else if(decision.action==='reviewDocument'||decision.action==='reviewDriverReport') {
+      } else if(['reviewDocument','reviewDriverReport','reviewPassengerReport'].includes(decision.action)) {
         const document=decision.action==='reviewDocument'
         if(document) setDocumentRefresh(n=>n+1)
-        setSuccess((document?'Document ':'Driver report ')+decision.decision+'.')
+        setSuccess((document?'Document ':decision.action==='reviewPassengerReport'?'Passenger report ':'Driver report ')+decision.decision+'.')
         window.scrollTo(0,0)
       } else setSuccess(decision.action==='reviewPayment'?'Payment '+decision.decision+'.':'Dispute decision saved.')
       await refresh()
@@ -296,7 +298,7 @@ export function Dashboard({access,initial,logout}) {
         <Categories catalog={data.catalog} busy={saving} openPrograms={vehicle=>setSelected({kind:'programs',vehicle,catalog:data.catalog})}
           open={item=>setSelected({kind:'category',item,catalog:data.catalog})}/></>:
         <Records key={[page,route.filter,route.day,route.rider].join('/')} page={page} data={data} drivers={driverMap} select={setSelected}
-          loading={page==='Driver reports'&&loading} filter={route.filter} day={route.day} rider={route.rider} navigate={navigate}/>}
+          loading={['Driver reports','Passenger reports'].includes(page)&&loading} filter={route.filter} day={route.day} rider={route.rider} navigate={navigate}/>}
     </main>
     {selected&&(selected.kind==='team'?
       <Team access={access} logout={logout} close={()=>setSelected(undefined)}/>:
@@ -320,7 +322,7 @@ export function Dashboard({access,initial,logout}) {
       <RideRefund ride={selected.item} save={save} close={retry=>{setSelected(undefined);if(retry) void refresh()}}/>:
       selected.kind==='review'?
       <Review entry={selected.item} data={data} close={()=>setSelected(undefined)} save={save}/>:
-      selected.kind==='document'||selected.kind==='driverReport'?
+      ['document','driverReport','passengerReport'].includes(selected.kind)?
       <DriverReview key={selected.item.id} selection={selected} access={access} logout={logout} save={save}
         close={retry=>{
           setSelected(undefined)

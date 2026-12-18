@@ -57,7 +57,7 @@ async function register() {
   for(const name of ['Zain','Amir']) {
     const driver={name,plate:'TEST-'+name.toUpperCase(),car:'Silver sedan',vehicle:0}
     const login={email:name+'@example.test',password:token()}
-    const {token:id,key}=await post(dispatch,{action:'registerDriver',...login,driver})
+    const {token:id,key}=await post(dispatch,{action:'registerDriver',cnic:'12345-1234567-1',...login,driver})
     drivers.push({name,plate:driver.plate,auth:{token:id,key},login})
   }
   for(const name of ['Hassan','Mariam','Sana']) {
@@ -702,7 +702,7 @@ test('an owner can register a bus-only driver without a car and assign a differe
   const f=await fixture()
   const driver={name:'Sara',busOnly:true}
   const credentials={email:'bus@example.test',password:token()}
-  const registration={driver,...credentials}
+  const registration={cnic:'12345-1234567-1',driver,...credentials}
   await f.send({action:'registerDriver',...registration},[400,403])
   await f.send({action:'adminRegisterDriver',key:f.staffKey,...registration},[401,403])
   const result=await f.admin('adminRegisterDriver',registration)
@@ -713,7 +713,7 @@ test('an owner can register a bus-only driver without a car and assign a differe
   assert.ok((await f.admin('adminAccounts')).accounts.find(a=>a.id===account.id).busOnly)
   // Bus-only accounts have no default plate, so registering another must
   // not trigger a false duplicate plate conflict.
-  await f.admin('adminRegisterDriver',{email:'coach@example.test',password:token(),driver:{name:'Omar',busOnly:true}})
+  await f.admin('adminRegisterDriver',{cnic:'12345-1234567-1',email:'coach@example.test',password:token(),driver:{name:'Omar',busOnly:true}})
   const directory=(await f.admin('adminBusTrips')).drivers
   assert.equal(directory.find(d=>d.id===account.id).busOnly,true)
   const trip=await f.publish({driverId:account.id})
@@ -806,7 +806,7 @@ test('suspending a passenger or sharing driver hides live GPS on already-issued 
 test('the bus driver directory and driver choices work before any departures exist',async()=>{
   const f=await fixture()
   async function register(email) {
-    const {accounts}=await f.admin('adminRegisterDriver',{driver:{name:'Sara',busOnly:true},email,password:token()})
+    const {accounts}=await f.admin('adminRegisterDriver',{cnic:'12345-1234567-1',driver:{name:'Sara',busOnly:true},email,password:token()})
     return accounts.find(account=>account.email===email)
   }
   const first=await register('first@example.test')
@@ -840,7 +840,7 @@ async function saveBus(f,bus) {
 }
 async function captain(f,name) {
   const credentials={email:name.toLowerCase()+'@example.test',password:token()}
-  const {accounts}=await f.admin('adminRegisterDriver',{driver:{name,busOnly:true},...credentials})
+  const {accounts}=await f.admin('adminRegisterDriver',{cnic:'12345-1234567-1',driver:{name,busOnly:true},...credentials})
   const {id}=accounts.find(a=>a.email===credentials.email)
   const session=await f.send({action:'loginDriver',...credentials})
   return {name,id,auth:{token:session.token,key:session.key}}
@@ -1221,6 +1221,52 @@ test('suspension after initial bus authorization prevents opening boarding or as
   }
 })
 
+test('a seat released after a rider suspension cannot be sold to the suspended rider or debit their wallet',async()=>{
+  const f=await fixture(),[rider,other]=f.riders
+  const trip=await f.publish({capacity:1})
+  const ticket=await f.book(other,trip)
+  const account=(await f.admin('adminAccounts')).accounts.find(a=>a.role==='rider' && a.name===rider.name)
+  const change={role:'rider',accountId:account.id,suspended:true,reason:'Registration review'}
+  await fund(f,rider,11223)
+  f.beforeRead(async()=>{
+    await f.admin('setSuspension',change)
+    await f.rider(other,'cancelBusTicket',{id:ticket.id})
+  })
+  await f.book(rider,trip,payWallet(11223),403)
+  await f.admin('setSuspension',{...change,suspended:false})
+  f.onReservation(async()=>{
+    await f.book(rider,trip,payWallet(11223),409)
+    await f.send({...ride(),riderId:rider.auth.riderId,riderKey:rider.auth.riderKey},409)
+  })
+  await f.admin('setSuspension',change)
+  assert.deepEqual(await f.tickets(rider),[])
+  assert.equal(await balance(f,rider),11223)
+  assert.deepEqual((await f.schedule()).trips[0].taken,[[],[]])
+  await f.admin('setSuspension',{...change,suspended:false})
+  await f.book(rider,trip,payWallet(11223))
+  assert.equal(await balance(f,rider),0)
+})
+
+test('a suspension during boarding blocks cash collection, stop progress and missed pickup refunds',async()=>{
+  for(const op of ['board','advance']) {
+    const f=await fixture(),[rider]=f.riders,[driver]=f.crew
+    const trip=await f.publish()
+    await fund(f,rider,11223)
+    const ticket=await f.book(rider,trip,payWallet(11223))
+    await f.begin(trip)
+    if(op==='advance')f.advance(20)
+    f.beforeRead(()=>f.admin('setSuspension',{role:'driver',accountId:driver.id,suspended:true,reason:'Registration review'}))
+    if(op==='board')await f.board(ticket,{cashCents:7327},409)
+    else await f.next(trip,0,409)
+    const [manifest]=(await f.admin('adminBusTrips')).trips
+    assert.equal(manifest.driverUnavailable,true)
+    assert.equal(manifest.tickets[0].status,'booked')
+    assert.equal(manifest.stopIndex,0)
+    assert.equal(manifest.collectedCents,0)
+    assert.equal(await balance(f,rider),0)
+  }
+})
+
 test('a pending driver suspension protects boarding, seat payments and admin assignments until release',async()=>{
   const f=await fixture()
   const [driver,other]=f.crew
@@ -1279,7 +1325,7 @@ test('new plates cannot double as bus plates or registered ride vehicles in eith
   const bus=await saveBus(f,vehicle())
   await f.publish({plate:'BUS-888'})
   for(const plate of ['khi 803','ＢＵＳ８８８']) {
-    const registration={driver:car(plate),email:'guest@example.test',password:token()}
+    const registration={cnic:'12345-1234567-1',driver:car(plate),email:'guest@example.test',password:token()}
     await f.send({action:'registerDriver',...registration},409)
     await f.admin('adminRegisterDriver',registration,409)
     await f.drive(driver,'updateDriver',{expectedPlate,driver:car(plate)},409)

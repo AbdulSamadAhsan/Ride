@@ -103,7 +103,7 @@ async function fixture(remember=false) {
     return result
   }
   const {key}=await send({action:'loginAdmin',...admin},200,gateway)
-  const auth=credentials(await send({action:'registerDriver',driver,email,password:secret(),remember}))
+  const auth=credentials(await send({action:'registerDriver',cnic:'12345-1234567-1',driver,email,password:secret(),remember}))
   const office=(fields,expected)=>send({key,...fields},expected,gateway)
   const [{id:driverId}]=(await office({action:'adminAccounts'})).accounts
   const documents=()=>send({action:'driverDocuments',...auth})
@@ -120,7 +120,7 @@ async function fixture(remember=false) {
 test('a driver sees only their own metadata, uploads require a valid session, and only an admin can inspect or decide',async()=>{
   const f=await fixture(true)
   const rider=credentials(await f.send({action:'registerRider',email,password:secret()}))
-  const other=credentials(await f.send({action:'registerDriver',driver:{...driver,plate:'TEST-B'},email:'other@example.test',password:secret()}))
+  const other=credentials(await f.send({action:'registerDriver',cnic:'12345-1234567-1',driver:{...driver,plate:'TEST-B'},email:'other@example.test',password:secret()}))
   assert.deepEqual(await f.documents(),empty)
   assert.deepEqual(await f.queue(),[])
   for (const action of ['uploadDocument','driverDocuments']) {

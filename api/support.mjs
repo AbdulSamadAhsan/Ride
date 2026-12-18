@@ -25,6 +25,7 @@ function guide(role,question) {
   const choices = [
     [/no[ -]?show|passenger (?:never arrived|did(n’t|n't| not) show)/i,/passenger no-show/],
     ...(role==='driver'?[
+      [/report (?:a |the |my |an )?(?:passenger|rider|customer)|passenger reports?|problematic passenger/i,/report a passenger/],
       [/\b(?:tolls?|parking|reimbursement)\b/i,/claim tolls and parking/],
       [/weekly (?:challenge|reward|target)|performance reward/i,/weekly challenges/],
       [/\bshifts?\b/i,/plan driver shifts/],

@@ -33,8 +33,8 @@ function accountList(result) {
 export async function adminAccounts(key) {
   return accountList(await request({action:'adminAccounts',key}))
 }
-export async function adminRegisterDriver(key,{email,password,gender,driver}) {
-  return accountList(await request({action:'adminRegisterDriver',key,email,password,...(gender&&{gender}),driver}))
+export async function adminRegisterDriver(key,{email,password,gender,cnic,driver}) {
+  return accountList(await request({action:'adminRegisterDriver',key,email,password,cnic,...(gender&&{gender}),driver}))
 }
 export async function setSuspension(key,change) {
   return accountList(await request({...change,action:'setSuspension',key}))
@@ -192,7 +192,7 @@ export async function decide(key,decision) {
   if((decision.action==='reviewTopUp'||decision.action==='reviewCashTopUp') && result?.ok!==true) {
     throw new Error('Couldn’t verify the decision. Refresh the top-ups before trying again.')
   }
-  if((decision.action==='reviewDriverReport'||decision.action==='reviewDocument') && result?.ok!==true) {
+  if(['reviewDriverReport','reviewPassengerReport','setGuestBlock','reviewDocument'].includes(decision.action) && result?.ok!==true) {
     throw new Error('Couldn’t verify this decision. Refresh before trying again.')
   }
   if(decision.action==='adminRefundRide' || (decision.action==='reviewCase' && decision.expectedRefundCents>0)) {

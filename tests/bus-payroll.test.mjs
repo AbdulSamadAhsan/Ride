@@ -33,12 +33,12 @@ async function seed() {
   const crew=[]
   for(const name of ['Sara','Asha']) {
     const auth={email:name+'@example.test',password:token()}
-    const {accounts}=await call(dispatch,{action:'adminRegisterDriver',key,...auth,driver:{name,busOnly:true}})
+    const {accounts}=await call(dispatch,{action:'adminRegisterDriver',cnic:'12345-1234567-1',key,...auth,driver:{name,busOnly:true}})
     const {id}=accounts.find(a=>a.name===name)
     const {key:secret,token:idToken}=await call(dispatch,{action:'loginDriver',...auth})
     crew.push({id,token:idToken,key:secret})
   }
-  await call(dispatch,{action:'registerDriver',email:'ride@example.test',password:token(),
+  await call(dispatch,{action:'registerDriver',cnic:'12345-1234567-1',email:'ride@example.test',password:token(),
     driver:{name:'Car driver',plate:'ABC-009',car:'Silver Suzuki',vehicle:0}})
   return {settings,key,staff:staff.key,crew,data:(await storage.read()).data,admin}
 }
@@ -148,9 +148,17 @@ test('collections before payroll setup survive PKT month changes without retroac
   await f.drive('startBusTrip',{id:trip.id,revision:1})
   await f.drive('boardBus',{id:trip.id,ticketId:ticket.id,code:ticket.code,cashCents:trip.fareCents})
   assert.equal((await f.read()).collectedCents,18550)
+  const change={role:'driver',accountId:f.captain.id,suspended:true,reason:'Pending review'}
+  await f.send('setSuspension',change)
+  const suspended=await f.read()
+  assert.equal(suspended.unavailable,true)
+  assert.equal(suspended.collectedCents,18550)
+  assert.equal(suspended.dueCents,0)
+  await f.save({},400)
   f.advance(60000)
   const december={period:'2026-12',collectedCents:18550,salaryCents:0,commissionCents:0,paidCents:0,dueCents:0}
   assert.deepEqual((await f.read()).history,[december])
+  await f.send('setSuspension',{...change,suspended:false})
   await f.save({period:'2027-01'})
   const january=await f.read()
   assert.deepEqual(january.history,[december])

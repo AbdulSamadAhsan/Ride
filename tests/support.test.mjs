@@ -160,7 +160,8 @@ test('without a key the guide answers rider and driver questions locally', async
     assert.equal(data.mode, 'guide')
     assert.match(data.answer, topic)
   }
-  assert.match((await send({ ...driver, question:'How do I register as a driver?' })).data.answer, /email.*password/i)
+  assert.match((await send({ ...driver, question:'How do I register as a driver?' })).data.answer, /email.*password.*CNIC/i)
+  assert.match((await send({ ...driver, question:'How can I report a passenger?' })).data.answer, /Report passenger.*My passenger reports/)
   assert.match((await send({ ...rider, question:'How do I register as a customer?' })).data.answer,
     /Rider, then Register.*email.*password of 6 to 128 characters.*Create account/i)
   const question = 'How does payment work?'

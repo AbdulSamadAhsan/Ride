@@ -104,7 +104,7 @@ test('PostgreSQL dispatch with synthetic accounts, concurrent payments and archi
 
     const credentials={email:'rider@example.test',password:secret()}
     const rider=await send({action:'registerRider',...credentials,name:'آمنہ',remember:true})
-    const driver=await send({action:'registerDriver',email:'driver@example.test',password:secret(),
+    const driver=await send({action:'registerDriver',cnic:'12345-1234567-1',email:'driver@example.test',password:secret(),
       driver:{name:'Ali',plate:'ISB-001',car:'Silver Alto',vehicle:0},remember:true})
     const {key}=await send({action:'loginAdmin',...admin})
     const office=(action,fields={})=>send({action,key,...fields})

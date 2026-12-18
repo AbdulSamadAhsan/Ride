@@ -1,4 +1,5 @@
-import {claimingPlate,protectBusPlate} from './fleet-guard.mjs'
+import {normalizeCNIC} from './cnic.mjs'
+import {claimingPlate,protectBusPlate,riderReservation} from './fleet-guard.mjs'
 import {accessStatus,isSuspended,suspensionDeadline} from './suspension.mjs'
 import {trackingSession} from './bus-tracking.mjs'
 import {sanitizeSubscription} from './call-push.mjs'
@@ -332,13 +333,16 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
   }
   // Scheduled buses can be assigned before the driver signs in for work.
   // Only the office owner can load or use this assignment directory.
-  async function busDrivers(body,request) {
+  async function busDrivers(body,request,payroll=false) {
     const {data}=await storage.read(false)
     const time=now()
     const access=session(data,'admin',body,time,request)
     if(!access || access.staffRole)return expired()
-    return data.users.filter(u=>!isSuspended(u,time)).map(u=>({
+    // Payroll still needs the identity for a prior collection, even if
+    // salary and commission were never configured for the driver.
+    return data.users.filter(u=>!isSuspended(u,time) || (payroll && u.driver.busOnly)).map(u=>({
       id:fleetId('driver',u),owner:u.owner,name:u.driver.name,plate:u.driver.plate,...(u.driver.busOnly && {busOnly:true}),
+      ...(isSuspended(u,time) && {unavailable:true}),
     }))
   }
   async function busDriverActive(owner) {
@@ -407,6 +411,9 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
     const access=await repeatAccessFor([profile])
     return access(profile)
   }
+  async function registeredRider(profile) {
+    return (await storage.read(false)).data.riders.some(rider=>rider.profile===profile)
+  }
   async function activeRider(profile) {
     return await repeatAccess(profile)===true
   }
@@ -466,8 +473,8 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
     }
     return fail('Account changed. Refresh your vehicles and try again.',409)
   }
-  function addDriver(data,{email,passwordHash,driver,gender,owner=random()},time) {
-    const user={id:random(),owner,email,passwordHash,driver,createdAt:time,...(gender && {gender})}
+  function addDriver(data,{email,passwordHash,cnicHash,driver,gender,owner=random()},time) {
+    const user={id:random(),owner,email,passwordHash,cnicHash,driver,createdAt:time,...(gender && {gender})}
     data.users.push(user)
     return user
   }
@@ -476,7 +483,7 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
     const register=action==='adminRegisterDriver'
     const writing=register || action==='setSuspension'
     if (!writing && action!=='adminAccounts') return fail('Invalid account action.')
-    let passwordHash
+    let passwordHash,cnicHash
     for (let attempt=0;attempt<6;attempt++) {
       const {data,version}=await storage.read(writing)
       const access=session(data,'admin',body,now(),request)
@@ -491,13 +498,17 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
           : driverDetails(body.driver,await loadCatalog?.() ?? defaultCatalog)
         if (!driver && body.driver?.busOnly) return fail('Enter the bus driver’s name (up to 40 characters).')
         if (!driver) return fail('Check the driver’s name, vehicle, plate and ride type.')
+        const cnic=normalizeCNIC(body.cnic)
+        if (!cnic) return fail('Enter the driver’s 13-digit CNIC number.')
         if (driverTaken(data,email,driver)) return fail('This driver email or number plate is already registered.',409)
         // Never import browser history or issue a driver session from the
         // admin panel. Recheck the owner and uniqueness on every write retry.
         passwordHash??=await passwordRecord(body.password)
         if (!driver.busOnly && await busPlateTaken?.(driver.plate))
           return fail('This driver email or number plate is already registered.',409)
-        const user=addDriver(data,{email,passwordHash,driver,gender},now())
+        // Keep the proof separate from login credentials and the public vehicle profile.
+        cnicHash??=await passwordRecord('cnic:'+cnic)
+        const user=addDriver(data,{email,passwordHash,cnicHash,driver,gender},now())
         audit(data,{action,accountId:fleetId('driver',user)},user.createdAt)
         if (await storage.write(data,version)) return directory(data)
         continue
@@ -525,8 +536,9 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
       else delete user.suspensionReason
       audit(data,body,user.suspensionChangedAt)
       const save=()=>storage.write(data,version)
-      const saved=role==='driver' && suspended && protect ? await protect(user.owner,false,save) : await save()
-      if(saved==='unavailable')return fail('The driver profile is changing. Refresh and try again.',409)
+      const reservation=role==='driver'?user.owner:riderReservation(user.profile)
+      const saved=suspended && protect ? await protect(reservation,false,save) : await save()
+      if(saved==='unavailable')return fail('The account is changing. Refresh and try again.',409)
       if(saved)return directory(data)
     }
     return fail('Account changed. Refresh before trying again.',409)
@@ -734,7 +746,9 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
     if (gender===null) return fail('Choose a gender or leave it blank.')
     if (signup && legacyToken!==undefined && !identifier(legacyToken)) return fail('Invalid previous profile.')
     const legacyOwner=signup && legacyToken ? digest(role+':'+legacyToken) : undefined
-    let passwordHash,checkedRecord,matched
+    const cnic=signup && role==='driver' ? normalizeCNIC(body.cnic) : undefined
+    if (cnic==='') return fail('Enter your 13-digit CNIC number.')
+    let passwordHash,cnicHash,checkedRecord,matched
     for (let attempt=0;attempt<6;attempt++) {
       // A frequent resume can use a read-only snapshot. For renewal or
       // upgrade, take a fresh version and recheck access before committing.
@@ -807,7 +821,8 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
         }
         passwordHash??=await passwordRecord(password)
         if(await busPlateTaken?.(driver.plate))return fail('This number plate is already registered.',409)
-        const user=addDriver(data,{email,passwordHash,driver,gender,owner:legacyOwner},time)
+        cnicHash??=await passwordRecord('cnic:'+cnic)
+        const user=addDriver(data,{email,passwordHash,cnicHash,driver,gender,owner:legacyOwner},time)
         result=issue(data,role,user,time,undefined,remember,request)
       } else {
         const user=records(data,role).find(u=>u.email===email)
@@ -846,6 +861,6 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
     const matches=data.riders.filter(r=>identifier(r.profile) && referralCode(r.profile)===code)
     if (matches.length===1 && !isSuspended(matches[0],now())) return matches[0].profile
   }
-  return {protectBusPlate:protectBusPlate(storage,now),handle,authorize,claimed,manage,busDrivers,busDriverActive,activeBusDrivers,ridePlateTaken,dispatchDrivers,activeDriver,activeRider,repeatAccess,repeatAccessFor,walletRecipient,documents,referrer,
+  return {protectBusPlate:protectBusPlate(storage,now),handle,authorize,claimed,manage,busDrivers,busDriverActive,activeBusDrivers,ridePlateTaken,dispatchDrivers,activeDriver,activeRider,registeredRider,repeatAccess,repeatAccessFor,walletRecipient,documents,referrer,
     offerDrivers,rideAlerts,rideRecipients,retireRideAlerts}
 }

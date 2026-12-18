@@ -1,5 +1,6 @@
-export const sections = ['Overview','Insights','Live rides','Rides','Bus routes','Live buses','Buses','Bus drivers','Bus payroll','Drivers','Leaderboard','Driver rewards','Riders','Accounts','Ride categories','Payments','Wallet top-ups','Driver documents','Driver reports','Accident reports','Disputes','Lost items']
+export const sections = ['Overview','Insights','Live rides','Rides','Bus routes','Live buses','Buses','Bus drivers','Bus payroll','Drivers','Leaderboard','Driver rewards','Riders','Accounts','Ride categories','Payments','Wallet top-ups','Driver documents','Driver reports','Passenger reports','Accident reports','Disputes','Lost items']
 export const documentKinds = {cnic:'CNIC',licence:'Driving licence',vehicle:'Vehicle registration'}
+export const passengerTopics = {safety:'Safety',conduct:'Passenger conduct',payment:'Payment',damage:'Vehicle damage',other:'Other'}
 export const reportTopics = {safety:'Safety',conduct:'Conduct',vehicle:'Vehicle',payment:'Payment',other:'Other'}
 export const caseTitle = (item)=>({
   wallet:'Wallet debit',promo:'Missing discount',amount:'Fare amount',

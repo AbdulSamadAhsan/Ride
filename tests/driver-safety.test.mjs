@@ -279,3 +279,36 @@ test('archived guest receipts support safety actions without modifying payment o
   assert.equal((await f.list()).rides.length,1)
   assert.equal(archived(),receipt)
 })
+
+test('an archived passenger report preserves the paid receipt and a concurrent retry cannot submit it twice',async()=>{
+  const f=fixture()
+  const trip=await f.book()
+  await trip.accept()
+  await trip.finish()
+  const archived=f.archive()
+  const before=archived()
+  const fields={topic:'payment',description:'The passenger disputed the cash change.'}
+  f.interrupt(()=>trip.drive('reportPassenger',first,fields))
+  await trip.drive('reportPassenger',first,fields,409)
+  await trip.drive('reportPassenger',second,fields,404)
+  const {passengerReports:reports,rides}=await f.overview()
+  assert.equal(reports.length,1)
+  assert.equal(reports[0].riderId,rides[0].riderId)
+  assert.equal(reports[0].driverId,rides[0].driverId)
+  assert.equal(archived(),before)
+})
+
+test('a reassigned ride keeps the reporting driver on each report',async()=>{
+  const f=fixture()
+  const trip=await f.book()
+  await trip.accept()
+  await trip.drive('cancelDriver')
+  await trip.drive('accept',second,{matchRound:1})
+  const fields={topic:'conduct',description:'Passenger requested an unsafe stop.'}
+  await trip.drive('reportPassenger',first,fields)
+  await trip.drive('reportPassenger',second,fields)
+  const {passengerReports}=await f.overview()
+  assert.deepEqual(passengerReports.map(r=>r.plate),['TEST-B','TEST-A'])
+  assert.equal(passengerReports[0].riderId,passengerReports[1].riderId)
+  assert.notEqual(passengerReports[0].driverId,passengerReports[1].driverId)
+})

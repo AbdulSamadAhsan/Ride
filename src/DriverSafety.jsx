@@ -1,5 +1,5 @@
 import {currentLanguage,tr} from './language.mjs'
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Ban, Check, ChevronRight, Flag, RefreshCw, ShieldCheck, Star } from 'lucide-react'
 import { Modal } from './Shared.jsx'
 import { dispatch, historyToken } from './dispatch.js'
@@ -10,17 +10,20 @@ const reasons = {
   safety:'Safety or dangerous driving', conduct:'Driver conduct', vehicle:'Vehicle or plate issue',
   payment:'Payment issue', other:'Other',
 }
+const passengerReasons = {
+  safety:'Safety concern', conduct:'Passenger conduct', payment:'Payment issue', damage:'Vehicle damage', other:'Other',
+}
 const states = {pending:'Pending review',resolved:'Resolved',dismissed:'Dismissed'}
 const managerName = 'Favourite drivers, blocks & reports'
 const errorText = reason => reason instanceof Error ? reason.message : 'Unable to connect. Please try again.'
 
-function ReportDetails({report}) {
+function ReportDetails({report,passenger=false}) {
   return <article className="ds-card">
-    <div className="ds-row"><strong>{report.driver} · {report.plate}</strong>
+    <div className="ds-row"><strong>{passenger?tr(passengerReasons[report.topic]):report.driver+' · '+report.plate}</strong>
       <span className={'ds-status ds-'+report.status}>{tr(states[report.status])}</span>
     </div>
     <small>Ride {report.rideId.slice(0,8).toUpperCase()} · {dateStamp(report.createdAt)}</small>
-    <b>{tr(reasons[report.topic])}</b>
+    {!passenger && <b>{tr(reasons[report.topic])}</b>}
     <p dir="auto">{report.description}</p>
     {report.resolution && <div className="ds-review">
       <b>{tr('Admin response')}</b>
@@ -35,19 +38,19 @@ function EmergencyGuidance() {
   return <p className="ds-warning">In immediate danger? Call <a href="tel:15">Police 15</a> or <a href="tel:1122">Rescue 1122</a> where available in Pakistan. Roam cannot dispatch emergency help.</p>
 }
 
-function ReportForm({busy,onSend}) {
+function ReportForm({busy,onSend,passenger=false}) {
   const [topic,setTopic] = useState('')
   const [description,setDescription] = useState('')
   const hint = useId()
   const valid = topic && description.trim().length>=5 && description.length<=500
   return <form className="ds-form" onSubmit={event=>{
     event.preventDefault()
-    if (valid) onSend({action:'reportDriver',topic,description:description.trim()})
+    if (valid && !busy) onSend({action:passenger?'reportPassenger':'reportDriver',topic,description:description.trim()})
   }}>
     <label>{tr('Reason for report')}
       <select required value={topic} disabled={busy} onChange={e=>setTopic(e.target.value)}>
         <option value="" disabled>{tr('Choose a reason')}</option>
-        {Object.entries(reasons).map(([key,label])=><option key={key} value={key}>{tr(label)}</option>)}
+        {Object.entries(passenger?passengerReasons:reasons).map(([key,label])=><option key={key} value={key}>{tr(label)}</option>)}
       </select>
     </label>
     <label>{tr('What happened?')}
@@ -56,8 +59,8 @@ function ReportForm({busy,onSend}) {
         onChange={e=>setDescription(e.target.value)} placeholder={tr('Describe the incident in your own words.')}/>
     </label>
     <small id={hint}>{tr('Use 5 to 500 characters. Leave out numbers, links, codes, contact and payment details.')} {description.length}/500</small>
-    <p>{tr('Only Roam admins receive your report. Reporting does not block the driver or change your booking.')}</p>
-    <button className="primary" disabled={busy || !valid}>{busy?'Submitting…':tr('Submit report')}</button>
+    <p>{tr(passenger?'Only Roam admins receive this report. It won’t change the trip, payment or rating.':'Only Roam admins receive your report. Reporting does not block the driver or change your booking.')}</p>
+    <button className="primary" disabled={busy || !valid}>{tr(busy?'Submitting…':'Submit report')}</button>
   </form>
 }
 
@@ -224,4 +227,77 @@ export function DriverSafety({ride,access}) {
     </button>}
     {mode && <SafetyDialog mode={mode} ride={ride} access={access} close={()=>setMode(undefined)} onUpdate={update}/>}
   </>
+}
+
+
+// Drivers can check an existing report without loading rider details or
+// making another request for every card shown in the dispatch list.
+export function PassengerReport({auth,ride}) {
+  const [open,setOpen]=useState(false)
+  const [submitted,setSubmitted]=useState(false)
+  const title=ride ? submitted?'View passenger report':'Report passenger' : 'My passenger reports'
+  return <>
+    <button type="button" aria-haspopup="dialog" className={ride?'ds-passenger':'tc-inbox'} onClick={()=>setOpen(true)}>
+      <Flag size={17} aria-hidden/>{tr(title)}{!ride && <ChevronRight size={17} aria-hidden/>}
+    </button>
+    {open && <PassengerDialog auth={auth} ride={ride} close={()=>setOpen(false)} onReported={()=>setSubmitted(true)}/>}
+  </>
+}
+
+function PassengerDialog({auth:{key,token},ride,close,onReported}) {
+  const [reports,setReports]=useState()
+  const [attempt,retry]=useState(0)
+  const [error,setError]=useState('')
+  const [submitted,setSubmitted]=useState(false)
+  const [busy,setBusy]=useState(false)
+  const sending=useRef(false)
+  const id=ride?.id
+  useEffect(()=>{
+    let current=true
+    dispatch({action:'passengerReports',id,key,token}).then(result=>{
+      if (!current) return
+      if (!Array.isArray(result.reports)) throw new Error('Unable to load reports.')
+      const items=id?result.reports.filter(r=>r.rideId===id):result.reports
+      if (id && items.length) onReported()
+      setReports(items)
+    }).catch(e=>{if (current) setError(errorText(e))})
+    return ()=>{current=false}
+  },[key,token,id,attempt])
+  async function send(payload) {
+    if (sending.current || !id) return
+    sending.current=true
+    setBusy(true)
+    setError('')
+    try {
+      const {report}=await dispatch({...payload,id,key,token})
+      if (report?.rideId!==id) throw new Error('Refresh the report to confirm submission.')
+      setReports([report])
+      setSubmitted(true)
+      onReported()
+    } catch(e) {setError(errorText(e))}
+    finally {sending.current=false;setBusy(false)}
+  }
+  const refresh=()=>{setReports(undefined);setError('');setSubmitted(false);retry(n=>n+1)}
+  const create=id&&reports?.length===0
+  return <Modal title={!id?'My passenger reports':reports?.length?'Passenger report':'Report passenger'}
+    close={()=>{if (!sending.current) close()}}>
+    <div className="ds-panel">
+      {!reports && !error && <p role="status">{tr('Loading reports…')}</p>}
+      {submitted && <p className="ds-success" role="status"><Check size={19} aria-hidden/>{tr('Report submitted for review.')}</p>}
+      {create ? <>
+        <EmergencyGuidance/>
+        <div className="ds-card">
+          <strong>Ride #{id.slice(0,8).toUpperCase()}</strong>
+          <span>{tr('Booked by')} <bdi>{ride.riderName||tr('Rider')}</bdi></span>
+          {(ride.guest || ride.service?.type==='parcel') && <p>{tr('This report is linked to the booking profile. Describe who was involved without naming them.')}</p>}
+        </div>
+        <ReportForm passenger busy={busy} onSend={send}/>
+      </> : reports && <>
+        {!reports.length && <p>{tr('Open a current ride or a receipt in Ride history to report a passenger.')}</p>}
+        {reports.map(report=><ReportDetails passenger key={report.id} report={report}/>)}
+        <button type="button" className="secondary" onClick={refresh}>{tr('Refresh')}</button>
+      </>}
+      {error && <p className="error" role="alert">{tr(error)} {!reports && <button className="text-link" onClick={refresh}>{tr('Retry')}</button>}</p>}
+    </div>
+  </Modal>
 }

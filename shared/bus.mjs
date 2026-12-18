@@ -10,7 +10,7 @@ import {audit} from './audit.mjs'
 import {isLiveRide} from './customer.mjs'
 import {isDriverBlocked,label} from './driver-safety.mjs'
 import {plateId} from './garage.mjs'
-import {changingDriver} from './fleet-guard.mjs'
+import {changingDriver,riderBookingError} from './fleet-guard.mjs'
 import {pauseOffers} from './live-dispatch.mjs'
 import {reservedNext} from './next-ride.mjs'
 
@@ -428,6 +428,7 @@ export async function handleBus({body,request,accounts,read,write,now,fail,reply
   const signedSchedule=action==='busSchedule' && (riderId!==undefined || riderKey!==undefined)
   const role=admin.includes(action)?'admin':driver.includes(action)?'driver':(rider.includes(action)||signedSchedule)?'rider':'public'
   const writing=!reads.includes(action)
+  const payroll=payrollActions.includes(action)
   for(let attempt=0;attempt<6;attempt++) {
     let identity
     if(action==='adminLiveBuses') {
@@ -435,7 +436,7 @@ export async function handleBus({body,request,accounts,read,write,now,fail,reply
       if(identity instanceof Response)return identity
       if(identity?.staffRole || typeof identity?.canTrackBus!=='function')return fail('Fleet owner access required.',403)
     } else if(role==='admin') {
-      identity=await accounts.busDrivers(body,request)
+      identity=await accounts.busDrivers(body,request,payroll)
       if(identity instanceof Response)return identity
     } else if(role!=='public') {
       const passenger=role==='rider'
@@ -473,8 +474,7 @@ export async function handleBus({body,request,accounts,read,write,now,fail,reply
     // A suspension reserves the driver in this queue before updating the
     // directory. Check both in this order on every conditional write retry.
     const unavailable=async owner=>changingDriver(snapshot,owner,time) || !await accounts.busDriverActive(owner)
-    if(action==='startBusTrip' && trips.some(t=>t.id===body.id && t.driverHash===identity.owner) &&
-        await unavailable(identity.owner))
+    if(role==='driver' && writing && await unavailable(identity.owner))
       return fail('Driver access changed. Refresh your departures.',409)
     if(action==='saveBus' || action==='saveBusTrip') {
       let driverId=action==='saveBusTrip'?body.trip?.driverId:body.bus?.driverId
@@ -493,11 +493,12 @@ export async function handleBus({body,request,accounts,read,write,now,fail,reply
       if(claim && !accounts.protectBusPlate && await accounts.ridePlateTaken?.(plate))
         return fail('This plate belongs to a registered ride vehicle. Choose another bus plate.',409)
     }
-    const payroll=payrollActions.includes(action)
     const view=()=>payroll?payrollView(snapshot.office,identity,time):overview(trips,buses,role,identity,time,snapshot.office,body.walletTickets===true)
     if(!writing)return reply(view())
     let available=0
     if(action==='bookBus') {
+      const error=await riderBookingError({snapshot,identity,body,request,accounts,time,fail})
+      if(error)return error
       const trip=trips.find(t=>t.id===body.id && published(t))
       if(trip && await unavailable(trip.driverHash))return fail('This driver is unavailable. Choose another departure.',409)
       if(body.useWallet===true) {

@@ -5,6 +5,7 @@ const headers = {'Content-Type':'application/json','Cache-Control':'private, no-
 const fail=(error,status)=>Response.json({error},{status,headers})
 const busActions=['adminLiveBuses','adminBusTrips','saveBus','saveBusTrip','cancelBusTrip','advanceBusTrip']
 const operations={
+  reviewPassengerReport:['id','decision','resolution'],setGuestBlock:['id','blocked','reason'],
   adminBusPayroll:[],saveBusPay:['driverId','revision','period','salaryCents','commissionBps'],
   recordBusPay:['driverId','revision','period','amountCents','reference'],
   adminRewards:[],saveWeeklyChallenge:['weekStart','revision','enabled','target','minRating','amountCents'],
@@ -53,7 +54,7 @@ export function adminGateway(send) {
       if (action==='adminRefundRide') Object.assign(payload,{id,amountCents:body.amountCents,reason:body.reason})
       if (action==='adminRegisterDriver') {
         const {name,car,plate,vehicle,busOnly}=body.driver??{}
-        Object.assign(payload,{email,password,gender:body.gender,driver:{name,car,plate,vehicle,busOnly}})
+        Object.assign(payload,{email,password,gender:body.gender,cnic:body.cnic,driver:{name,car,plate,vehicle,busOnly}})
       }
       if (action==='setSuspension') {
         const {role,accountId,suspended,reason,durationMinutes,suspendedUntil,expectedChangedAt}=body

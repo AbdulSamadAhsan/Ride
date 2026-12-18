@@ -115,7 +115,7 @@ test('support and finance receive separate pending queues and no unrelated field
 test('verification reviewers can view pending documents only and cannot access finance or driver reports',async()=>{
   const {send,add,key:ownerKey}=await fixture()
   const {key}=await add('verification')
-  const driver=await send({action:'registerDriver',email:'driver@example.test',password:'test-driver-only',
+  const driver=await send({action:'registerDriver',cnic:'12345-1234567-1',email:'driver@example.test',password:'test-driver-only',
     driver:{name:'QA',car:'Blue vehicle',plate:'ABC-490',vehicle:0}},200,true)
   const upload=await send({action:'uploadDocument',kind:'cnic',token:driver.token,key:driver.key,files:[synthetic]},200,true)
   const {id}=upload.documents[0]

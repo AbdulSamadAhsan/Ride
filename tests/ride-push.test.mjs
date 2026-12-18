@@ -39,7 +39,7 @@ async function register() {
   for(const name of ['Ali','Talha','Zara','Sana','Asad']) {
     const plate='TEST-'+name.toUpperCase()
     const driver={name,plate,car:'Blue car',vehicle:name==='Asad'?1:0}
-    const user=await post(dispatch,{action:'registerDriver',email:name+'@example.test',password:token(),driver})
+    const user=await post(dispatch,{action:'registerDriver',cnic:'12345-1234567-1',email:name+'@example.test',password:token(),driver})
     const subscription={endpoint:'https://fcm.googleapis.com/fcm/send/test-'+name,
       keys:{p256dh:publicKey(),auth:randomBytes(16).toString('base64url')}}
     drivers.push({plate,auth:{token:user.token,key:user.key},subscription})
@@ -50,7 +50,7 @@ async function register() {
 }
 const seed=register()
 
-async function fixture() {
+async function fixture({beforeRecipients}={}) {
   const {settings,records,key,drivers}=await seed
   const storage=memoryAccounts()
   await storage.write(records,0)
@@ -63,8 +63,13 @@ async function fixture() {
     if(failing.has(subscription.endpoint))throw new Error('Simulated provider outage')
     return 'sent'
   }}
+  const accounts=makeAccounts({storage,now,...settings})
+  if(beforeRecipients) {
+    const load=accounts.rideRecipients
+    accounts.rideRecipients=async()=>{beforeRecipients();return load()}
+  }
   const dispatch=makeDispatch({
-    accounts:makeAccounts({storage,now,...settings}),now,push,background:task=>tasks.push(task),
+    accounts,now,push,background:task=>tasks.push(task),
     read:async()=>structuredClone(queue),
     write:async(rides,version,snapshot)=>{
       if(conflicts) {conflicts--;return false}
@@ -559,5 +564,118 @@ test('expiry alerts the driver once about the reopened pickup, never twice about
   assert.ok((await f.list(d)).rides.some(r=>r.id===other.id))
   f.take(d,'request',ride.id)
   await f.list(d)
+  assert.equal(f.deliveries.length,0)
+})
+
+for(const cause of ['suspension','block'])test('a '+cause+' reopens a reserved pickup without waiting for the preceding ride',async()=>{
+  const f=await fixture(),[current,replacement]=f.drivers
+  await f.enroll(current)
+  const rider=await registerCustomer(f,'Asma')
+  const history=await f.send({...booking(),...rider,historyToken:rider.riderId})
+  await f.drive(current,'accept',{id:history.ride.id})
+  await f.send({action:'cancel',...rider})
+  const first={...booking(),requirePin:false}
+  const currentId=(await f.send(first)).ride.id
+  for(const action of ['accept','arrive','start'])await f.drive(current,action,{id:currentId})
+  await f.enroll(replacement)
+  f.deliveries.length=0
+  const next={...rider,token:token()}
+  const {ride:{id}}=await f.send({...booking(),...next,historyToken:rider.riderId})
+  const old=f.take(replacement,'request',id)
+  const [offer]=(await f.list(current,{previousId:currentId,includeNext:true})).rides
+  await f.drive(current,'acceptNext',{currentId,id,offerRound:offer.offerRound,matchRound:0,
+    expectedPlate:current.plate,expectedNetCents:offer.earnings.netCents})
+  const status=async()=>(await f.send({action:'status',...next})).ride
+  assert.equal((await status()).queuedDriver.plate,current.plate)
+  if(cause==='suspension')await f.admin('setSuspension',{role:'driver',accountId:current.id,suspended:true,reason:'Under review'})
+  else await f.send({action:'setDriverBlock',...rider,token:rider.riderId,id:history.ride.id,driverId:current.id,blocked:true})
+  const row=(await f.admin('adminLiveRides')).rides.find(r=>r.id===id)
+  assert.equal(row.lockReason,undefined)
+  assert.deepEqual(row.eligible,[replacement.id])
+  f.loseWrites(1)
+  assert.equal((await status()).queuedDriver,undefined)
+  assert.equal((await f.state(old)).available,false)
+  assert.equal((await f.state(f.take(replacement,'request',id))).available,true)
+  assert.equal((await f.list(replacement)).rides[0].id,id)
+  await f.drive(replacement,'accept',{id})
+  assert.equal((await status()).driver.plate,replacement.plate)
+  const {otp}=await f.send({action:'endOtp',id:currentId,token:first.token})
+  await f.drive(current,'finish',{id:currentId,otp})
+  assert.equal((await status()).driver.plate,replacement.plate)
+  assert.equal(f.deliveries.length,0)
+})
+
+for(const end of ['withdrawal','rejection','expiry'])test('nearby fallback gets a new public notice after private offer '+end,async()=>{
+  const f=await fixture(),[chosen,other]=f.drivers
+  for(const d of [chosen,other])await f.enroll(d)
+  const body={...booking(),priority:'nearby'}
+  const {ride:{id}}=await f.send(body)
+  f.take(chosen,'request',id)
+  const original=f.take(other,'request',id)
+  await f.assign(id,chosen,'offer')
+  f.take(chosen,'offer',id)
+  assert.equal((await f.state(original)).available,false)
+  if(end==='withdrawal') {
+    const [row]=(await f.admin('adminLiveRides')).rides
+    await f.admin('adminWithdrawOffer',{id,expectedVersion:row.version})
+  } else if(end==='rejection') {
+    const [{manualOfferId}]=(await f.list(chosen)).rides
+    await f.drive(chosen,'reject',{id,manualOfferId})
+  } else f.advance(30_001)
+  await f.send({action:'status',token:body.token})
+  const fresh=f.take(other,'request',id)
+  assert.equal((await f.state(fresh)).available,true)
+  assert.equal((await f.state(original)).available,false)
+  f.advance(30_001)
+  assert.equal((await f.list(other)).rides[0].id,id)
+  assert.equal(f.deliveries.length,0)
+})
+
+for(const cause of ['offline','suspended','busy'])test('nearby alerts follow the next eligible driver once when the first becomes '+cause,async()=>{
+  const f=await fixture(),[near,next,unmatched]=f.drivers
+  for(const d of [near,next,unmatched])await f.enroll(d)
+  const position={nearby:true,women:true,lat:33.72,lon:73.055}
+  await f.drive(near,'presence',position)
+  await f.drive(next,'presence',{...position,lat:33.69})
+  const body={...booking(),priority:'nearby',womenOnly:true}
+  const {ride:{id}}=await f.send(body)
+  const original=f.take(near,'request',id)
+  assert.equal(f.deliveries.length,0)
+  f.advance(2500)
+  if(cause==='offline')await f.drive(near,'setDriverAvailability',{online:false})
+  else if(cause==='suspended')await f.admin('setSuspension',{role:'driver',accountId:near.id,suspended:true,reason:'Under review'})
+  else {
+    await f.drive(near,'accept',{id:(await f.send(booking())).ride.id})
+    f.deliveries.length=0
+  }
+  const status=()=>f.send({action:'status',token:body.token})
+  f.loseWrites(1)
+  await Promise.all([status(),status()])
+  assert.equal((await f.state(original)).available,false)
+  const replacement=f.take(next,'request',id)
+  assert.equal((await f.state(replacement)).available,true)
+  f.advance(27_501)
+  await status()
+  assert.equal(f.deliveries.length,0)
+  assert.equal((await f.list(next)).rides[0].acceptBy,f.now()+30_000)
+})
+
+test('when a replacement lookup crosses the priority deadline, each driver gets one alert',async()=>{
+  let slow=false
+  const f=await fixture({beforeRecipients(){if(slow){f.advance(2000);slow=false}}})
+  const [first,second,third]=f.drivers
+  for(const [driver,lat] of [[first,33.72],[second,33.69],[third,33.67]]) {
+    await f.enroll(driver)
+    await f.drive(driver,'presence',{nearby:true,women:false,lat,lon:73.055})
+  }
+  const body={...booking(),priority:'nearby'}
+  const {ride:{id}}=await f.send(body)
+  f.take(first,'request',id)
+  f.advance(29_000)
+  await f.drive(first,'setDriverAvailability',{online:false})
+  slow=true
+  for(let i=0;i<2;i++)await f.send({action:'status',token:body.token})
+  f.take(second,'request',id)
+  f.take(third,'request',id)
   assert.equal(f.deliveries.length,0)
 })

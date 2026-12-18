@@ -6,6 +6,7 @@ import { driverToken, loadDriver, publicDriver, validPlate } from './profiles.js
 import { LegacyDriverKey } from './HistoryAccess.jsx'
 import { GenderSelect } from './GenderSelect.jsx'
 import { vehicles } from './rides.js'
+import { normalizeCNIC } from '../shared/cnic.mjs'
 
 export function DriverSignIn({onConnect,suggested,initialError}) {
   const [register,setRegister]=useState(false)
@@ -46,10 +47,16 @@ export function DriverSignIn({onConnect,suggested,initialError}) {
     const email=String(data.get('email') ?? '').trim()
     const password=String(data.get('password') ?? '')
     const gender=data.get('gender')
+    const cnic=register ? normalizeCNIC(data.get('cnic')) : ''
     const historyOnly=!register && (event.nativeEvent).submitter?.getAttribute('value')==='history'
     const driver={name:name.trim(),plate:plate.trim().toUpperCase(),car:car.trim(),vehicle}
     if (register) {
       if (password.trim().length<6 || password.length>128) return setError('Use at least 6 characters, excluding spaces at the start and end.')
+      if (!cnic) {
+        const field=form.elements.namedItem('cnic')
+        field.setCustomValidity(tr('Enter a valid 13-digit CNIC number.'))
+        return field.reportValidity()
+      }
       if (!driver.name || !driver.car) return setError('Enter your first name and vehicle details.')
       if (!validPlate(driver.plate)) return setError('Use only letters, numbers, spaces and hyphens for the number plate.')
       if (!fileToken && form.querySelector('input[type=file]')?.files?.length) {
@@ -59,10 +66,11 @@ export function DriverSignIn({onConnect,suggested,initialError}) {
     setError('')
     setPending(historyOnly?'history':'online')
     setShowPassword(false)
+    if (register) form.elements.namedItem('cnic').value=''
     try {
       const legacyToken=register ? fileToken ?? await driverToken(driver.plate) : undefined
       const result=register
-        ? await dispatch({action:'registerDriver',email,password,driver,legacyToken,...(gender && {gender})})
+        ? await dispatch({action:'registerDriver',email,password,cnic,driver,legacyToken,...(gender && {gender})})
         : await dispatch({action:'loginDriver',email,password})
       form.reset()
       // Only device-local fields come from the old profile. All details
@@ -106,6 +114,13 @@ export function DriverSignIn({onConnect,suggested,initialError}) {
           </div>
         </div>
         {register && <>
+          <label>{tr('CNIC number')}
+            <input name="cnic" type="text" required inputMode="numeric" dir="ltr" maxLength={32}
+              readOnly={!!pending} autoComplete="off" spellCheck={false} placeholder="XXXXX-XXXXXXX-X"
+              onInput={e=>e.currentTarget.setCustomValidity('')}
+              aria-describedby="driver-cnic-hint"/>
+          </label>
+          <p id="driver-cnic-hint" className="dr-note">{tr('Enter 13 digits with or without hyphens. Riders cannot see your CNIC number.')}</p>
           <div className="dr-pair">
             <label>{tr('First name')}<input name="name" value={name} readOnly={!!pending} onChange={e=>setName(e.target.value)} required maxLength={40} autoComplete="given-name" placeholder={tr('First name')}/></label>
             <label>{tr('Number plate')}<input name="plate" value={plate} readOnly={!!pending} onChange={e=>{setSaved(undefined);setPlate(e.target.value)}}

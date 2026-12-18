@@ -1,10 +1,11 @@
-import {protectDriver,changingDriver} from '../shared/fleet-guard.mjs'
+import {guestBlocked} from '../shared/passenger-safety.mjs'
+import {protectDriver,changingDriver,changingRider,riderBookingError} from '../shared/fleet-guard.mjs'
 import {beforeReturn,isRoundTrip,roundTripRoute} from '../shared/round-trip.mjs'
 import {previewOvertime,settleTimedFare,startReturn} from '../shared/timed-settlement.mjs'
 import {serviceError,normalizeService,serviceFare,serviceView} from '../shared/services.mjs'
 import {validBid,bidFare} from '../shared/bids.mjs'
 import {negotiationView,driverBidView,handleNegotiation,pruneCounters} from '../shared/negotiation.mjs'
-import {reservedNext,nextEligible,queuedView,nextAction,resolveNext} from '../shared/next-ride.mjs'
+import {reservedNext,nextEligible,queuedView,nextAction,resolveNext,releaseInvalidNext} from '../shared/next-ride.mjs'
 import {splitRiderActions,splitDriverActions,handleSplit,splitView,completeSplit,prepareSplit} from '../shared/split-payments.mjs'
 import {poolOffer,joinPool,poolView,poolMate,poolEligible,leavePool,advancePool,rejectPoolMate,poolPreview,findPools} from '../shared/pool.mjs'
 import {driverIncidentActions,adminIncidentActions,handleIncidents} from '../shared/incidents.mjs'
@@ -17,7 +18,7 @@ import { editRoute, clearRouteRequest, routeView, riderRouteActions } from '../s
 import { audit } from '../shared/audit.mjs'
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { waitUntil } from '@vercel/functions'
-import {makeRideNotifier,prepareRequest,rideAlertState} from '../shared/ride-push.mjs'
+import {makeRideNotifier,prepareRequest,requestDue,rideAlertState} from '../shared/ride-push.mjs'
 import { pushService, sanitizeSubscription } from '../shared/call-push.mjs'
 import { cashCollector, withTips, cashPortion, confirmedDriverCash, hasWalletCredit, maxCashCents, paidTotals, walletReservation, walletState } from '../shared/totals.mjs'
 import { canCancelRide, chargeFor, cancellation, checkoutState, customerFare, withBookingTip, graceMs, isLiveRide, activeTimedTrip, offerFor, promotionActive, searchesContinuously, expiredRideTime } from '../shared/customer.mjs'
@@ -936,7 +937,7 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, incident
       if (adminRide) return await adminCompletion(body,read,write,now,accounts,notify)
       if (driverRewardActions.includes(action) || adminRewardActions.includes(action))
         return await handleDriverRewards({body,identity,read,write,now,reply,fail})
-      if (officeAction) return await handleOffice({body,owner,profile,read,write,now,reviewEnv,reviewFetch,riderAccount,suspended:identity?.suspended,riderName:identity?.name,accountActivity:identity?.accountActivity,pendingDocuments:identity?.pendingDocuments,staffRole:identity?.staffRole,activeRider:accounts.activeRider,driver:identity?.driver})
+      if (officeAction) return await handleOffice({body,owner,profile,read,write,now,reviewEnv,reviewFetch,riderAccount,suspended:identity?.suspended,riderName:identity?.name,accountActivity:identity?.accountActivity,pendingDocuments:identity?.pendingDocuments,staffRole:identity?.staffRole,activeRider:accounts.activeRider,registeredRider:accounts.registeredRider,driver:identity?.driver})
       // Polling stays read-only unless this driver has a new offer. Re-read
       // with a version before reserving all new deadlines in a single write.
       let recordOffers = false, dispatchedBatch = false
@@ -952,6 +953,10 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, incident
         const queryAction = action === 'wallet' ? 'riderHistory' : action
         let delivery,reopened
         const snapshot = await read(recordOffers || (!readOnly.includes(action) && !(fromAlert && body.op === 'read')), {action:queryAction,id:targetId,owner,profile})
+        if(riderAccount && (action==='create' || action==='takeCounter')) {
+          const error=await riderBookingError({snapshot,identity,body,request,accounts,time:now(),fail})
+          if(error)return error
+        }
         // The queue version must predate the account check. Vehicle edits
         // and suspensions reserve this driver in that same queue before
         // writing the directory. Every lost queue write repeats both checks.
@@ -1020,17 +1025,19 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, incident
         // active drivers before matching, alerting or displaying offers.
         const polling=action==='list' || action==='status'
         const reviewOffers=polling && rides.some(r=>(action==='list' || r.owner===owner) && pendingOffer(r,time))
+        const reviewNext=polling && rides.some(r=>reservedNext(r,time))
         const bids=polling || ['counterFare','declineCounter','takeCounter'].includes(action)
           ? rides.filter(r=>r.status==='searching' && r.counters?.length &&
             (action==='list' || (action==='status' ? r.owner===owner : r.id===id))) : []
         const matching=snapshot.office?.available?.length && (polling ||
           ['create','accept','reject','acceptNext','counterFare','takeCounter','declineCounter','cancel','repeatBookings'].includes(action))
-        if(accounts?.offerDrivers && (matching || reviewOffers || bids.length)) {
+        if(accounts?.offerDrivers && (matching || reviewOffers || reviewNext || bids.length)) {
           // Reuse the session lookup on read-only polls, recheck against a
           // fresh directory before committing a change or retrying a write.
           const directory=!recordOffers && identity?.offerDrivers ? identity.offerDrivers() : await accounts.offerDrivers()
           refreshPresence(snapshot,directory,time)
           const released=reviewOffers ? releaseInvalidOffers(snapshot,directory,time) : []
+          if(reviewNext)released.push(...releaseInvalidNext(snapshot,directory,time))
           const stale=bids.length && pruneCounters(snapshot,bids,directory,time,bookedEarnings,withPass)
           if(released.length || (polling && stale)) {
             if(!recordOffers) {recordOffers=true;continue}
@@ -1042,8 +1049,8 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, incident
         if(notify && ['status','list','repeatBookings'].includes(action)) {
           // A private offer temporarily pauses public dispatch. Keep the
           // handoff pending until it expires or is withdrawn.
-          const due=rides.filter(r=>r.status==='searching' && r.deferredAlert?.at<=time &&
-            !pendingOffer(r,time) && !reservedNext(r,time))
+          const due=rides.filter(r=>r.status==='searching' && r.deferredAlert &&
+            !pendingOffer(r,time) && !reservedNext(r,time) && requestDue(snapshot,r,time))
           if(due.length) {
             if(!recordOffers) {recordOffers=true;continue}
             const batch=due.map(r=>prepareRequest(snapshot,r,time))
@@ -1061,6 +1068,7 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, incident
         if (action==='repeatBookings' || (action==='list' && !dispatchedBatch && !identity.suspended && !body.tripOnly) ||
             (action==='create' && riderAccount && !rides.some(r=>r.owner===owner))) {
           const due=dueRepeats(snapshot,time,action==='list'?undefined:profile)
+            .filter(s=>!changingRider(snapshot,s.profile,time) && !guestBlocked(snapshot.office,s.profile))
           if (due.length) {
             if(!recordOffers && readOnly.includes(action)) {
               recordOffers=true
@@ -1309,6 +1317,7 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, incident
           const history = body.historyToken ?? token
           const legacyOwner = riderAccount ? identity.owner : hash('rider:' + history)
           const historyOwner = riderAccount ? profile : hash('history:' + history)
+          if (guestBlocked(snapshot.office,historyOwner) || guestBlocked(snapshot.office,owner)) return restricted()
           const records = await matchingRides(read, {action:'riderHistory',
             owner:legacyOwner, profile:historyOwner}, snapshot)
           const {pendingFeeCents,pendingPenaltyCents,welcomeEligible,welcomeHeld,feeHeld} = checkoutState(records,time)

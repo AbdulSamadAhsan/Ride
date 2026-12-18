@@ -71,7 +71,7 @@ async function fixture() {
   const {key}=await send({action:'loginAdmin',...admin},200,gateway)
   const overview=()=>send({action:'adminOverview',key},200,gateway)
   const save=(category,revision,expected,sessionKey=key)=>send({action:'saveCategory',key:sessionKey,category,revision},expected,gateway)
-  const register=(vehicle,expected)=>send({action:'registerDriver',email:'driver@example.test',
+  const register=(vehicle,expected)=>send({action:'registerDriver',cnic:'12345-1234567-1',email:'driver@example.test',
     password:secret(),driver:{...driver,vehicle}},expected)
   const book=(vehicle,catalogRevision,fields={},expected)=>send({
     action:'create',token:secret(),plan:{...plan,vehicle},catalogRevision,...fields,

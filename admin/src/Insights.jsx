@@ -182,7 +182,7 @@ export function Insights({data,receivedAt,drivers,navigate,select}) {
 const eventNames={
   loginAdmin:'Signed in',createStaff:'Added staff member',revokeStaff:'Revoked staff access',adminRegisterDriver:'Registered driver',
   changeAdminPassword:'Changed admin password',confirmAdminTotp:'Enabled two-step sign-in',disableAdminTotp:'Disabled two-step sign-in',
-  reviewDocument:'Reviewed document',reviewDriverReport:'Reviewed driver report',setSuspension:'Changed account access',
+  reviewDocument:'Reviewed document',reviewDriverReport:'Reviewed driver report',reviewPassengerReport:'Reviewed passenger report',setGuestBlock:'Changed guest access',setSuspension:'Changed account access',
   adminCreditWallet:'Credited rider wallet',adminRefundRide:'Refunded ride',adminEndOtp:'Regenerated end OTP',
   saveBusPay:'Changed bus pay',recordBusPay:'Recorded bus payment',reviewIncident:'Reviewed accident report',
   saveWeeklyChallenge:'Changed weekly challenge',reviewDriverExpense:'Reviewed driver expense',payDriverReward:'Recorded driver payment',

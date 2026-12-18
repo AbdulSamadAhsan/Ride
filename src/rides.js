@@ -79,10 +79,11 @@ export function samePlan(a, b) {
     && routePoints(a).every((p,i)=>p.lon === target[i].lon && p.lat === target[i].lat)
 }
 
-export function tripCalendar(plan,returnAt) {
+export function tripCalendar(plan,returnAt,rentalHours) {
   if (!plan.when) return ''
   const turnaround=returnAt && plan.stops?.at(-1)
   const end=turnaround ? returnAt+estimateTrip([turnaround,plan.pickup]).minutes*60000
+    : Number.isSafeInteger(rentalHours) && rentalHours>0 ? plan.when+rentalHours*3600000
     : plan.when+estimateTrip(routePoints(plan)).minutes*60000
   const date = (when) => new Date(when).toISOString().replace(/[-:]|\.\d{3}/g, '')
   const safe = (s) => s.replace(/\\/g, '\\\\').replace(/[\r\n]+/g, ' ').replace(/([,;])/g, '\\$1')

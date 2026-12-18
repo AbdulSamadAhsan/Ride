@@ -50,7 +50,7 @@ async function register() {
   const drivers=[]
   for(const name of ['Ali','Talha','Zara','Asad']) {
     const driver={name,plate:'TEST-'+name.toUpperCase(),car:'Blue car',vehicle:name==='Asad'?1:0}
-    const user=await create('registerDriver',{email:name+'@example.test',password:random(),driver})
+    const user=await create('registerDriver',{cnic:'12345-1234567-1',email:name+'@example.test',password:random(),driver})
     drivers.push({name,plate:driver.plate,token:user.token,key:user.key,onlineInstance:random().slice(0,32)})
   }
   const directory=await create('adminAccounts',{key})
@@ -326,7 +326,7 @@ test('logout ends one driver session while going offline applies to every open s
   const credentials={email:'multisession@example.test',password:random()}
   const driver={name:'Sam',plate:'TEST-SAM',car:'Silver car',vehicle:0}
   const login=async action=>({...await post(f.dispatch,{action,...credentials,
-    ...(action==='registerDriver' && {driver})}),plate:driver.plate})
+    ...(action==='registerDriver' && {cnic:'12345-1234567-1',driver})}),plate:driver.plate})
   const first=await login('registerDriver')
   const second=await login('loginDriver')
   await f.book()
@@ -399,7 +399,7 @@ test('going offline includes a second session that started work during the first
   const f=await fixture()
   const credentials={email:'race@example.test',password:random()}
   const driver={name:'Ali',plate:'XY-100',car:'Blue car',vehicle:0}
-  const first={...await post(f.dispatch,{action:'registerDriver',driver,...credentials}),plate:driver.plate}
+  const first={...await post(f.dispatch,{action:'registerDriver',cnic:'12345-1234567-1',driver,...credentials}),plate:driver.plate}
   await f.book()
   await sessionList(f,first)
   let second

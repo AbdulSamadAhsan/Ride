@@ -57,7 +57,7 @@ async function fixture(rides=[],storage=memoryAccounts()) {
     return expected==='race'?response.status:data
   }
   const office=(body,expected)=>send(body,expected,gateway)
-  const register=(extra={},expected)=>send({action:'registerDriver',...user,driver,...extra},expected)
+  const register=(extra={},expected)=>send({action:'registerDriver',cnic:'12345-1234567-1',...user,driver,...extra},expected)
   const login=(extra={},expected)=>send({action:'loginDriver',...user,...extra},expected)
   const list=(session,expected)=>send({action:'list',...auth(session),vehicle:session.driver?.vehicle??0},expected)
   return {send,office,register,login,list,now,advance:ms=>{time+=ms},restart,rides:()=>structuredClone(rides)}
@@ -90,6 +90,25 @@ test('email and plate uniqueness survive concurrent signup and edits',async()=>{
   const other=await f.register(second)
   await f.send({action:'updateDriver',...auth(other),driver},409)
   assert.deepEqual((await f.login({email:second.email,password:second.password})).driver,second.driver)
+})
+
+test('drivers registered before the CNIC requirement keep their sessions, login and profile access',async()=>{
+  const storage=memoryAccounts()
+  const f=await fixture([],storage)
+  const original=await f.register()
+  // Reproduce a pre-CNIC account in an isolated directory.
+  const {data,version}=await storage.read()
+  delete data.users[0].cnicHash
+  assert.equal(await storage.write(data,version),true)
+  f.restart()
+  await f.list(original)
+  const signed=await f.login()
+  assert.equal(signed.token,original.token)
+  const changed={...driver,car:'Green Suzuki Alto'}
+  assert.deepEqual((await f.send({action:'updateDriver',...auth(signed),driver:changed})).driver,changed)
+  const account=(await storage.read()).data.users[0]
+  assert.equal(Object.hasOwn(account,'cnicHash'),false)
+  assert.deepEqual(account.driver,changed)
 })
 
 test('driver sign-in preserves the account and vehicle across devices, with revocable sessions',async()=>{

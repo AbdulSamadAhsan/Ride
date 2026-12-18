@@ -11,6 +11,7 @@ const admin={email:'office@example.test',password:secret()}
 const adminRecord=passwordRecord(admin.password)
 const rider={email:'sam@example.test',password:secret(),name:'Sam'}
 const driver={email:rider.email,password:secret(),driver:{name:'Sam',car:'Silver Alto',plate:'LHR-104',vehicle:0}}
+const driverRegistration={...driver,cnic:'12345-1234567-1'}
 const plan={pickup:{name:'Park',lat:31.77,lon:74.41},dropoff:{name:'Library',lat:31.80,lon:74.40},when:null,riders:1,vehicle:0}
 const auth=({token,key})=>({token,key})
 const riderAuth=({token,key})=>({riderId:token,riderKey:key})
@@ -78,7 +79,7 @@ async function fixture() {
 test('remembered accounts require the matching role cookie and session handle, with independent logout',async()=>{
   const f=await fixture()
   const r=await f.remember('registerRider',rider)
-  const d=await f.remember('registerDriver',driver,r.cookie)
+  const d=await f.remember('registerDriver',driverRegistration,r.cookie)
   const both=d.cookie+'; '+r.cookie
   const wallet={action:'wallet',...riderAuth(r),token:r.token}
   const list={action:'list',...auth(d)}
@@ -125,7 +126,7 @@ test('signing in again replaces only that browser’s session and never pairs cr
 test('remembered login survives restarts and renews after months, then expires after inactivity',async()=>{
   const f=await fixture()
   for(const [role,user] of [['Rider',rider],['Driver',driver]]) {
-    const {result:initial}=await f.send({action:'register'+role,...user})
+    const {result:initial}=await f.send({action:'register'+role,...(role==='Driver'?driverRegistration:user)})
     const s=await f.remember('login'+role,user)
     assert.equal(s.token,initial.token)
     const action='resume'+role
@@ -154,7 +155,7 @@ test('legacy sessions can upgrade once, cross-site calls fail, and admin access 
   const cross={'Sec-Fetch-Site':'cross-site',origin:'https://unrelated.invalid'}
   await f.send({action:'registerRider',...rider,remember:true},'',403,cross)
   for(const [role,user] of [['Rider',rider],['Driver',driver]]) {
-    const legacy=await f.send({action:'register'+role,...user})
+    const legacy=await f.send({action:'register'+role,...(role==='Driver'?driverRegistration:user)})
     assert.equal(legacy.cookies.length,0)
     assert.equal(legacy.result.expiresAt-legacy.result.now,day)
     const action='resume'+role
@@ -174,7 +175,7 @@ test('legacy sessions can upgrade once, cross-site calls fail, and admin access 
 test('returning riders recover their trip and offline drivers see the assigned ride without new offers',async()=>{
   const f=await fixture()
   const r=await f.remember('registerRider',rider)
-  const d=await f.remember('registerDriver',driver)
+  const d=await f.remember('registerDriver',driverRegistration)
   f.advance(2*day)
   const token=secret()
   const {result:{ride:{id}}}=await f.send({action:'create',token,...riderAuth(r),historyToken:r.token,plan},r.cookie)

@@ -16,7 +16,7 @@ import { HistoryAccess } from './HistoryAccess.jsx'
 import { riderSession } from './rider-scope.mjs'
 import { dateStamp as stamp } from './time.js'
 import { RiderCases } from './TripCases.jsx'
-import { DriverSafety } from './DriverSafety.jsx'
+import { DriverSafety, PassengerReport } from './DriverSafety.jsx'
 import { WalletTip } from './WalletTip.jsx'
 import { RideTools } from './RideTools.jsx'
 import { cashEntry, CashChange, ParcelPayment, RiderWallet, WalletCredit, WalletPayment } from './Wallet.jsx'
@@ -354,6 +354,7 @@ export function ReceiptDialog({ride,driver,close,back,onUpdate,rebook,riderAcces
         {ride.status==='completed' && scores?.own && <MyRating driver={driver} score={scores.own}/>}
         {fare && <PrintReceipt ride={ride} driver={!!driver}/>}
         {!driver && ride.driver && <DriverSafety ride={ride} access={riderAccess}/>}
+        {driver && <PassengerReport key={ride.id} auth={driver} ride={ride}/>}
         {ride.status==='completed' && <RideRating driver={driver} ride={ride} scores={scores} onRated={onUpdate} access={riderAccess}/>}
         {canCollect ? <>
           <button className="primary" onClick={()=>setConfirm(true)}><Banknote size={21}/>{tr('Collect fare')}</button>

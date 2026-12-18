@@ -42,7 +42,7 @@ async function fleet() {
     assert.ok([status].flat().includes(result.status),body.action+' '+result.status+' '+(data.error??''))
     return data
   }
-  const user=session(await send({action:'registerDriver',...credentials,driver}))
+  const user=session(await send({action:'registerDriver',cnic:'12345-1234567-1',...credentials,driver}))
   const {key}=await send({action:'loginAdmin',...admin},200,gateway)
   const office=(action,fields={},status)=>send({action,key,...fields},status,gateway)
   const request=(action,fields={},status)=>send({action,...user,...fields},status)
@@ -94,11 +94,11 @@ test('inactive plates are unique across registrations, concurrent adds, switches
   const f=await fleet()
   const other={...driver,plate:'ISB-333'}
   const account={email:'b@example.test',password:secret(),driver:other}
-  const auth=session(await f.send({action:'registerDriver',...account}))
+  const auth=session(await f.send({action:'registerDriver',cnic:'12345-1234567-1',...account}))
   const attempts=await Promise.all([f.add(second,[200,409]),f.add({...second,plate:'khi 222'},[200,409])])
   assert.equal(attempts.filter(r=>r.vehicles).length,1)
   const reserved={...driver,plate:'ＫＨＩ-２２２'}
-  const next={email:'c@example.test',password:secret(),driver:reserved}
+  const next={cnic:'12345-1234567-1',email:'c@example.test',password:secret(),driver:reserved}
   await f.send({action:'registerDriver',...next},409)
   await f.office('adminRegisterDriver',next,409)
   await f.send({action:'updateDriver',driver:reserved,...auth},409)
