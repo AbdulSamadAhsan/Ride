@@ -31,7 +31,7 @@ export async function dispatch(body) {
       : 'password' in body && body.action!=='loginAdmin' ? {...body,remember:true} : body
     const response = await fetch('/api/dispatch', {
       method: 'POST', headers: { 'Content-Type':'application/json' },
-      keepalive: ('op' in body && body.op === 'end') || body.action.startsWith('logout') || body.action==='setDriverAvailability',
+      keepalive: body.action==='rate' || body.action==='rateRider' || ('op' in body && body.op === 'end') || body.action.startsWith('logout') || body.action==='setDriverAvailability',
       cache:'no-store',redirect:'error',credentials:'same-origin',
       body: JSON.stringify(payload), signal: AbortSignal.timeout(['uploadDocument','reportIncident'].includes(body.action) ? 90000 : 'password' in body ? 25000 : 12000),
     })

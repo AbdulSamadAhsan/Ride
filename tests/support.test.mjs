@@ -36,6 +36,16 @@ function fixture({ env = { GEMINI_API_KEY: apiKey }, respond = () => gemini() } 
   return { calls, send, advance: ms => { time += ms } }
 }
 
+test('rating help explains automatic saving and where to see personal averages', async () => {
+  const { send } = fixture({ env: {} })
+  for (const role of ['rider','driver']) {
+    const {data} = await send({role, question:'How do ratings work?'})
+    assert.match(data.answer,/saves your rating automatically/)
+    assert.match(data.answer,role==='rider' ? /Rider account/ : /driver dashboard/)
+    assert.doesNotMatch(data.answer,/Save rating/)
+  }
+})
+
 test('support sends a single role-specific question to Gemini and keeps the key in the header', async () => {
   const { calls, send } = fixture()
   for (const input of [rider, driver]) {

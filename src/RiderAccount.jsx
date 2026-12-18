@@ -1,6 +1,7 @@
 import {tr} from './language.mjs'
 import { useState } from 'react'
 import { ArrowRight, Eye, EyeOff, LockKeyhole, LogOut, Mail, Pencil, UserRound } from 'lucide-react'
+import { AccountRating } from './Rating.jsx'
 import { Avatar } from './Avatar.jsx'
 import { GenderSelect } from './GenderSelect.jsx'
 import { Modal } from './Shared.jsx'
@@ -57,6 +58,7 @@ export function RiderAccount({initialMode,profile,active,close,edit,viewRide}) {
         <Avatar name={profile.name} photo={profile.photo} size={48}/>
         <div><strong dir="auto">{profile.name || 'Rider'}</strong><span>{account.email}</span></div>
       </div>
+      <AccountRating riderId={account.id}/>
       {active && <p>Your ride will continue if you sign out. Sign back in with this account to return to it.</p>}
       <button className="secondary" disabled={busy} onClick={edit}><Pencil size={17}/>{tr('Edit profile')}</button>
       <button className="ra-plain" disabled={busy} onClick={signOut}><LogOut size={17}/>{tr(busy?'Signing out…':'Sign out')}</button>

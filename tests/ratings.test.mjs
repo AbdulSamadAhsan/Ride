@@ -28,10 +28,18 @@ test('both receipts distinguish the current personal and counterpart averages fr
       riderScore:{average:5,count:1},driverScore:{average:5,count:1}}
     const rider={average:3.5,count:2},driver={average:4.7,count:3}
     for(const driving of [false,true]) {
-      const html=renderToStaticMarkup(createElement(ReceiptDialog,{
-        ride:{...ride,...(driving?{riderRating:2}:{rating:4})},driver:driving?{}:undefined,
+      const receipt=review=>renderToStaticMarkup(createElement(ReceiptDialog,{
+        ride:{...ride,...review},driver:driving?{}:undefined,
         historyScores:driving?{own:driver,other:rider}:{own:rider,other:driver},
       }))
+      const unrated=receipt()
+      assert.match(unrated,driving?/Rate your rider/:/Rate your driver/)
+      assert.match(unrated,/Tap a star to save your rating/)
+      for(let n=1;n<=5;n++)assert.ok(unrated.includes('aria-label="'+n+(n===1?' star':' stars')+'"'))
+      assert.doesNotMatch(unrated,/Save rating|Edit rating/)
+      const html=receipt(driving?{riderRating:2}:{rating:4})
+      assert.match(html,/Edit rating/)
+      assert.doesNotMatch(html,/Save rating|Choose a star rating/)
       assert.match(html,driving?/Your driver rating.*driver rating 4.7/:/Your rider rating.*rider rating 3.5/)
       assert.match(html,/rider rating 3.5 out of 5, 2 ratings/)
       assert.match(html,/driver rating 4.7 out of 5, 3 ratings/)

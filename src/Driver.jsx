@@ -33,7 +33,7 @@ import { DriverSignIn } from './DriverSignIn.jsx'
 import { ReceiptDialog, RideHistory } from './Receipts.jsx'
 import { DriverEarnings, money } from './Earnings.jsx'
 import { WalletHold } from './Wallet.jsx'
-import { PersonScore } from './Rating.jsx'
+import { AccountRating, PersonScore } from './Rating.jsx'
 import { ShareArrival } from './Arrival.jsx'
 import { ShareDriverLocation } from './DriverLocation.jsx'
 import { Bulletin } from './Bulletin.jsx'
@@ -795,6 +795,7 @@ export function Driver({account, riding, suggested}) {
             <strong>{profile.photo && <Avatar name={profile.name} photo={profile.photo} size={34}/>}{profile.name}</strong>
             <div>{profile.car}</div>
             <div>{profile.plate} · {vehicle.title}</div>
+            <AccountRating driver={auth} paused={history || !!checkout}/>
             <span className={'dr-connection' + (offline ? ' dr-paused' : loading || connectionError ? ' dr-waiting' : '')}>
               {busDuty ? 'On bus duty' : offline ? 'Offline' : loading ? 'Connecting' : connectionError ? 'Reconnecting' : trip ? 'On a ride' : 'Online'}
             </span>

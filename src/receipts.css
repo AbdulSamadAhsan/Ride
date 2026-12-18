@@ -103,7 +103,7 @@ dialog .rs-shortcut+.library-tabs{margin-top:14px}
 .modal-wrap .earnings-summary p:not(.error){font-size:13px;border-top:1px solid #c4e3d4;padding-top:10px;margin-top:10px;color:#3f6558}
 .history-net{grid-column:1/-1;border-top:1px solid var(--line);font-size:14px;padding:10px 0 3px}
 .history-net b{font-size:16px}
-.score-chip,.rating-confirmed,.rating-actions,.save-rating,.rating-stars,.rating-stars button{display:flex;align-items:center;justify-content:center;gap:6px}
+.score-chip,.rating-confirmed,.rating-stars,.rating-stars button{display:flex;align-items:center;justify-content:center;gap:6px}
 .score-chip{background:#fff3cd;border-radius:22px;color:#654412;font-size:13px;font-weight:650;gap:3px;padding:2px 6px}
 .score-chip svg,.rating-confirmed svg{color:#dfa20d}
 .ride-rating,.rating-confirmed{padding:14px 15px;border-radius:15px;background:#f5f6f6;text-align:center;margin-top:16px;font-size:15px}
@@ -112,12 +112,12 @@ dialog .rs-shortcut+.library-tabs{margin-top:14px}
 .rating-stars button{width:44px;height:44px;color:#8a8f94}
 .rating-stars button:has(svg:not([fill="none"])){color:#eba908}
 .rating-stars button:hover{color:#cf9300}
-.rating-actions{gap:20px;margin:5px 0 7px}
-.save-rating{background:var(--ink);color:white;font-weight:600;font-size:14px;padding:10px 18px;border-radius:22px}
-.save-rating:disabled{opacity:.6;cursor:default}
+.rating-stars button:disabled{cursor:progress}
+.rating-hint{font-size:13px;color:var(--muted);margin:2px 0 5px}
+.ride-rating .text-link{min-height:38px}
 .rating-confirmed{font-size:14px;gap:8px;text-align:left}
 .rating-confirmed .text-link{margin-left:auto}
-.rating-confirmed .text-link,.rating-actions .text-link{font-weight:600;font-size:14px}
+.rating-confirmed .text-link,.ride-rating .text-link{font-weight:600;font-size:14px}
 @media(max-width:570px){
   .driver-earnings,.receipt .driver-earnings{padding:12px 14px;font-size:14px;gap:4px}
   .driver-earnings div:last-child dd{font-size:16px}
@@ -176,3 +176,6 @@ dialog .rs-shortcut+.library-tabs{margin-top:14px}
 .return-summary>strong {display:block;font-size:16px;line-height:1.35}
 .return-summary>div {display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 8px;margin-top:5px}
 .return-summary>p {border-top:1px solid #cbe6db;margin:9px 0 0;padding-top:8px;font-size:inherit;color:inherit}
+
+.ra-details .history-rating{margin:0}
+.dr-identity .history-rating{justify-content:flex-start;gap:4px 8px;margin:8px 0 0;padding:0;background:none;font-size:13px;color:var(--ink)}
