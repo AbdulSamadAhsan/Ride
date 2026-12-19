@@ -3,6 +3,9 @@
 .rewards-office .filters{padding-top:0}
 .rewards-office small,.rewards-form small{display:block;color:var(--muted);font-size:13px;line-height:1.5}
 .rewards-week,.reward-targets{margin-bottom:var(--gap)}
+.rewards-pending{display:flex;align-items:center;gap:9px;width:100%;margin-bottom:var(--gap);padding:13px 17px;border:1px solid #f0dfaa;border-radius:14px;color:#694800;background:#fff7df;text-align:left;font-size:14px;font-weight:600}
+.rewards-pending b{margin-left:auto;white-space:nowrap}
+.rewards-pending:hover{background:#fff0bf}
 .rewards-week h2,.reward-targets h2{display:flex;align-items:center;gap:10px}
 .rewards-week h2 svg{color:#9c6b00}
 .rewards-plans{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-top:1px solid var(--line)}
@@ -56,6 +59,9 @@
   .reward-target .secondary{grid-area:1/2/3/3;font-size:13px;padding-inline:6px}
 }
 @media(max-width:500px){
+  .rewards-pending{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 10px;padding:12px 14px}
+  .rewards-pending b{grid-column:2;margin:0}
+  .rewards-pending svg:last-child{grid-area:1/3/3/4}
   .reward-period{width:100%}
   .rewards-plans{grid-template-columns:minmax(0,1fr)}
   .rewards-plans>div+div{border-top:1px solid var(--line);border-left:none}

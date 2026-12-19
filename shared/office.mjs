@@ -5,6 +5,7 @@ import {recordContradicts,reviewCase} from './case-review.mjs'
 import {walletState,withTips,maxCashCents} from './totals.mjs'
 import {tripFareCents} from './customer.mjs'
 import {driverFunds} from './funds.mjs'
+import {rewardWallet} from './driver-rewards.mjs'
 import {asciiDigits} from './phone.mjs'
 import {driverPassView,requestPass,reviewPass} from './passes.mjs'
 import {bankReferenceUsed,cashReferenceUsed,cashEligible,refKey,refundableFare,refundRide,updateTransfers,validAmount,validCollector} from './top-ups.mjs'
@@ -163,6 +164,7 @@ export async function handleOffice({body,owner,profile,driver,staffRole,read,wri
     }
     const fundsFor=(rides,driverHash)=>({
       ...driverFunds(rides,payments.filter(p=>p.driverHash===driverHash),time,book.payouts?.filter(p=>p.driverHash===driverHash)),
+      rewardWallet:rewardWallet(book,driverHash),
       ...driverPassView(book,driverHash,snapshot.catalog?.rules,time),
     })
     let result
@@ -348,7 +350,7 @@ export async function handleOffice({body,owner,profile,driver,staffRole,read,wri
         return fail('Check the amount available to pay. Payments awaiting confirmation are already reserved.',409)
       }
       if (body.commissionOnly===true && amountCents>current.commissionWallet.payableCents) {
-        return fail('Your unpaid commission changed. Refresh the driver wallet and check the amount.',409)
+        return fail('Your unpaid commission changed. Refresh Company and check the amount.',409)
       }
       const last=rides.filter(r=>r.driver?.plate).sort((a,b)=>b.createdAt-a.createdAt)[0]
       payments.unshift({id:ref(),driverHash:owner,plate:last?.driver?.plate ?? 'Unknown',reference:reference.trim(),method,amountCents,status:'pending',createdAt:time})

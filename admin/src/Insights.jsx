@@ -186,7 +186,7 @@ const eventNames={
   adminCreditWallet:'Credited rider wallet',adminRefundRide:'Refunded ride',adminEndOtp:'Regenerated end OTP',
   saveBusPay:'Changed bus pay',recordBusPay:'Recorded bus payment',reviewIncident:'Reviewed accident report',
   saveWeeklyChallenge:'Changed weekly challenge',saveCategoryChallenge:'Changed a category bonus target',
-  reviewDriverExpense:'Reviewed driver expense',payDriverReward:'Recorded driver payment',
+  reviewDriverExpense:'Reviewed driver expense',reviewDriverReward:'Reviewed challenge reward',payDriverReward:'Recorded driver payment',
   saveBus:'Saved bus details or driver',saveBusTrip:'Saved bus departure',cancelBusTrip:'Cancelled bus departure',advanceBusTrip:'Advanced bus stop',
   adminAssignDriver:'Managed driver assignment',adminWithdrawOffer:'Withdrew driver offer',
   adminFinish:'Completed ride',reviewCase:'Reviewed dispute',reviewPayment:'Reviewed payment',

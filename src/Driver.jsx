@@ -771,6 +771,7 @@ export function Driver({account, riding, suggested}) {
   const [helpOpen,setHelpOpen] = useState(false)
   const [editing,setEditing] = useState()
   const feed=useRef(null)
+  const fundsRef=useRef(null)
   const savedUpdates=account.progress && <PendingUpdates queue={account.progress} ride={trip} save={step=>{
     if(!account.saveProgress(step))refresh()
   }} retry={refresh} discard={account.discardProgress} busy={pending||account.syncing}/>
@@ -844,10 +845,11 @@ export function Driver({account, riding, suggested}) {
             </button>
           </div>
           {trip && <p className="dr-profile-locked">Finish this ride before switching vehicles, editing your profile, going offline or signing out.</p>}
-          {auth && <DriverFunds key={'funds-'+auth.token} auth={auth} refreshKey={[trip?.id,checkout?.id,checkout?.fare?.paidAt,history].join('/')}/>}
+          {auth && <DriverFunds key={'funds-'+auth.token} auth={auth} fundsRef={fundsRef} refreshKey={[trip?.id,checkout?.id,checkout?.fare?.paidAt,history].join('/')}/>}
           {auth && <BusDriver key={'bus-'+auth.token} auth={auth} active={busDuty===true} onChange={refresh}/>}
           {auth && <DriverShifts key={'shifts-'+auth.token} auth={auth}/>}
-          {auth && <DriverRewards key={'rewards-'+auth.token} auth={auth}/>}
+          {auth && <DriverRewards key={'rewards-'+auth.token} auth={auth} onOpenWallet={()=>fundsRef.current?.openWallet()}
+            onRewardsChange={()=>fundsRef.current?.refresh()}/>}
           {auth && <Incidents key={'reports-'+auth.token} auth={auth} rideId={trip?.id}/>}
           {auth && <DriverTools key={'tools-'+auth.token} auth={auth} trip={trip} tools={account.tools}/>}
           {auth && !trip && !offline && !busDuty && <DriverMatching key={'matching-'+auth.token} auth={auth} driver={profile}/>}

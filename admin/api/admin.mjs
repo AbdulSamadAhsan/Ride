@@ -10,7 +10,8 @@ const operations={
   recordBusPay:['driverId','revision','period','amountCents','reference'],
   adminRewards:[],saveWeeklyChallenge:['weekStart','revision','enabled','target','minRating','amountCents'],
   saveCategoryChallenge:['vehicle','period','periodStart','revision','catalogRevision','enabled','target','amountCents'],
-  reviewDriverExpense:['id','decision','amountCents','note'],payDriverReward:['id','amountCents','reference'],
+  reviewDriverExpense:['id','decision','amountCents','note'],reviewDriverReward:['id','decision','amountCents','note'],
+  payDriverReward:['id','amountCents','reference'],
   adminIncidents:[],viewIncidentPhoto:['id','index'],reviewIncident:['id','decision','note'],
 }
 const securityActions=['adminTeam','createStaff','revokeStaff','staffQueue','adminSecurity','startAdminTotp','confirmAdminTotp','disableAdminTotp','changeAdminPassword']

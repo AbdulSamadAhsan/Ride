@@ -69,7 +69,22 @@ function setup() {
     paid:(vehicle,at=now,fields={},list)=>receipt(at,5,{plan:{vehicle},...fields},list),
     submit:(ride,fields={})=>dispatch('submitDriverExpense',{rideId:ride.id,amountCents:28000,kind:'toll',reference:'T-784',...fields}),
     review:({id,amountCents},fields={})=>admin('reviewDriverExpense',{id,amountCents,decision:'approved',...fields}),
+    reviewReward:({id,amountCents},fields={})=>admin('reviewDriverReward',{id,amountCents,decision:'approved',...fields}),
     pay:({id,amountCents},reference='OUT-007',fields={})=>admin('payDriverReward',{id,amountCents,reference,...fields})}
+}
+
+async function checkWallet(f,balanceCents,pendingCents=0,paidCents=0,token=f.a) {
+  const funds=await f.dispatch('driverFunds',{token})
+  const rewards=await f.dispatch('driverRewards',{token})
+  assert.equal(funds.status,200)
+  assert.equal(rewards.status,200)
+  const wallet=funds.data.rewardWallet
+  assert.deepEqual(wallet,rewards.data.rewardWallet)
+  assert.equal(wallet.balanceCents,balanceCents)
+  assert.equal(wallet.pendingCents,pendingCents)
+  assert.equal(wallet.paidCents,paidCents)
+  assert.ok(wallet.items.every(item=>['weekly','category'].includes(item.kind)))
+  return wallet.items
 }
 
 test('weekly challenges start off, require owner authorization and reject stale and invalid rules',async()=>{
@@ -126,13 +141,17 @@ test('paid rides, ownership, archived ratings and exact PKT periods govern a sin
   assert.equal(progress.eligible,false)
   assert.equal(award.amountCents,plan.amountCents)
   assert.equal(award.kind,'weekly')
-  assert.equal(award.status,'approved')
+  assert.equal(award.status,'pending')
   assert.equal(award.avgRating,4.5)
   assert.equal(award.count,2)
   first.rating=1
   assert.equal((await f.dispatch()).data.items[0].avgRating,4.5)
   assert.equal((await f.review(award)).status,409)
+  assert.equal((await f.pay(award)).status,409)
+  assert.equal((await f.reviewReward(award)).status,200)
+  await checkWallet(f,plan.amountCents)
   assert.equal((await f.pay(award)).status,200)
+  await checkWallet(f,0,0,plan.amountCents)
   assert.equal((await f.claim()).status,409)
   assert.deepEqual((await f.dispatch('driverRewards',{token:f.b})).data.items,[])
 })
@@ -179,6 +198,7 @@ test('toll and parking require own completed rides, receipt references and an ow
   assert.deepEqual(results.map(r=>r.status).sort(),[200,409])
   const [claim]=(await f.admin()).data.items
   assert.equal(claim.status,'pending')
+  assert.equal((await f.reviewReward(claim)).status,409)
   assert.equal((await f.submit(archived,{kind:'parking',reference:'t7/84'})).status,409)
   assert.equal((await f.pay(claim)).status,409)
   assert.equal((await f.review(claim,{amountCents:1})).status,409)
@@ -190,6 +210,7 @@ test('toll and parking require own completed rides, receipt references and an ow
   assert.equal((await f.review(corrected,{key:f.staffKey})).status,403)
   assert.equal((await f.review(corrected)).status,200)
   assert.equal((await f.review(parking)).status,200)
+  assert.deepEqual(await checkWallet(f,0),[])
   assert.equal((await f.pay(corrected,'03001234567')).status,400)
   assert.equal((await f.pay(corrected,'OUT-321',{amountCents:15100})).status,409)
   const paid=await Promise.all([f.pay(corrected),f.pay(corrected)])
@@ -277,12 +298,13 @@ test('category eligibility follows the paid booking, including archives, and exc
   assert.equal(goal.claimed,true)
   assert.equal(goal.eligible,false)
   assert.equal(award.kind,'category')
-  assert.equal(award.status,'approved')
+  assert.equal(award.status,'pending')
   assert.equal(award.categoryTitle,'Standard')
   assert.equal(award.periodEnd,monday+day)
   assert.equal(award.count,2)
   assert.equal(award.target,2)
   assert.equal(award.amountCents,daily.amountCents)
+  await checkWallet(f,0,daily.amountCents)
   assert.deepEqual((await f.dispatch('driverRewards',{token:f.b})).data.items,[])
 })
 
@@ -294,21 +316,31 @@ test('daily and weekly bonuses stack across categories and with the separate fle
   await f.save({target:2})
   f.paid(0)
   f.paid(4)
-  const funds=(await f.dispatch('driverFunds')).data
+  const {rewardWallet:empty,...funds}=(await f.dispatch('driverFunds')).data
+  assert.equal(empty.balanceCents,0)
   const awards=await Promise.all([f.claim(),f.claimCategory(),f.claimCategory({period:'week',amountCents:80000}),
     f.claimCategory({vehicle:4,amountCents:6000})])
   assert.ok(awards.every(r=>r.status===200))
   const {items}= (await f.admin()).data
   assert.equal(items.length,4)
   assert.equal(items.filter(i=>i.kind==='weekly').length,1)
+  const total=plan.amountCents+daily.amountCents+80000+6000
+  await checkWallet(f,0,total)
   const dailyAward=items.find(i=>i.vehicle===0&&i.period==='day')
   const bikeAward=items.find(i=>i.vehicle===4)
   assert.equal(bikeAward.categoryTitle,'Bike')
   assert.equal((await f.review(bikeAward)).status,409)
+  assert.equal((await f.pay(bikeAward)).status,409)
+  const reviews=await Promise.all(items.map(item=>f.reviewReward(item)))
+  assert.ok(reviews.every(r=>r.status===200))
+  await checkWallet(f,total)
   assert.equal((await f.pay(bikeAward)).status,200)
   assert.equal((await f.pay(dailyAward,'out_007')).status,409)
+  await checkWallet(f,total-6000,0,6000)
   assert.equal((await f.pay(dailyAward,'DAY-123')).status,200)
-  assert.deepEqual((await f.dispatch('driverFunds')).data,funds)
+  const {rewardWallet,...after}=(await f.dispatch('driverFunds')).data
+  assert.equal(rewardWallet.balanceCents,plan.amountCents+80000)
+  assert.deepEqual(after,funds)
   assert.equal((await f.claimCategory()).status,409)
   assert.equal((await f.claim()).status,409)
 })
@@ -359,6 +391,9 @@ test('edits restart only unearned progress for that goal and preserve earned, di
   assert.equal((await f.claimCategory({token:f.b,amountCents:3500})).status,409)
   const {items:[award]}=(await f.claimCategory({amountCents:3500})).data
   assert.equal(award.amountCents,3500)
+  assert.equal((await f.reviewReward(award)).status,200)
+  await checkWallet(f,3500)
+  await checkWallet(f,0,daily.amountCents,0,f.b)
   assert.equal((await f.pay(award)).status,200)
   f.time(at+3)
   await f.saveCategory({revision:4,amountCents:4000})
@@ -409,4 +444,114 @@ test('custom categories retain a separate target from their vehicle template and
   assert.equal(renamed.status,200)
   assert.equal(renamed.data.items[0].categoryTitle,'City Plus')
   assert.equal(renamed.data.items[1].categoryTitle,'City Mini')
+})
+
+test('owner approval credits a cash earning driver once, independently of commission and fare settlements',async()=>{
+  const f=setup()
+  await f.saveCategory()
+  f.paid(0,f.now(),{earnings:{netCents:6500,feeCents:1500}})
+  const {rewardWallet,...original}=(await f.dispatch('driverFunds')).data
+  assert.equal(original.balanceCents,6000)
+  assert.equal(rewardWallet.balanceCents,0)
+  const {data:{items:[item]}}=await f.claimCategory({status:'approved',reviewedAt:f.now()})
+  assert.equal(item.status,'pending')
+  assert.equal(item.reviewedAt,undefined)
+  assert.equal((await f.reviewReward(item,{key:f.staffKey})).status,403)
+  assert.equal((await f.dispatch('reviewDriverReward',{id:item.id,decision:'approved',amountCents:item.amountCents})).status,401)
+  assert.equal((await f.reviewReward(item,{amountCents:1})).status,409)
+  assert.equal((await f.reviewReward(item,{decision:'paid'})).status,400)
+  assert.equal((await f.reviewReward(item,{decision:'rejected',note:'No'})).status,400)
+  assert.equal((await f.pay(item)).status,409)
+  await checkWallet(f,0,item.amountCents)
+  f.time(f.now()+day)
+  const reviews=await Promise.all([f.reviewReward(item),f.reviewReward(item)])
+  assert.deepEqual(reviews.map(r=>r.status).sort(),[200,409])
+  const [credit]=await checkWallet(f,item.amountCents)
+  assert.equal(credit.id,item.id)
+  assert.equal(credit.status,'approved')
+  assert.equal(credit.reviewedAt,f.now())
+  assert.deepEqual(await checkWallet(f,0,0,0,f.b),[])
+  assert.equal(f.office().audit.filter(row=>row.action==='reviewDriverReward').length,1)
+  assert.equal((await f.reviewReward(item,{decision:'rejected',note:'Late review'})).status,409)
+  assert.equal((await f.pay(item,'')).status,400)
+  assert.equal((await f.pay(item,'OUT-908',{key:f.staffKey})).status,403)
+  assert.equal((await f.pay(item,'OUT-908',{amountCents:1})).status,409)
+  await checkWallet(f,item.amountCents)
+  f.time(f.now()+week)
+  const results=await Promise.all([f.pay(item,'OUT-908'),f.pay(item,'OUT-909')])
+  assert.deepEqual(results.map(r=>r.status).sort(),[200,409])
+  const [settled]=await checkWallet(f,0,0,item.amountCents)
+  assert.equal(settled.status,'paid')
+  assert.equal(settled.paidAt,f.now())
+  assert.equal(settled.paymentReference,results[0].status===200?'OUT-908':'OUT-909')
+  assert.equal((await f.reviewReward(item)).status,409)
+  assert.equal((await f.claimCategory()).status,409)
+  const {rewardWallet:paid,...after}=(await f.dispatch('driverFunds')).data
+  // The clock has crossed a Monday, so compare the original statement by date.
+  assert.deepEqual(after.weeks.find(s=>s.start===monday),original.weeks[0])
+  assert.equal(after.netCents,original.netCents)
+  assert.equal(after.balanceCents,original.balanceCents)
+  assert.equal(after.availableCents,original.availableCents)
+  assert.deepEqual(after.payments,[])
+  assert.equal(paid.paidCents,item.amountCents)
+})
+
+test('rejected challenge claims never credit the wallet and cannot be settled, approved again or resubmitted',async()=>{
+  const f=setup()
+  await f.save({target:1})
+  await f.saveCategory()
+  f.paid(0)
+  await f.claim()
+  await f.claimCategory()
+  const reason='Ride review needs a correction.'
+  for (const claim of (await f.admin()).data.items) {
+    assert.equal((await f.reviewReward(claim,{decision:'rejected',note:reason})).status,200)
+    assert.equal((await f.reviewReward(claim)).status,409)
+    assert.equal((await f.pay(claim)).status,409)
+  }
+  const history=await checkWallet(f,0)
+  const {items}=(await f.dispatch()).data
+  for (const records of [history,items]) {
+    assert.equal(records.length,2)
+    assert.ok(records.every(i=>i.status==='rejected' && i.reviewNote===reason))
+  }
+  assert.equal((await f.claim()).status,409)
+  assert.equal((await f.claimCategory()).status,409)
+})
+
+test('old automatic approvals must be reviewed while old paid rewards keep their history and references',async()=>{
+  const f=setup()
+  await f.save({target:1})
+  await f.saveCategory()
+  await f.saveCategory({revision:1,period:'week',amountCents:8000})
+  f.paid(0)
+  await f.claim()
+  await f.claimCategory()
+  await f.claimCategory({period:'week',amountCents:8000})
+  const [paid,dailyClaim,fleetClaim]=f.office().driverRewardItems
+  Object.assign(paid,{status:'paid',paidAt:f.now(),paymentReference:'LEGACY-001'})
+  dailyClaim.status=fleetClaim.status='approved'
+  const before=structuredClone(f.office())
+  const {items}=(await f.admin()).data
+  for(const record of [dailyClaim,fleetClaim]){
+    const shown=items.find(i=>i.id===record.id)
+    assert.equal(shown.status,'pending')
+    assert.equal(shown.legacyReview,true)
+    assert.equal((await f.pay(record)).status,409)
+    assert.equal((await f.review(record)).status,409)
+  }
+  const shown=await checkWallet(f,0,plan.amountCents+daily.amountCents,paid.amountCents)
+  assert.equal(shown.filter(i=>i.status==='pending').length,2)
+  assert.equal(shown.find(i=>i.status==='paid').paymentReference,paid.paymentReference)
+  assert.equal((await f.reviewReward(paid)).status,409)
+  assert.equal((await f.pay(paid)).status,409)
+  assert.deepEqual(f.office(),before)
+  f.time(f.now()+week)
+  assert.equal((await f.reviewReward(dailyClaim)).status,200)
+  await checkWallet(f,daily.amountCents,plan.amountCents,paid.amountCents)
+  assert.equal((await f.reviewReward(fleetClaim,{decision:'rejected',note:'Incorrect submission'})).status,200)
+  assert.equal((await f.pay(dailyClaim,'legacy_001')).status,409)
+  assert.equal((await f.pay(dailyClaim,'NEW-001')).status,200)
+  await checkWallet(f,0,0,paid.amountCents+daily.amountCents)
+  assert.deepEqual(f.office().driverRewardItems.find(i=>i.id===paid.id),before.driverRewardItems[0])
 })

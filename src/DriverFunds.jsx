@@ -1,5 +1,5 @@
 import { tr } from './language.mjs'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { Banknote, ChartNoAxesCombined, Check, ChevronRight, Landmark, RefreshCw, Wallet } from 'lucide-react'
 import { maxCashCents, parseCashCents } from '../shared/totals.mjs'
 import { dispatch, newToken } from './dispatch.js'
@@ -95,37 +95,57 @@ function PaymentForm({limit,submit,busy,commission=false}) {
   </form>
 }
 
-function CommissionWallet({wallet,submit,busy,company}) {
-  const [paying,setPaying]=useState(false)
-  const [submitted,setSubmitted]=useState(false)
-  const {balanceCents,chargedCents,settledCents,pendingCents,payableCents,activity}=wallet
+const rewardStatus={pending:'Pending review',approved:'Available',paid:'Paid',rejected:'Rejected'}
+
+function RewardWallet({wallet}) {
+  const {balanceCents,pendingCents,paidCents,items}=wallet
   return <>
-    <div className={'funds-amount wallet-total'+(balanceCents<0?' outstanding':'')} aria-live="polite">
+    <div className="funds-amount wallet-total" aria-live="polite">
       <span><Wallet size={18} aria-hidden/>{tr('Driver wallet')}</span>
-      <strong dir="ltr">{signed(balanceCents)}</strong>
-      <small>{tr(balanceCents<0?'Unpaid commission on cash rides':'No unpaid cash ride commission')}</small>
+      <strong dir="ltr">{money(balanceCents)}</strong>
+      <small>{tr('Approved challenge rewards awaiting payment')}</small>
+      <div className="wallet-subtotals">
+        <span>{tr('Pending review')}<b dir="ltr">{money(pendingCents)}</b></span>
+        <span>{tr('Paid out')}<b dir="ltr">{money(paidCents)}</b></span>
+      </div>
     </div>
+    <p>{tr('Claim a reward in Challenges & expenses. It becomes available after admin approval and stays here until the fleet records payment.')}</p>
+    {items.length>0&&<section className="funds-history reward-activity">
+      <h3>{tr('Reward history')}</h3>
+      {items.map(item=>{
+        const {id,kind,categoryTitle,period,periodStart,periodEnd,weekStart,status,amountCents}=item
+        const start=weekStart??periodStart
+        const title=kind==='weekly'?tr('Fleet weekly challenge'):
+          categoryTitle+' · '+tr(period==='day'?'Daily':'Weekly')
+        const dates=period==='day'?week.format(start):week.formatRange(start,(periodEnd??start+7*86400000)-1)
+        return <div key={id}>
+          <div><bdi>{title}</bdi><strong dir="ltr">{money(amountCents)}</strong></div>
+          <div className="reward-history-line"><small>{dates}</small>
+            <span className={'funds-status '+status}>{tr(rewardStatus[status])}</span></div>
+          {item.reviewedAt&&<small>{tr('Reviewed')} · {dateStamp(item.reviewedAt)}</small>}
+          {item.reviewNote&&<small><bdi>{item.reviewNote}</bdi></small>}
+          {item.paidAt&&<small>{tr('Paid')} · {dateStamp(item.paidAt)} · <bdi>{item.paymentReference}</bdi></small>}
+        </div>
+      })}
+    </section>}
+  </>
+}
+
+function CommissionDetails({commission}) {
+  const {balanceCents,chargedCents,settledCents,pendingCents,activity}=commission
+  return <details className="company-commission">
+    <summary>{tr('Cash ride commission')} · <bdi>{money(Math.abs(balanceCents))}</bdi></summary>
     <dl className="funds-list">
       <div><dt>{tr('Cash ride commission')}</dt><dd dir="ltr">{minus(chargedCents)}</dd></div>
       <div><dt>{tr('Credits and confirmed payments')}</dt><dd dir="ltr">{signed(settledCents)}</dd></div>
-      <div><dt>{tr('Wallet balance')}</dt><dd dir="ltr">{signed(balanceCents)}</dd></div>
+      <div><dt>{tr('Unpaid commission on cash rides')}</dt><dd dir="ltr">{money(Math.abs(balanceCents))}</dd></div>
     </dl>
     <p>{tr('This commission is already included in your company balance. Rider wallet credits and confirmed payments cover commission first.')}</p>
     {pendingCents>0&&<p role="status" className="funds-left">
-      {tr(submitted?'Submitted for confirmation':'Awaiting confirmation')}<b>{money(pendingCents)}</b>
+      {tr('Awaiting confirmation')}<b>{money(pendingCents)}</b>
     </p>}
-    {payableCents>0&&(paying?<PaymentForm commission limit={Math.min(maxCashCents,payableCents)} busy={busy}
-      submit={async(amountCents,method,reference)=>{
-        await submit({action:'payCompany',commissionOnly:true,amountCents,method,reference})
-        setPaying(false)
-        setSubmitted(true)
-      }}/>:
-      <button type="button" className="primary wallet-pay" disabled={busy} onClick={()=>setPaying(true)}>{tr('Pay commission')}</button>)}
-    <button type="button" className="wallet-company" disabled={busy} onClick={company}>
-      {tr('Company balance and payments')}<ChevronRight size={16} aria-hidden/>
-    </button>
-    {activity.length>0&&<section className="funds-history wallet-activity">
-      <h3>{tr('Recent wallet activity')}</h3>
+    {activity.length>0&&<section className="funds-history commission-activity">
+      <h3>{tr('Commission history')}</h3>
       {activity.map(({at,kind,rideId,feeCents,changeCents,balanceCents:after},index)=><div key={rideId??at+'-'+index}>
         <div><b>{tr(kind==='payment'?'Payment confirmed':feeCents?'Cash ride':'Ride credit')}
           {rideId&&' #'+rideId.slice(0,8).toUpperCase()}</b>
@@ -135,7 +155,7 @@ function CommissionWallet({wallet,submit,busy,company}) {
         <small>{dateStamp(at)} · {tr('Balance')} <bdi dir="ltr">{signed(after)}</bdi></small>
       </div>)}
     </section>}
-  </>
+  </details>
 }
 
 function PayoutForm({limit,busy,submit}) {
@@ -165,7 +185,10 @@ function PayoutForm({limit,busy,submit}) {
 
 function Company({funds,busy,submit,payout}) {
   const [submitted,setSubmitted] = useState('')
+  const [commissionOnly,setCommissionOnly]=useState(false)
   const {balanceCents,pendingCents,availableCents,payments} = funds
+  const commission=funds.commissionWallet
+  const payingCommission=commissionOnly && commission?.payableCents>0
   return <>
     <div className={'funds-amount'+(balanceCents>0?' due':'')}>
       <span>{balanceName(balanceCents)} · All time</span>
@@ -180,12 +203,23 @@ function Company({funds,busy,submit,payout}) {
       <div><dt>{balanceName(balanceCents)}</dt><dd>{money(Math.abs(balanceCents))}</dd></div>
     </dl>
     <p>Collections include change credited to rider wallets and exclude change returned to passengers. Wallet payments go directly toward your balance.</p>
+    {!!commission?.chargedCents&&<CommissionDetails commission={commission}/>}
     {submitted && payments.some(p=>p.reference===submitted && p.status==='pending') &&
       <p className="funds-success" role="status"><Check size={18}/>Payment submitted for fleet confirmation.</p>}
     {availableCents>0 ? <>
       {pendingCents>0 && <p className="funds-left">Still to pay <b>{money(availableCents)}</b></p>}
-      <PaymentForm key={payments.length} limit={Math.min(maxCashCents,availableCents)} busy={busy}
-        submit={async (amount,method,reference)=>{setSubmitted('');await submit(amount,method,reference);setSubmitted(reference)}}/>
+      {commission?.payableCents>0&&<div className="funds-method" role="group" aria-label="Payment amount">
+        <button type="button" disabled={busy} aria-pressed={!commissionOnly} onClick={()=>setCommissionOnly(false)}>{tr('Full balance')}</button>
+        <button type="button" disabled={busy} aria-pressed={commissionOnly} onClick={()=>setCommissionOnly(true)}>{tr('Pay commission')}</button>
+      </div>}
+      <PaymentForm key={payments.length+'-'+payingCommission} commission={payingCommission}
+        limit={Math.min(maxCashCents,payingCommission?commission.payableCents:availableCents)} busy={busy}
+        submit={async (amount,method,reference)=>{
+          setSubmitted('')
+          await submit(amount,method,reference,payingCommission)
+          setCommissionOnly(false)
+          setSubmitted(reference)
+        }}/>
     </> : funds.payoutAvailableCents>0 ?
       <PayoutForm key={funds.payoutAvailableCents} limit={Math.min(maxCashCents,funds.payoutAvailableCents)} busy={busy} submit={payout}/> :
       !funds.pendingPayoutCents && <p className="funds-zero">{pendingCents>0 ? 'Your payment is under review. No further payment is needed now.' :
@@ -211,7 +245,7 @@ function Company({funds,busy,submit,payout}) {
   </>
 }
 
-function Dashboard({auth:{key,token},refreshKey}) {
+function Dashboard({auth:{key,token},refreshKey,fundsRef}) {
   const [funds,setFunds] = useState()
   const [view,setView] = useState()
   const [error,setError] = useState('')
@@ -220,7 +254,12 @@ function Dashboard({auth:{key,token},refreshKey}) {
   const version = useRef(0)
   const opened = !!view
   const pass=currentPass(funds?.driverPass)
-  const pending = !!(funds?.pendingCents || funds?.pendingPayoutCents || pass?.status==='pending')
+  const wallet=funds?.rewardWallet
+  const pending = !!(funds?.pendingCents || funds?.pendingPayoutCents || pass?.status==='pending' ||
+    wallet?.pendingCents || wallet?.balanceCents)
+  useImperativeHandle(fundsRef,()=>({
+    openWallet:()=>setView('wallet'),refresh:()=>retry(n=>n+1),
+  }),[])
   useEffect(()=>{
     if (!pass?.expiresAt) return
     // A month can exceed setTimeout's signed 32-bit maximum delay.
@@ -264,13 +303,12 @@ function Dashboard({auth:{key,token},refreshKey}) {
     } finally {setBusy(false)}
   }
   const warning = error && <div role="alert" className="error">{error} <button type="button" className="text-link" onClick={()=>retry(n=>n+1)}>Retry</button></div>
-  const wallet=funds?.commissionWallet
   return <section className="driver-funds" aria-label="Driver earnings and payments">
     {funds ? <>
       {wallet&&<button type="button" className="funds-wallet" aria-haspopup="dialog" onClick={()=>setView('wallet')}>
         <Wallet size={20} aria-hidden/>
-        <span>{tr('Driver wallet')}<small>{tr('Cash ride commission')}</small></span>
-        <strong dir="ltr" className={wallet.balanceCents<0?'debit':''}>{signed(wallet.balanceCents)}</strong>
+        <span>{tr('Driver wallet')}<small>{tr('Approved rewards')}</small></span>
+        <strong dir="ltr">{money(wallet.balanceCents)}</strong>
         <ChevronRight size={16} aria-hidden/>
       </button>}
       <button className="funds-overview" aria-haspopup="dialog" onClick={()=>setView('weeks')}>
@@ -290,7 +328,7 @@ function Dashboard({auth:{key,token},refreshKey}) {
         <b>View pass</b>
       </button>}
     </> : !error && <div role="status">Loading earnings…</div>}
-    {!view && warning}
+    {(!view || !funds) && warning}
     {view && funds && <Modal title={view==='pass'?'Driver pass':tr('Earnings & payments')} close={()=>{if (!busy) setView(undefined)}}>
       <div className="funds-sheet">
         {view!=='pass'&&<div className="funds-switch" role="group" aria-label="Earnings view">
@@ -300,9 +338,9 @@ function Dashboard({auth:{key,token},refreshKey}) {
         </div>}
         {warning}
         {view==='pass'?<DriverPass pass={funds.driverPass} busy={busy} submit={submit}/>:
-          view==='wallet' && wallet ? <CommissionWallet wallet={wallet} submit={submit} busy={busy} company={()=>setView('company')}/>:
+          view==='wallet' ? (wallet?<RewardWallet wallet={wallet}/>:<p>{tr('Checking your wallet…')}</p>):
           view==='company' ? <Company funds={funds} busy={busy}
-          submit={(amountCents,method,reference)=>submit({action:'payCompany',amountCents,method,reference})}
+          submit={(amountCents,method,reference,commissionOnly)=>submit({action:'payCompany',amountCents,method,reference,commissionOnly})}
           payout={(amountCents,requestId)=>submit({action:'requestPayout',amountCents,requestId})}/> :
           <Statement key={view} periods={funds[view]} weekly={view==='weeks'}/>}
         <button type="button" className="funds-refresh" disabled={busy} onClick={()=>retry(n=>n+1)}>

@@ -20,7 +20,6 @@
 .drv-goal strong{font:800 22px/1.2 var(--heading);letter-spacing:-.04em}
 .drv-goal progress{display:block;width:100%;height:12px;margin:10px 0 6px;accent-color:#147552}
 .drv-goal small{color:#38624e}
-.drv-goal>b{display:block;margin-top:10px}
 .drv-category{margin:12px 0;border:1px solid #bcdfcd;padding:14px}
 .drv-category:not(.ready){background:#fff;color:var(--ink);border-color:var(--line)}
 .drv-category:not(.ready) small{color:#555f65}
@@ -28,12 +27,15 @@
 .drv-category strong{color:#104c36;font-size:18px;white-space:nowrap}
 .drv-category small{margin-top:4px;font-size:13px}
 .drv-category progress{height:10px;margin:9px 0 4px}
-.drv-category progress+.drv-between b{color:#147552}
 .drv-ok{margin:12px 0 0;font-weight:600}
+.drv-wallet-link{display:flex;align-items:center;gap:8px;width:100%;margin-top:10px;padding:10px 12px;background:#fff3ce;color:#644907}
+.drv-wallet-link svg:last-child{margin-inline-start:auto}
+.drv-wallet-link:hover{background:#ffe99f}
 .drv-refresh{margin:8px auto 0;color:#27654d}
 .drv-record{padding:12px 0;border-top:1px solid var(--line)}
 .drv-state{background:#fff3ce;color:#855a00;border-radius:15px;padding:4px 9px;font-size:12px;font-weight:700}
 .drv-state.rejected{background:#ffeded;color:#9e362c}
+.drv-state.credited{background:#d1f2df;color:#075236}
 .drv-state.paid{background:#e8f7ef;color:#104c36}
 dialog:has(.drv-rewards){scroll-padding-top:80px}
 dialog:has(.drv-rewards) .modal-wrap{padding-top:0}

@@ -15,7 +15,7 @@ const payment=(amountCents,reviewedAt,status='confirmed')=>({
 })
 const wallet=(rides,receipts=[],payouts=[])=>driverFunds(rides,receipts,now,payouts).commissionWallet
 
-test('only the stored platform commission on collected cash becomes a driver wallet debit',()=>{
+test('the company commission breakdown only uses the stored platform fee for collected cash',()=>{
   const cash=ride()
   cash.cashTopUp={status:'confirmed',collector:'driver',amountCents:2000,reviewedAt:now-200}
   Object.assign(cash.fare,{cashReceivedCents:13000,walletCreditCents:500})

@@ -6,7 +6,7 @@ import {bankReferenceUsed,cashReferenceUsed} from './top-ups.mjs'
 import {categoryProgress,categorySettings,saveCategoryChallenge} from './category-challenges.mjs'
 
 export const driverRewardActions=['driverRewards','submitDriverExpense','claimWeeklyReward','claimCategoryReward']
-export const adminRewardActions=['adminRewards','saveWeeklyChallenge','saveCategoryChallenge','reviewDriverExpense','payDriverReward']
+export const adminRewardActions=['adminRewards','saveWeeklyChallenge','saveCategoryChallenge','reviewDriverExpense','reviewDriverReward','payDriverReward']
 const day=86400000, week=7*day
 const disabled={enabled:false,target:0,minRating:0,amountCents:0}
 const validAmount=n=>Number.isSafeInteger(n) && n>0 && n<=10_000_000
@@ -90,14 +90,14 @@ function submit(book,body,identity,rides,items,time,catalog) {
     if (!plan?.eligible || plan.amountCents!==amountCents)
       return conflict('This bonus changed, is unavailable or was already claimed. Refresh your progress.')
     const {vehicle,categoryTitle,period,periodStart,periodEnd,startsAt,target,count}=plan
-    Object.assign(item,{kind:'category',status:'approved',vehicle,categoryTitle,period,periodStart,
+    Object.assign(item,{kind:'category',status:'pending',vehicle,categoryTitle,period,periodStart,
       periodEnd,startsAt,target,count,amountCents:plan.amountCents})
   } else if (body.action==='claimWeeklyReward') {
     const plan=progress(book,rides,items,time).find(row=>row.weekStart===body.weekStart)
     if (!plan?.eligible)return conflict('This reward is unavailable or already claimed. Refresh your progress.')
-    // A later rating edit or policy change cannot alter an approved award.
+    // Preserve the evidence the driver qualified with at submission.
     const {weekStart,target,minRating,amountCents,count,avgRating,ratedCount}=plan
-    Object.assign(item,{kind:'weekly',status:'approved',weekStart,target,minRating,amountCents,count,avgRating,ratedCount})
+    Object.assign(item,{kind:'weekly',status:'pending',weekStart,target,minRating,amountCents,count,avgRating,ratedCount})
   } else {
     if (!['toll','parking'].includes(kind) || !validAmount(amountCents))return invalid('Choose toll or parking and enter an amount up to Rs 100,000.')
     if (!validReference(reference))return invalid('Enter a receipt reference of 3–48 characters without personal or bank details.')
@@ -117,18 +117,28 @@ function submit(book,body,identity,rides,items,time,catalog) {
   entries.unshift(item)
 }
 
+const challenge=item=>item.kind==='weekly' || item.kind==='category'
+// Older challenges skipped review. Present them for approval without rewriting
+// the stored claim on a read. Paid rewards and expense approvals stay final.
+function reviewState(item) {
+  return challenge(item) && item.status==='approved' && !Number.isSafeInteger(item.reviewedAt)
+    ? 'pending' : item.status
+}
+
 function review(book,body,time) {
   const {id,amountCents,decision,note='',reference}=body
   const item=book.driverRewardItems?.find(i=>i.id===id)
   if (!item)return {error:'This record is unavailable.',status:404}
   if (amountCents!==item.amountCents)return conflict('Refresh and review the amount.')
-  if (body.action==='reviewDriverExpense') {
-    if (item.status!=='pending' || !['toll','parking'].includes(item.kind))return conflict('This claim has already been reviewed.')
+  const status=reviewState(item)
+  if (body.action==='reviewDriverExpense' || body.action==='reviewDriverReward') {
+    const matches=body.action==='reviewDriverReward'?challenge(item):['toll','parking'].includes(item.kind)
+    if (!matches || status!=='pending')return conflict('This claim is no longer available for this review.')
     if (!['approved','rejected'].includes(decision) || !validNote(note) || (decision==='rejected' && note.trim().length<5))
       return invalid('Choose a decision. For a rejection, give a reason in 5–240 characters without personal details.')
     Object.assign(item,{status:decision,reviewNote:note.trim(),reviewedAt:time})
   } else {
-    if (item.status!=='approved')return conflict('Only an approved, unpaid item can be settled.')
+    if (status!=='approved')return conflict('Only an approved, unpaid item can be settled.')
     if (!validReference(reference))return invalid('Enter a payment reference of 3–48 characters without personal or bank details.')
     if (bankReferenceUsed(book,reference) || cashReferenceUsed(book,reference))
       return conflict('This payment reference is already recorded.')
@@ -136,12 +146,33 @@ function review(book,body,time) {
   }
 }
 
-function receipt({id,driverHash,driverName,plate,createdAt,kind,status,amountCents,rideId,reference,note,
+function receipt(item) {
+  const {id,driverHash,driverName,plate,createdAt,kind,amountCents,rideId,reference,note,
   reviewNote,reviewedAt,paymentReference,paidAt,weekStart,count,target,minRating,avgRating,ratedCount,
-  vehicle,categoryTitle,period,periodStart,periodEnd,startsAt}) {
+  vehicle,categoryTitle,period,periodStart,periodEnd,startsAt}=item
+  const status=reviewState(item)
   return {id,driverId:fleetDriverId(driverHash),driverName,plate,createdAt,kind,status,amountCents,rideId,reference,note,
+    ...(status!==item.status && {legacyReview:true}),
     vehicle,categoryTitle,period,periodStart,periodEnd,startsAt,
     reviewNote,reviewedAt,paymentReference,paidAt,weekStart,count,target,minRating,avgRating,ratedCount}
+}
+
+// The challenge record is the only source of credit. An approved item moves
+// to paid in the same conditional write that records the payment reference.
+// It never participates in company debt, ride payouts or the rider's wallet.
+export function rewardWallet(book,driverHash) {
+  const items=[]
+  let balanceCents=0,pendingCents=0,paidCents=0
+  for (const item of book.driverRewardItems??[]) {
+    if (!driverHash || item.driverHash!==driverHash || !challenge(item))continue
+    const row=receipt(item)
+    if (row.status==='approved')balanceCents+=row.amountCents
+    if (row.status==='pending')pendingCents+=row.amountCents
+    if (row.status==='paid')paidCents+=row.amountCents
+    items.push(row)
+  }
+  items.sort((a,b)=>(b.paidAt??b.reviewedAt??b.createdAt)-(a.paidAt??a.reviewedAt??a.createdAt))
+  return {balanceCents,pendingCents,paidCents,items}
 }
 
 // External settlements have their own ledger. They never change a ride's
@@ -171,6 +202,7 @@ export async function handleDriverRewards({body,identity,read,write,now,reply,fa
     const items=visible()
     return reply({now:time,revision:book.challengeRevision??0,current:terms(book,start),next:terms(book,start+week),
       items:items.map(receipt),...(admin ? categorySettings(book,snapshot.catalog,time) : {
+        rewardWallet:rewardWallet(book,identity.owner),
         challenges:progress(book,rides,items,time),
         categoryChallenges:categoryProgress(book,snapshot.catalog,rides,items,time),
         rides:rides.sort((a,b)=>b.createdAt-a.createdAt).map(r=>({id:r.id,createdAt:r.createdAt,

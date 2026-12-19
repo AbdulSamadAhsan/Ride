@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronRight, RefreshCw, Trophy } from 'lucide-react'
+import { ChevronRight, RefreshCw, Trophy, Wallet } from 'lucide-react'
 import { parseCashCents } from '../shared/totals.mjs'
 import { dispatch } from './dispatch.js'
 import { money } from './Earnings.jsx'
@@ -15,26 +15,36 @@ const statuses={pending:'In review',approved:'Awaiting payment',rejected:'Reject
 const periodDates=goal=>goal.period==='day'?dates.format(goal.periodStart):dates.formatRange(goal.periodStart,goal.periodEnd-1)
 const bonusName=goal=>goal.period==='day'?'Daily bonus':'Weekly bonus'
 const paidRides=({count,target})=>count+' of '+target+' paid '+(target===1?'ride':'rides')
+const reward=item=>item.kind==='weekly'||item.kind==='category'
 
-function Challenge({week,busy,submit}) {
+function ClaimStatus({item}) {
+  if(!item)return <span className="drv-state">Submitted</span>
+  const credited=reward(item)&&item.status==='approved'
+  return <span className={'drv-state '+(credited?'credited':item.status)}>
+    {credited?'In wallet':statuses[item.status]}
+  </span>
+}
+
+function Challenge({week,items,busy,submit}) {
   const {count,target,amountCents,minRating,avgRating,claimed,eligible}=week
+  const claim=claimed&&items.find(item=>item.kind==='weekly'&&item.weekStart===week.weekStart)
   return <section className="drv-goal">
     <div className="drv-between"><b>{range(week)}</b><strong>{money(amountCents)}</strong></div>
     <progress aria-label="Paid rides" value={Math.min(count,target)} max={target}/>
-    <div>{paidRides(week)}</div>
+    <div className="drv-between">{paidRides(week)}{claimed&&<ClaimStatus item={claim}/>}</div>
     {minRating>0&&<div>Average rating · {avgRating==null?'No ratings yet':avgRating.toFixed(2)} / 5
       <small>Required average · {minRating.toFixed(1)} or higher from at least one rating.
         {!claimed&&avgRating!=null&&avgRating<minRating&&' Your average is below the target.'}</small>
     </div>}
     {week.startsAt>week.weekStart&&<small>Rides count from {dateStamp(week.startsAt)}.</small>}
-    {claimed?<b>Reward claimed</b>:eligible&&
+    {!claimed&&eligible&&
       <button type="button" disabled={busy} className="primary" onClick={()=>submit(
-        {action:'claimWeeklyReward',weekStart:week.weekStart},'Reward claimed. Your fleet will pay you separately.'
+        {action:'claimWeeklyReward',weekStart:week.weekStart},'Weekly reward submitted for admin review.'
       )}>Claim {money(amountCents)}</button>}
   </section>
 }
 
-function CategoryChallenges({goals,now,busy,submit}) {
+function CategoryChallenges({goals,items,now,busy,submit}) {
   const ordered=[...goals].sort((a,b)=>Number(b.eligible)-Number(a.eligible)||Number(a.claimed)-Number(b.claimed)||
     Number(a.periodEnd<=now)-Number(b.periodEnd<=now)||b.count/b.target-a.count/a.target||a.periodEnd-b.periodEnd)
   return <section>
@@ -44,17 +54,19 @@ function CategoryChallenges({goals,now,busy,submit}) {
       const {vehicle,categoryTitle,period,periodStart,periodEnd,startsAt,amountCents,count,target,claimed,eligible}=goal
       const label=periodEnd<=now?bonusName(goal):period==='day'?'Today':'This week'
       const title=categoryTitle+' · '+label+' · '+periodDates(goal)
+      const claim=claimed&&items.find(item=>item.kind==='category'&&item.vehicle===vehicle&&
+        item.period===period&&item.periodStart===periodStart)
       return <section key={vehicle+'-'+period+'-'+periodStart} aria-label={title}
         className={'drv-goal drv-category'+(eligible?' ready':'')}>
         <div className="drv-between"><bdi>{categoryTitle}</bdi><strong>{money(amountCents)}</strong></div>
         <small>{label} · {periodDates(goal)}</small>
         <progress aria-label={title+' paid rides'} value={Math.min(count,target)} max={target}/>
-        <div className="drv-between">{paidRides(goal)}{claimed&&<b>Reward claimed</b>}</div>
+        <div className="drv-between">{paidRides(goal)}{claimed&&<ClaimStatus item={claim}/>}</div>
         {startsAt>periodStart&&<small>Rides count from {dateStamp(startsAt)}.</small>}
         {eligible&&!claimed&&<button type="button" disabled={busy} className="primary"
           aria-label={'Claim '+money(amountCents)+' · '+title} onClick={()=>submit(
             {action:'claimCategoryReward',vehicle,period,periodStart,amountCents},
-            categoryTitle+' · '+bonusName(goal)+' claimed. Your fleet will pay you separately.'
+            categoryTitle+' · '+bonusName(goal)+' submitted for admin review.'
           )}>Claim {money(amountCents)}</button>}
       </section>
     })}
@@ -120,19 +132,21 @@ function History({items}) {
     <h3>Claim history</h3>
     {items.map(item=><article className="drv-record" key={item.id}>
       <div className="drv-between"><b>{item.kind==='category'?item.categoryTitle+' · '+bonusName(item):kinds[item.kind]} · {money(item.amountCents)}</b>
-        <span className={'drv-state '+item.status}>{statuses[item.status]}</span></div>
+        <ClaimStatus item={item}/></div>
       {item.rideId?<small>Ride {ref(item.rideId)} · Receipt {item.reference}</small>:
         item.kind==='category'?<small>{periodDates(item)} · {paidRides(item)}</small>:
         <small>Week of {dates.format(item.weekStart)}</small>}
       <small>Submitted {dateStamp(item.createdAt)}</small>
       {item.note&&<small>Your note · {item.note}</small>}
-      {item.reviewNote&&<small>Fleet note · {item.reviewNote}</small>}
+      {item.legacyReview&&<small>This earlier claim needs admin approval before it can enter your wallet.</small>}
+      {reward(item)&&item.reviewedAt&&item.status!=='rejected'&&<small>Approved {dateStamp(item.reviewedAt)}</small>}
+      {item.reviewNote&&<small>{item.status==='rejected'?'Reason':'Fleet note'} · {item.reviewNote}</small>}
       {item.paidAt&&<small>Paid {dateStamp(item.paidAt)} · {item.paymentReference}</small>}
     </article>)}
   </section>
 }
 
-function RewardsSheet({auth:{key,token},close}) {
+function RewardsSheet({auth:{key,token},close,onOpenWallet,onRewardsChange}) {
   const [expenses,showExpenses]=useState(false)
   const [feed,setFeed]=useState()
   const [busy,setBusy]=useState(false)
@@ -148,6 +162,7 @@ function RewardsSheet({auth:{key,token},close}) {
     setMessage('')
     try {
       const next=await dispatch({...fields,key,token})
+      if(fields.action==='claimWeeklyReward'||fields.action==='claimCategoryReward')onRewardsChange?.()
       if(id!==request.current)return
       setFeed(next)
       setMessage(success)
@@ -172,14 +187,19 @@ function RewardsSheet({auth:{key,token},close}) {
         {[categoryRewards?'Ride challenges':'Weekly challenge','Tolls & parking'].map((label,i)=><button key={label} type="button"
           disabled={busy} aria-pressed={!!i===expenses} onClick={()=>{showExpenses(!!i);setMessage('');if(feed)setError('')}}>{label}</button>)}
       </div>
-      {feed?<p>Your fleet pays {expenses?'approved expenses':'claimed rewards'} separately. Your Roam balance and rider fares stay unchanged.</p>:
+      {feed?<p>{expenses?'Your fleet pays approved expenses separately. Your Roam balance and rider fares stay unchanged.':
+        'After admin approval, each challenge reward stays in your driver wallet until the admin records payment.'}</p>:
         busy&&<p role="status">Loading challenges and expenses…</p>}
       {!expenses&&result}
       {feed&&(expenses?<ExpenseForm rides={feed.rides} items={feed.items} busy={busy} submit={submit}/>:<>
-        {goals.length>0&&<CategoryChallenges goals={goals} now={feed.now} busy={busy} submit={submit}/>}
+        {onOpenWallet&&<button className="drv-wallet-link" type="button" aria-haspopup="dialog" disabled={busy}
+          onClick={()=>{close();onOpenWallet()}}>
+          <Wallet size={17} aria-hidden/>View driver wallet<ChevronRight size={16} aria-hidden/>
+        </button>}
+        {goals.length>0&&<CategoryChallenges goals={goals} items={feed.items} now={feed.now} busy={busy} submit={submit}/>}
         {categoryRewards&&(feed.challenges.length>0||feed.next.enabled)&&<h3>Fleet weekly challenge</h3>}
         {!goals.length&&!feed.current.enabled&&<p><b>No active challenge this week.</b></p>}
-        {feed.challenges.map(week=><Challenge key={week.weekStart} week={week} busy={busy} submit={submit}/>)}
+        {feed.challenges.map(week=><Challenge key={week.weekStart} week={week} items={feed.items} busy={busy} submit={submit}/>)}
         {feed.next.enabled&&<p><b>Next week · {range(feed.next)}</b><br/>
           {feed.next.target} paid {feed.next.target===1?'ride':'rides'}
           {feed.next.minRating>0?' · '+feed.next.minRating.toFixed(1)+' minimum rating':''} · {money(feed.next.amountCents)}</p>}
@@ -194,12 +214,13 @@ function RewardsSheet({auth:{key,token},close}) {
   </Modal>
 }
 
-export default function DriverRewards({auth}) {
+export default function DriverRewards({auth,onOpenWallet,onRewardsChange}) {
   const [open,setOpen]=useState(false)
   return <>
     <button type="button" className="drv-launch" aria-haspopup="dialog" onClick={()=>setOpen(true)}>
       <Trophy size={18}/><span>Challenges & expenses<small aria-hidden="true">Daily & weekly rewards, tolls & parking</small></span><ChevronRight size={16}/>
     </button>
-    {open&&<RewardsSheet key={auth.token} auth={auth} close={()=>setOpen(false)}/>}
+    {open&&<RewardsSheet key={auth.token} auth={auth} close={()=>setOpen(false)}
+      onOpenWallet={onOpenWallet} onRewardsChange={onRewardsChange}/>}
   </>
 }
