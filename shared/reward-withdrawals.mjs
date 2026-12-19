@@ -16,6 +16,18 @@ export function reviewState(item) {
 }
 export const remaining=item=>item.amountCents-(item.withdrawnCents??0)-(item.offsetCents??0)
 
+// This fleet setting has its own revision so editing a challenge cannot
+// invalidate the minimum or restore an older value during a concurrent save.
+export const withdrawalMinimum=book=>book.withdrawalMinimum??{minimumCents:0,revision:0}
+
+export function saveWithdrawalMinimum(book,{minimumCents,revision}) {
+  if (!Number.isSafeInteger(minimumCents) || minimumCents<0)
+    return invalid('Enter a nonnegative withdrawal minimum in whole paisa.')
+  if (revision!==withdrawalMinimum(book).revision)
+    return conflict('The withdrawal minimum changed. Close this window and refresh driver rewards.')
+  book.withdrawalMinimum={minimumCents,revision:revision+1}
+}
+
 // Only the owner's explicit details request can include the destination.
 // Completed and rejected requests retain just the method and last four digits.
 export function withdrawalView(row) {
@@ -40,6 +52,11 @@ export function requestWithdrawal(book,body,{owner,driver},items,time) {
   const entries=book.rewardWithdrawals??=[]
   const prior=entries.find(row=>row.driverHash===owner && row.requestId===requestId)
   if (prior)return prior.fingerprint===fingerprint ? {retry:true} : conflict('This withdrawal request already has different details.')
+
+  // Honor accepted requests on retry. The limit applies to the requested
+  // amount before any company dues are calculated at approval.
+  if (amountCents<withdrawalMinimum(book).minimumCents)
+    return conflict('This request is below the current withdrawal minimum. Check your wallet and edit the amount.')
 
   // A hold pins specific rewards so an ordinary direct payment cannot also
   // spend them. Oldest approvals are used first, including partial rewards.

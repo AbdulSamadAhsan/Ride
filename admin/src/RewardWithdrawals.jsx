@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { ChevronRight, Search, Wallet } from 'lucide-react'
+import { ChevronRight, Pencil, Search, Wallet } from 'lucide-react'
+import { withdrawalCents, withdrawalInput } from '../../shared/change-recipient.mjs'
 import { AccessError, driverRewards } from './client.js'
 import { labels, matches, money, ref, stamp } from './model.js'
 
@@ -13,7 +14,29 @@ export function withdrawalTitle(item) {
   return statusLabel(item)+' withdrawal'
 }
 
-export function RewardWithdrawals({items=[],busy,select}) {
+export function MinimumEditor({setting,busy,save}) {
+  const [value,setValue]=useState(()=>setting.minimumCents?withdrawalInput(setting.minimumCents):'')
+  const minimumCents=withdrawalCents(value)
+  const invalid=minimumCents===undefined
+  function submit(event) {
+    event.preventDefault()
+    if (busy||invalid)return
+    return save({action:'saveWithdrawalMinimum',minimumCents,revision:setting.revision},
+      minimumCents?'Minimum withdrawal set to '+money(minimumCents)+'.':'Withdrawal minimum removed.')
+  }
+  return <form className="rewards-form" onSubmit={submit}>
+    <p>Applies to new driver wallet requests through Easypaisa, JazzCash and bank transfer. Existing requests stay unchanged.</p>
+    <label>Minimum withdrawal (Rs)
+      <input required inputMode="decimal" autoComplete="off" value={value} placeholder="0.00" disabled={busy}
+        aria-invalid={!!value&&invalid} aria-describedby="withdrawal-guidance" onChange={e=>setValue(e.target.value)}/>
+    </label>
+    <small id="withdrawal-guidance">Enter 0 to remove the minimum. Roam checks the requested amount before deducting company dues.</small>
+    {value&&invalid&&<p className="form-error" role="alert">Enter zero or a positive amount with up to two decimal places.</p>}
+    <button type="submit" className="primary" disabled={busy||invalid}>{busy?'Saving…':'Save minimum'}</button>
+  </form>
+}
+
+export function RewardWithdrawals({items=[],minimum,busy,select}) {
   const [filter,setFilter]=useState('active')
   const [query,setQuery]=useState('')
   const [limit,setLimit]=useState(5)
@@ -29,6 +52,12 @@ export function RewardWithdrawals({items=[],busy,select}) {
       <b>{pending} pending · {approved} approved</b>
     </div>
     <p>Approval applies the withdrawal to any outstanding balance due to Roam first. Transfer the remainder outside Roam and record it here.</p>
+    {minimum&&<div className="withdrawal-minimum">
+      <div><small>Minimum withdrawal</small><strong>{minimum.minimumCents?money(minimum.minimumCents):'Off'}</strong></div>
+      <button className="secondary" type="button" aria-haspopup="dialog" disabled={busy} onClick={()=>select('minimum')}>
+        <Pencil size={15} aria-hidden/>{minimum.minimumCents?'Edit minimum':'Set minimum'}
+      </button>
+    </div>}
     {items.length>0&&<div className="filters">
       <label className="search"><Search size={17} aria-hidden/><input type="search" aria-label="Search withdrawals"
         placeholder="Driver or reference" value={query} onChange={e=>{setQuery(e.target.value);setLimit(5)}}/></label>

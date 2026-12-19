@@ -22,3 +22,13 @@ export function bankRecipient(value) {
 
 export const withdrawalName=value=>typeof value==='string' && value.trim().length>=2 && value.trim().length<=80 &&
   /\p{L}/u.test(value) && !/[<>@\p{Cc}\p{Cf}]|https?:\/\/|\d{6}/iu.test(asciiDigits(value)) ? value.trim() : ''
+
+// Unlike cash receipts, the full reward balance can exceed six rupee digits.
+export function withdrawalCents(value) {
+  const match=/^(\d{1,14})(?:[.,٫](\d{1,2}))?$/.exec(asciiDigits(value).trim())
+  if (!match) return
+  const cents=Number(match[1]+(match[2]??'').padEnd(2,'0'))
+  if (Number.isSafeInteger(cents)) return cents
+}
+
+export const withdrawalInput=cents=>String(cents).padStart(3,'0').replace(/(\d{2})$/,'.$1')

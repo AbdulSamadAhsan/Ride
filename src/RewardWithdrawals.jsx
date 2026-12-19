@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowUpRight, Check } from 'lucide-react'
-import { bankRecipient, mobileRecipient, withdrawalName } from '../shared/change-recipient.mjs'
-import { asciiDigits } from '../shared/phone.mjs'
+import { bankRecipient, mobileRecipient, withdrawalName, withdrawalCents, withdrawalInput } from '../shared/change-recipient.mjs'
 import { newToken } from './dispatch.js'
 import { money } from './Earnings.jsx'
 import { tr } from './language.mjs'
@@ -9,14 +8,6 @@ import { dateStamp } from './time.js'
 
 const methods={easypaisa:'Easypaisa',jazzcash:'JazzCash',bank:'Bank transfer'}
 const statuses={pending:'Pending review',approved:'Approved',paid:'Paid',rejected:'Rejected'}
-
-// Unlike cash receipts, the full reward balance can exceed six rupee digits.
-function withdrawalCents(value) {
-  const match=/^(\d{1,14})(?:[.,٫](\d{1,2}))?$/.exec(asciiDigits(value).trim())
-  if (!match) return
-  const cents=Number(match[1]+(match[2]??'').padEnd(2,'0'))
-  if (Number.isSafeInteger(cents)&&cents>0) return cents
-}
 
 export function RewardAllocation({item:{status,remainingCents,reservedCents,amountCents,offsetCents}}) {
   const partial=status==='approved'&&remainingCents!=null&&(reservedCents>0||remainingCents!==amountCents)
@@ -28,8 +19,8 @@ export function RewardAllocation({item:{status,remainingCents,reservedCents,amou
   </>
 }
 
-function WithdrawalForm({availableCents,companyDueCents,busy,submit,close}) {
-  const [amount,setAmount]=useState(()=>String(availableCents).padStart(3,'0').replace(/(\d{2})$/,'.$1'))
+function WithdrawalForm({availableCents,minimumCents,companyDueCents,busy,submit,close}) {
+  const [amount,setAmount]=useState(()=>withdrawalInput(availableCents))
   const [method,setMethod]=useState('easypaisa')
   const [title,setTitle]=useState('')
   const [bank,setBank]=useState('')
@@ -47,7 +38,8 @@ function WithdrawalForm({availableCents,companyDueCents,busy,submit,close}) {
 
   const isBank=method==='bank'
   const amountCents=withdrawalCents(amount)
-  const validAmount=amountCents!==undefined&&amountCents<=availableCents
+  const belowMinimum=amountCents<minimumCents
+  const validAmount=amountCents>0&&!belowMinimum&&amountCents<=availableCents
   const offsetCents=Math.min(amountCents,Math.max(0,companyDueCents))
   const accountNumber=isBank?bankRecipient(account):mobileRecipient(account)
   const accountTitle=withdrawalName(title)
@@ -68,7 +60,8 @@ function WithdrawalForm({availableCents,companyDueCents,busy,submit,close}) {
     } finally {submitting.current=false}
   }
   const amountError=!validAmount&&<p role="alert" className="error">
-    {tr('Enter a positive amount up to your available balance, with up to two decimal places.')}
+    {belowMinimum?<>{tr('Minimum withdrawal')} · <bdi dir="ltr">{money(minimumCents)}</bdi></>:
+      tr('Enter a positive amount up to your available balance, with up to two decimal places.')}
   </p>
   const estimate=<div className="withdrawal-estimate">
     {validAmount&&<dl className="funds-list">
@@ -108,6 +101,7 @@ function WithdrawalForm({availableCents,companyDueCents,busy,submit,close}) {
       <input dir="ltr" required inputMode="decimal" value={amount} aria-invalid={!validAmount}
         onChange={event=>setAmount(event.target.value)}/>
     </label>
+    {minimumCents>0&&!belowMinimum&&<small>{tr('Minimum withdrawal')} · <bdi dir="ltr">{money(minimumCents)}</bdi></small>}
     {amountError}
     {estimate}
     <div role="group" aria-label={tr('Payment method')} className="funds-method withdrawal-methods">
@@ -138,22 +132,27 @@ function WithdrawalForm({availableCents,companyDueCents,busy,submit,close}) {
   </form>
 }
 
-export function RewardWithdrawals({wallet:{availableCents,withdrawals=[]},companyDueCents,busy,submit}) {
+export function RewardWithdrawals({wallet:{availableCents,minimumCents=0,withdrawals=[]},companyDueCents,busy,submit}) {
   const [open,setOpen]=useState(false)
   const [submitted,setSubmitted]=useState(false)
   const result=useRef(null)
   useEffect(()=>{if (submitted) result.current?.focus()},[submitted])
   return <div className="reward-withdrawals">
-    {open?<WithdrawalForm availableCents={availableCents} companyDueCents={companyDueCents} busy={busy} submit={submit}
+    {open?<WithdrawalForm availableCents={availableCents} minimumCents={minimumCents} companyDueCents={companyDueCents} busy={busy} submit={submit}
       close={success=>{setOpen(false);setSubmitted(success)}}/>:<>
       {submitted&&withdrawals[0]?.status==='pending'&&<div className="funds-success" role="status" ref={result} tabIndex={-1}>
         <Check size={18} aria-hidden/>{tr('Withdrawal submitted for admin review.')}
       </div>}
-      <button className="primary" type="button" disabled={busy||availableCents<=0}
+      {minimumCents>0&&<div className="withdrawal-limit" role="status">
+        <div>{tr('Minimum withdrawal')} <strong dir="ltr">{money(minimumCents)}</strong></div>
+        {availableCents<minimumCents&&<small>{tr('Additional rewards needed')} · <bdi dir="ltr">{money(minimumCents-availableCents)}</bdi></small>}
+      </div>}
+      <button className="primary" type="button" disabled={busy||availableCents<=0||availableCents<minimumCents}
         onClick={()=>{setSubmitted(false);setOpen(true)}}>
         <ArrowUpRight size={20} aria-hidden/>{tr('Withdraw')}
       </button>
-      <p>{tr('Claim rewards in Challenges & expenses. After admin approval, you can withdraw all or part of your balance.')}</p>
+      <p>{tr(minimumCents?'The minimum applies before company dues are deducted.':
+        'Claim rewards in Challenges & expenses. After admin approval, you can withdraw all or part of your balance.')}</p>
       <small>{tr('Requests reserve funds. At approval, Roam deducts any company dues and holds the rest for transfer. Rejection releases only the reserved amount.')}</small>
     </>}
     {!!withdrawals.length&&<section className="funds-history reward-activity withdrawal-history">

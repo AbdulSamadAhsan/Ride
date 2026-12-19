@@ -13,6 +13,7 @@ const operations={
   reviewDriverExpense:['id','decision','amountCents','note'],reviewDriverReward:['id','decision','amountCents','note'],
   payDriverReward:['id','amountCents','reference'],
   rewardWithdrawalDetails:['id'],
+  saveWithdrawalMinimum:['minimumCents','revision'],
   reviewRewardWithdrawal:['id','decision','amountCents','note','expectedStatus','expectedOffsetCents'],
   payRewardWithdrawal:['id','amountCents','reference','verified'],
   adminIncidents:[],viewIncidentPhoto:['id','index'],reviewIncident:['id','decision','note'],

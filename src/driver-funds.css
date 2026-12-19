@@ -17,6 +17,9 @@
 .reward-activity bdi{font-size:15px;font-weight:700}
 .reward-activity .funds-status.approved{background:#dcf5e7;color:#126440}
 .reward-activity .funds-status.paid{background:var(--surface);color:#3f505d}
+.withdrawal-limit{padding:12px 14px;margin-top:12px;background:#f6f7f8;border-radius:12px;font-size:14px;line-height:1.5}
+.withdrawal-limit>div{display:flex;justify-content:space-between;flex-wrap:wrap;gap:3px 12px}
+.withdrawal-limit small{display:block;color:#6c510e;font-size:13px;margin-top:4px}
 .reward-withdrawals>.primary{margin-top:15px}
 .reward-withdrawals>small{display:block;font-size:13px;line-height:1.5;color:var(--muted)}
 .reward-withdrawals>p{margin-bottom:6px}

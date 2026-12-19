@@ -186,6 +186,7 @@ const eventNames={
   adminCreditWallet:'Credited rider wallet',adminRefundRide:'Refunded ride',adminEndOtp:'Regenerated end OTP',
   saveBusPay:'Changed bus pay',recordBusPay:'Recorded bus payment',reviewIncident:'Reviewed accident report',
   saveWeeklyChallenge:'Changed weekly challenge',saveCategoryChallenge:'Changed a category bonus target',
+  saveWithdrawalMinimum:'Changed the driver wallet withdrawal minimum',
   reviewDriverExpense:'Reviewed driver expense',reviewDriverReward:'Reviewed challenge reward',payDriverReward:'Recorded driver payment',
   rewardWithdrawalDetails:'Viewed reward withdrawal details',reviewRewardWithdrawal:'Reviewed reward withdrawal',
   payRewardWithdrawal:'Recorded reward withdrawal payment',

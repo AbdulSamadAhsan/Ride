@@ -12,6 +12,9 @@
 .reward-withdrawals h2 svg{color:var(--green)}
 .reward-withdrawals .panel-title b{font-size:14px}
 .reward-withdrawals>p{padding:0 23px 17px;color:#545b57;font-size:14px}
+.withdrawal-minimum{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin:0 23px 18px;padding:13px 16px;background:var(--paper);border-radius:12px}
+.withdrawal-minimum strong{display:block;font-size:17px;margin-top:2px}
+.withdrawal-minimum .secondary{gap:7px}
 .reward-withdrawals>.secondary{margin:12px 17px}
 .rewards-form .withdrawal-due{flex-shrink:0}
 .rewards-form .withdrawal-account{flex-wrap:wrap;row-gap:4px}
@@ -53,6 +56,8 @@
 .rewards-choice button:last-child[aria-pressed=true]{background:#a6362b}
 @media(max-width:760px){
   .reward-withdrawals>p{padding-inline:17px}
+  .withdrawal-minimum{margin-inline:17px;padding:12px}
+  .withdrawal-minimum .secondary{flex:1 0 auto;max-width:100%}
   .reward-targets{--inset:17px}
   .rewards-item{grid-template-columns:minmax(0,1fr) auto 16px;gap:10px;padding:16px}
   .rewards-item>span:nth-child(2){grid-row:2;grid-column:1/3}

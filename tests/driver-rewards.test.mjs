@@ -5,6 +5,7 @@ import {makeDispatch} from '../api/dispatch.mjs'
 import {adminGateway} from '../admin/api/admin.mjs'
 import {bankReferenceUsed,cashReferenceUsed} from '../shared/top-ups.mjs'
 import {defaultCatalog} from '../shared/catalog.mjs'
+import {withdrawalCents,withdrawalInput} from '../shared/change-recipient.mjs'
 
 const hex=(size=32)=>randomBytes(size).toString('hex')
 const monday=Date.parse('2026-12-14T00:00:00+05:00')
@@ -928,4 +929,103 @@ test('a negative company balance and its pending driver payout stay separate fro
   assert.equal(funds.payments.length,0)
   assert.equal(funds.rewardWallet.offsetCents,0)
   assert.equal(funds.rewardWallet.paidCents,3000)
+})
+
+const setMinimum=(f,minimumCents,revision=0)=>f.admin('saveWithdrawalMinimum',{minimumCents,revision})
+
+test('only the owner may set a valid withdrawal minimum using the latest independent revision',async()=>{
+  const f=setup()
+  const initial={minimumCents:0,revision:0}
+  assert.deepEqual((await f.admin()).data.withdrawalMinimum,initial)
+  const change={minimumCents:2750,revision:0}
+  assert.equal((await f.dispatch('saveWithdrawalMinimum',change)).status,401)
+  assert.equal((await f.admin('saveWithdrawalMinimum',{...change,key:f.staffKey})).status,403)
+  for (const invalid of [undefined,null,'1200',false,-1,12.5,Number.MAX_SAFE_INTEGER+1])
+    assert.equal((await setMinimum(f,invalid)).status,400)
+  for (const revision of [undefined,null,'0',-1,0.5])
+    assert.ok((await f.admin('saveWithdrawalMinimum',{...change,revision})).status>=400)
+  assert.deepEqual((await f.admin()).data.withdrawalMinimum,initial)
+  const saves=await Promise.all([setMinimum(f,2750),setMinimum(f,2750)])
+  assert.deepEqual(saves.map(r=>r.status).sort(),[200,409])
+  const first={minimumCents:2750,revision:1}
+  assert.deepEqual(saves.find(r=>r.status===200).data.withdrawalMinimum,first)
+  assert.equal((await setMinimum(f,0)).status,409)
+  assert.deepEqual((await f.save()).data.withdrawalMinimum,first)
+  assert.deepEqual((await f.admin()).data.withdrawalMinimum,first)
+  const disabled=await setMinimum(f,0,1)
+  assert.deepEqual(disabled.data.withdrawalMinimum,{minimumCents:0,revision:2})
+  assert.equal(disabled.data.revision,1)
+})
+
+test('driver wallet enforces the same exact minimum for Easypaisa, JazzCash and bank withdrawals',async()=>{
+  const f=await withdrawalFixture()
+  assert.equal((await f.wallet()).minimumCents,0)
+  const limit=2501
+  assert.equal((await setMinimum(f,limit)).status,200)
+  assert.equal((await f.wallet()).minimumCents,limit)
+  assert.equal((await f.wallet(f.b)).minimumCents,limit)
+  for (const method of [destination,{method:'jazzcash'},bank]) {
+    const before=await f.wallet()
+    assert.equal((await f.withdraw(limit-1,{...method,minimumCents:0})).status,409)
+    assert.deepEqual(await f.wallet(),before)
+    const accepted=await f.withdraw(limit,method)
+    assert.equal(accepted.status,200)
+    assert.equal(accepted.data.rewardWallet.minimumCents,limit)
+    assert.equal(accepted.data.rewardWallet.reservedCents,before.reservedCents+limit)
+  }
+  assert.equal((await setMinimum(f,0,1)).status,200)
+  assert.equal((await f.wallet()).minimumCents,0)
+  assert.equal((await f.withdraw(1)).status,200)
+})
+
+test('raising the withdrawal minimum preserves retries, pending requests, approvals and paid receipts',async()=>{
+  const f=await withdrawalFixture()
+  const [paid]=(await f.withdraw(1000)).data.rewardWallet.withdrawals
+  await f.reviewWithdrawal(paid)
+  await f.payWithdrawal(paid)
+  const [approved]=(await f.withdraw(2000)).data.rewardWallet.withdrawals
+  await f.reviewWithdrawal(approved)
+  const requestId=hex()
+  const [pending]=(await f.withdraw(1500,{requestId})).data.rewardWallet.withdrawals
+  const before=await f.wallet()
+  assert.deepEqual(before.withdrawals.map(r=>r.status),['pending','approved','paid'])
+  const minimumCents=daily.amountCents+1
+  assert.equal((await setMinimum(f,minimumCents)).status,200)
+  assert.equal((await f.withdraw(1500,{requestId})).status,200)
+  assert.equal((await f.withdraw(1500)).status,409)
+  assert.deepEqual(await f.wallet(),{...before,minimumCents})
+  assert.equal((await f.reviewWithdrawal(pending)).status,200)
+  assert.equal((await f.payWithdrawal(approved,{reference:'OUT-202'})).status,200)
+  assert.equal((await f.payWithdrawal(pending,{reference:'OUT-203'})).status,200)
+  assert.equal((await f.withdraw(1500,{requestId})).status,200)
+  const after=await f.wallet()
+  assert.equal(after.withdrawals.length,3)
+  assert.deepEqual(after.withdrawals[2],before.withdrawals[2])
+  assert.equal(after.paidCents,4500)
+  assert.equal(after.reservedCents,0)
+})
+
+test('the minimum applies before company offsets and leaves direct reward payments available',async()=>{
+  const f=await withdrawalFixture()
+  f.paid(0)
+  assert.equal((await setMinimum(f,7500)).status,200)
+  const request=await previewWithdrawal(f,7500,6000)
+  assert.equal((await f.reviewWithdrawal(request,{expectedOffsetCents:6000})).status,200)
+  assert.equal((await f.payWithdrawal(request)).status,200)
+  const wallet=await f.wallet()
+  assert.equal(wallet.offsetCents,6000)
+  assert.equal(wallet.paidCents,1500)
+  assert.equal(wallet.availableCents,5000)
+  assert.equal((await f.withdraw(5000)).status,409)
+  assert.equal((await f.pay(f.claimItem,'DIRECT-304',{amountCents:5000})).status,200)
+  assert.equal((await f.wallet()).paidCents,6500)
+  assert.equal((await f.wallet()).balanceCents,0)
+})
+
+test('withdrawal settings and driver amounts share exact PKR input in English and Urdu',()=>{
+  for (const value of ['150.25','۱۵۰٫۲۵','١٥٠.٢٥','150,25'])assert.equal(withdrawalCents(value),15025)
+  for (const cents of [0,1,101,15025,100000001,Number.MAX_SAFE_INTEGER])
+    assert.equal(withdrawalCents(withdrawalInput(cents)),cents)
+  for (const value of ['','-1','1.999','1e2','1,500','90071992547409.92'])
+    assert.equal(withdrawalCents(value),undefined)
 })

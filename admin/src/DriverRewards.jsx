@@ -4,7 +4,7 @@ import { parseCashCents } from '../../shared/totals.mjs'
 import { AccessError, driverRewards } from './client.js'
 import { CategoryEditor, CategoryTargets, categoryTargetTitle } from './CategoryChallenges.jsx'
 import { Dialog } from './Dialog.jsx'
-import { RewardWithdrawals, WithdrawalReview, withdrawalTitle } from './RewardWithdrawals.jsx'
+import { MinimumEditor, RewardWithdrawals, WithdrawalReview, withdrawalTitle } from './RewardWithdrawals.jsx'
 import { matches, money, ref, shortDay, stamp, time } from './model.js'
 import './driver-rewards.css'
 
@@ -18,6 +18,7 @@ const reserved=item=>challenge(item)&&item.status==='approved'&&item.reservedCen
 const unpaid=item=>challenge(item)&&item.status==='approved'?(item.remainingCents??item.amountCents):item.amountCents
 const claimStatus=item=>item.status!=='approved'?statuses[item.status]:challenge(item)?'In wallet':'To pay'
 function reviewTitle(item) {
+  if(item==='minimum')return 'Minimum withdrawal'
   if(item.withdrawal)return withdrawalTitle(item.withdrawal)
   if(reserved(item))return 'Challenge reward'
   if(item.status==='pending')return challenge(item)?'Review challenge reward':'Review expense'
@@ -258,7 +259,7 @@ export default function DriverRewards({access,logout}) {
         <span>{pending.length} challenge {pending.length===1?'reward':'rewards'} awaiting approval</span>
         <b>Review next</b><ChevronRight size={16} aria-hidden/>
       </button>}
-      <RewardWithdrawals items={feed.withdrawals} busy={busy} select={select}/>
+      <RewardWithdrawals items={feed.withdrawals} minimum={feed.withdrawalMinimum} busy={busy} select={select}/>
       <section className="panel rewards-week">
         <div className="panel-title">
           <h2><Trophy size={19}/>Weekly challenge</h2>
@@ -275,7 +276,8 @@ export default function DriverRewards({access,logout}) {
       <Claims items={feed.items} select={select}/>
     </>}
     {active&&<Dialog busy={busy} close={()=>select(undefined)} title={active.plan?categoryTargetTitle(active):editor?'Weekly challenge':reviewTitle(active)}>
-      {active.withdrawal?<WithdrawalReview item={active.withdrawal} access={access} logout={logout} busy={busy} save={send}/>:
+      {active==='minimum'?<MinimumEditor setting={feed.withdrawalMinimum} busy={busy} save={send}/>:
+        active.withdrawal?<WithdrawalReview item={active.withdrawal} access={access} logout={logout} busy={busy} save={send}/>:
         active.plan?<CategoryEditor feed={feed} selection={active} busy={busy} save={send}/>:
         editor?<ChallengeEditor feed={feed} busy={busy} save={send}/>:<RewardReview item={active} busy={busy} save={send}/>}
       {error&&<p role="alert" className="form-error">{error}</p>}

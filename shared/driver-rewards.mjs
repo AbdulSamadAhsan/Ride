@@ -4,10 +4,12 @@ import {fleetDriverId,label} from './driver-safety.mjs'
 import {asciiDigits} from './phone.mjs'
 import {bankReferenceUsed,cashReferenceUsed} from './top-ups.mjs'
 import {categoryProgress,categorySettings,saveCategoryChallenge} from './category-challenges.mjs'
-import {challenge,reviewState,remaining,withdrawalView,requestWithdrawal,manageWithdrawal} from './reward-withdrawals.mjs'
+import {challenge,reviewState,remaining,withdrawalView,requestWithdrawal,manageWithdrawal,
+  withdrawalMinimum,saveWithdrawalMinimum} from './reward-withdrawals.mjs'
 
 export const driverRewardActions=['driverRewards','requestRewardWithdrawal','submitDriverExpense','claimWeeklyReward','claimCategoryReward']
-export const adminRewardActions=['adminRewards','saveWeeklyChallenge','saveCategoryChallenge','reviewDriverExpense','reviewDriverReward','payDriverReward','rewardWithdrawalDetails','reviewRewardWithdrawal','payRewardWithdrawal']
+export const adminRewardActions=['adminRewards','saveWeeklyChallenge','saveCategoryChallenge','reviewDriverExpense','reviewDriverReward',
+  'payDriverReward','rewardWithdrawalDetails','reviewRewardWithdrawal','payRewardWithdrawal','saveWithdrawalMinimum']
 const day=86400000, week=7*day
 const disabled={enabled:false,target:0,minRating:0,amountCents:0}
 const validAmount=n=>Number.isSafeInteger(n) && n>0 && n<=10_000_000
@@ -174,7 +176,8 @@ export function rewardWallet(book,driverHash) {
   }
   items.sort((a,b)=>(b.paidAt??b.reviewedAt??b.createdAt)-(a.paidAt??a.reviewedAt??a.createdAt))
   const withdrawals=(book.rewardWithdrawals??[]).filter(row=>row.driverHash===driverHash).map(withdrawalView)
-  return {balanceCents,pendingCents,paidCents,offsetCents,reservedCents,availableCents:balanceCents-reservedCents,items,withdrawals}
+  return {balanceCents,pendingCents,paidCents,offsetCents,reservedCents,availableCents:balanceCents-reservedCents,
+    minimumCents:withdrawalMinimum(book).minimumCents,items,withdrawals}
 }
 
 // Reward claims, reservations and company settlements share one conditional
@@ -199,6 +202,7 @@ export async function handleDriverRewards({body,identity,read,write,now,reply,fa
     }
     if (writing) {
       const result=action==='requestRewardWithdrawal'?requestWithdrawal(book,body,identity,visible(),time)
+        :action==='saveWithdrawalMinimum'?saveWithdrawalMinimum(book,body)
         :action==='reviewRewardWithdrawal'||action==='payRewardWithdrawal'?await manageWithdrawal(snapshot,read,body,time,validNote,validReference)
         :action==='saveWeeklyChallenge'?saveChallenge(book,body,time)
         :action==='saveCategoryChallenge'?saveCategoryChallenge(book,snapshot,body,time)
@@ -210,7 +214,8 @@ export async function handleDriverRewards({body,identity,read,write,now,reply,fa
     const items=visible()
     return reply({now:time,revision:book.challengeRevision??0,current:terms(book,start),next:terms(book,start+week),
       items:items.map(receipt),...(admin ? {
-        ...categorySettings(book,snapshot.catalog,time),withdrawals:(book.rewardWithdrawals??[]).map(withdrawalView),
+        ...categorySettings(book,snapshot.catalog,time),withdrawalMinimum:withdrawalMinimum(book),
+        withdrawals:(book.rewardWithdrawals??[]).map(withdrawalView),
       } : {
         rewardWallet:rewardWallet(book,identity.owner),
         challenges:progress(book,rides,items,time),
