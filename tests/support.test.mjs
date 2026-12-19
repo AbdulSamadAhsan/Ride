@@ -171,6 +171,8 @@ test('without a key the guide answers rider and driver questions locally', async
   assert.match((await send({ ...rider, question:'Where is my OTP?' })).data.answer, /Show OTP/)
   assert.match((await send({ ...driver, question:'How do I finish a ride?' })).data.answer, /Verify & complete ride/)
   assert.match((await send({ ...driver, question:'How can I pay the company?' })).data.answer, /fleet verifies|company confirmation/i)
+  assert.match((await send({ ...driver, question:'Why is my driver wallet negative?' })).data.answer,
+    /only unpaid platform commission.*collected cash.*covers commission first.*Pay commission/)
   assert.match((await send({ ...rider, question:'How can I dispute a fare?' })).data.answer, /10% penalty/)
   assert.match((await send({ ...rider, question:'I lost my phone' })).data.answer, /Report lost item/)
   assert.match((await send({ ...rider, question:'Book for someone else' })).data.answer, /Passenger pays.*Use my wallet.*remaining balance in cash/)

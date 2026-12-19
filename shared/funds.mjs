@@ -24,10 +24,58 @@ function periods(paid, now, startOf) {
     .sort((a,b)=>b.start-a.start)
 }
 
+// Commission is part of the existing company receivable. Reconstruct its
+// unpaid share in settlement order, without creating a second charge. A
+// remittance used for older taxes cannot prepay a future ride's commission.
+function commissionWallet(paid,payments,payouts,pendingCents) {
+  const events=[]
+  for (const ride of paid) {
+    const {id,fare,earnings}=ride
+    const collected=fare.method==='wallet'?0:cashPortion(fare)
+    const cash=fare.method==='cash' && collected>0
+    const fee=cash?(earnings?.feeCents??0):0
+    const net=earnings?.netCents??fare.subtotalCents??fare.totalCents
+    // On mixed payments include every passenger's wallet share exactly once.
+    // A wallet-only trip credits only the driver's net earnings. Change and
+    // cash deposits held for a rider never generate a commission charge.
+    const credit=cash?(fare.walletPaidCents??0):Math.max(0,net-collected)
+    const change=hasWalletCredit(ride)?fare.walletCreditCents:0
+    events.push({at:fare.paidAt,kind:'ride',rideId:id,fee,credit,delta:collected-net+change})
+    const deposit=confirmedDriverCash(ride)
+    if (deposit)events.push({at:ride.cashTopUp.reviewedAt??fare.paidAt,kind:'deposit',delta:deposit})
+  }
+  for (const row of payments) {
+    if (row.status==='confirmed')events.push({at:row.reviewedAt??row.createdAt,kind:'payment',
+      delta:-row.amountCents,credit:row.amountCents})
+  }
+  for (const row of payouts) {
+    if (row.status==='confirmed')events.push({at:row.reviewedAt??row.createdAt,kind:'payout',delta:row.amountCents})
+  }
+  // Process rides before confirmations at the same timestamp. Order ties
+  // consistently across history pages, even after receipts are archived.
+  const rank={ride:0,deposit:1,payment:2,payout:3}
+  events.sort((a,b)=>a.at-b.at || rank[a.kind]-rank[b.kind] ||
+    (a.rideId??'').localeCompare(b.rideId??'') || a.delta-b.delta)
+  let due=0,unpaid=0,chargedCents=0
+  const activity=[]
+  for (const {at,kind,rideId,fee=0,credit=0,delta} of events) {
+    const previous=unpaid
+    const carriedCredit=Math.max(0,-due)
+    due+=delta
+    chargedCents+=fee
+    unpaid=Math.max(0,Math.min(due,previous+fee-credit-carriedCredit))
+    if (previous!==unpaid || fee)activity.push({at,kind,rideId,feeCents:fee,
+      changeCents:previous-unpaid,balanceCents:unpaid?-unpaid:0})
+  }
+  const reserved=Math.min(pendingCents,unpaid)
+  return {balanceCents:unpaid?-unpaid:0,chargedCents,settledCents:chargedCents-unpaid,
+    pendingCents:reserved,payableCents:unpaid-reserved,activity:activity.slice(-20).reverse()}
+}
+
 // The caller loads all rides and payments for one authenticated driver. A
 // driver holds cash credited as change and approved deposits collected on
 // Roam's behalf. Office deposits and wallet debits bypass the driver.
-export function driverFunds(rides, payments = [], now = Date.now(), payouts = []) {
+export function driverFunds(rides, payments = [], now = Date.now(), payouts = [], {includeWallet=true} = {}) {
   const paid = rides.filter(r=>r.status === 'completed' && r.fare?.paidAt && r.fare.paidAt <= now)
   const {netCents} = paidTotals(paid)
   let heldCents = 0
@@ -59,6 +107,7 @@ export function driverFunds(rides, payments = [], now = Date.now(), payouts = []
   }
   return {
     weeks:periods(paid,now,weekStart), months:periods(paid,now,monthStart),
+    ...(includeWallet && {commissionWallet:commissionWallet(paid,statements,withdrawals,pendingCents)}),
     heldCents,netCents,confirmedCents,pendingCents,balanceCents,
     availableCents:Math.max(0,balanceCents-pendingCents), payments:statements,
     ...((withdrawals.length || balanceCents<0) && {payouts:withdrawals,confirmedPayoutCents,pendingPayoutCents,

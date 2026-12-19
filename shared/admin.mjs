@@ -142,7 +142,7 @@ export function adminOverview({rides,office,catalog=defaultCatalog},now) {
   const drivers = Array.from(accounts.values(),account=>{
     const {id,last} = account
     const profile = last?.driver
-    const {balanceCents,pendingCents,netCents} = driverFunds(account.rides,account.payments,now,account.payouts)
+    const {balanceCents,pendingCents,netCents} = driverFunds(account.rides,account.payments,now,account.payouts,{includeWallet:false})
     return {
       id,name:label(profile?.name,'Driver'),car:label(profile?.car,'Unknown'),
       plate:label(profile?.plate,'Unknown'),vehicle:profile?.vehicle ?? last?.plan?.vehicle ?? 0,

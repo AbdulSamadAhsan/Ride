@@ -1,5 +1,24 @@
 .driver-funds{width:100%;min-width:0;font-variant-numeric:tabular-nums;font-size:14px;overflow-wrap:anywhere}
 .dr-profile .driver-funds{margin-top:10px}
+.driver-funds .funds-wallet{
+  width:100%;display:flex;align-items:center;gap:8px;border:1px solid var(--line);
+  border-radius:15px;padding:14px 11px;margin-bottom:6px;text-align:left;background:#fff;
+  line-height:1.35;font-size:15px;font-weight:700
+}
+.driver-funds .funds-wallet:hover{background:#f7f8f8}
+.funds-wallet svg{flex:none}
+.funds-wallet small{display:block;font-size:12px;color:var(--muted);font-weight:500;margin-top:2px}
+.funds-wallet strong{margin-left:auto;text-align:right;font-size:17px;letter-spacing:-.04em;min-width:0;max-width:48%}
+.funds-wallet .debit,.wallet-activity .debit{color:#a12d1f}
+.wallet-activity .credit{color:#176342}
+.funds-amount.wallet-total.outstanding{background:#fff0e9;color:#962e21}
+.wallet-total>span,.funds-sheet .wallet-company{display:flex;align-items:center;gap:7px}
+.funds-sheet .wallet-company{min-height:44px;margin:6px auto;font-weight:650;font-size:14px}
+.funds-sheet .wallet-company:hover{text-decoration:underline}
+.funds-sheet .wallet-pay{margin-top:14px;width:100%}
+.funds-sheet .wallet-activity b{font-size:14px}
+.wallet-activity small{margin-bottom:0}
+.funds-sheet{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .driver-funds .funds-overview,.driver-funds .funds-company{
   width:100%;padding:14px;border-radius:15px;text-align:left;line-height:1.35
 }
@@ -92,4 +111,13 @@ dialog:has(.funds-sheet) .modal-header h2{font-size:clamp(21px,5vw,26px)}
 @media(max-width:380px) {
   .funds-switch button,.funds-list,.funds-method button{font-size:14px}
   .funds-amount strong{font-size:30px}
+}
+@media(max-width:420px){
+  .funds-switch:has(button:nth-child(4)){display:grid;grid-template-columns:1fr 1fr}
+  .funds-wallet strong{font-size:16px}
+}
+@media(max-width:365px),(min-width:761px) and (max-width:1030px){
+  .driver-funds .funds-wallet{display:grid;grid-template-columns:auto 1fr auto;gap:3px 8px}
+  .funds-wallet strong{grid-column:2;grid-row:2;margin:0;max-width:100%;text-align:left}
+  .funds-wallet svg:last-child{grid-column:3;grid-row:1/3}
 }

@@ -347,6 +347,9 @@ export async function handleOffice({body,owner,profile,driver,staffRole,read,wri
       if (!Number.isSafeInteger(amountCents) || amountCents<=0 || amountCents>maxCashCents || amountCents>current.availableCents) {
         return fail('Check the amount available to pay. Payments awaiting confirmation are already reserved.',409)
       }
+      if (body.commissionOnly===true && amountCents>current.commissionWallet.payableCents) {
+        return fail('Your unpaid commission changed. Refresh the driver wallet and check the amount.',409)
+      }
       const last=rides.filter(r=>r.driver?.plate).sort((a,b)=>b.createdAt-a.createdAt)[0]
       payments.unshift({id:ref(),driverHash:owner,plate:last?.driver?.plate ?? 'Unknown',reference:reference.trim(),method,amountCents,status:'pending',createdAt:time})
       result=funds()

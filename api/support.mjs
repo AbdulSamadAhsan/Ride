@@ -30,6 +30,7 @@ function guide(role,question) {
       [/(?:daily|weekly|category|performance) (?:ride )?(?:challenge|reward|target|bonus)|(?:paid )?ride target/i,/weekly challenges/],
       [/\bshifts?\b/i,/plan driver shifts/],
       [/bus (?:driver )?(?:salary|commission|pay)|salary/i,/my bus pay/],
+      [/driver wallet|commission wallet|(?:unpaid|pay|cash ride) (?:my )?commission|(?:negative|minus) (?:wallet|balance)|my wallet (?:is |goes )?(?:negative|minus)|my wallet balance/i,/driver wallet/],
       [/offline (?:sync|trip|ride)|sync.*(?:ride|trip)|trip.*offline|lost connection/i,/trip goes offline/],
     ]:[]),
     [/^(?=.*\b(?:bus|buses|shuttle)\b)(?=.*(?:arriv|track|location|gps|estimate|\beta\b|where|pickup time|map))/i,

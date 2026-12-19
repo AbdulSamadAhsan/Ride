@@ -844,6 +844,7 @@ export function Driver({account, riding, suggested}) {
             </button>
           </div>
           {trip && <p className="dr-profile-locked">Finish this ride before switching vehicles, editing your profile, going offline or signing out.</p>}
+          {auth && <DriverFunds key={'funds-'+auth.token} auth={auth} refreshKey={[trip?.id,checkout?.id,checkout?.fare?.paidAt,history].join('/')}/>}
           {auth && <BusDriver key={'bus-'+auth.token} auth={auth} active={busDuty===true} onChange={refresh}/>}
           {auth && <DriverShifts key={'shifts-'+auth.token} auth={auth}/>}
           {auth && <DriverRewards key={'rewards-'+auth.token} auth={auth}/>}
@@ -852,7 +853,6 @@ export function Driver({account, riding, suggested}) {
           {auth && !trip && !offline && !busDuty && <DriverMatching key={'matching-'+auth.token} auth={auth} driver={profile}/>}
           {auth && <DriverCases key={'cases-'+auth.token} auth={auth}/>}
           {auth && <PassengerReport key={'passengers-'+auth.token} auth={auth}/>}
-          {auth && <DriverFunds key={'funds-'+auth.token} auth={auth} refreshKey={[trip?.id,checkout?.id,checkout?.fare?.paidAt,history].join('/')}/>}
           {editing && !trip && <ProfileEditor driver loginEmail={account.email} value={editing} save={next=>updateProfile(next,editing)} close={()=>setEditing(undefined)}/>}
         </aside>
         <section className="dr-feed" ref={feed} aria-label="Ride requests">

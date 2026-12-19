@@ -1,6 +1,6 @@
 import { tr } from './language.mjs'
 import { useEffect, useRef, useState } from 'react'
-import { Banknote, ChartNoAxesCombined, Check, ChevronRight, Landmark, RefreshCw } from 'lucide-react'
+import { Banknote, ChartNoAxesCombined, Check, ChevronRight, Landmark, RefreshCw, Wallet } from 'lucide-react'
 import { maxCashCents, parseCashCents } from '../shared/totals.mjs'
 import { dispatch, newToken } from './dispatch.js'
 import { money } from './Earnings.jsx'
@@ -17,6 +17,7 @@ const balanceName = (value)=>value<0 ? 'Roam owes you' : 'Due to Roam'
 const periodLabel = (period,weekly)=>weekly
   ? week.formatRange(period.start,period.start + 6 * 86_400_000) : month.format(period.start)
 const minus = (cents)=> (cents ? '−' : '')+money(cents)
+const signed = cents => (cents<0?'−':cents>0?'+':'')+money(Math.abs(cents))
 const errorMessage = (err)=>err instanceof Error ? err.message : 'Check your connection and try again.'
 
 function Statement({periods,weekly}) {
@@ -53,7 +54,7 @@ function Statement({periods,weekly}) {
 
 export {Statement as PeriodStatement}
 
-function PaymentForm({limit,submit,busy}) {
+function PaymentForm({limit,submit,busy,commission=false}) {
   const [amount,setAmount] = useState((limit/100).toFixed(2))
   const [method,setMethod] = useState('transfer')
   const [reference,setReference] = useState('')
@@ -68,7 +69,7 @@ function PaymentForm({limit,submit,busy}) {
       await submit(cents,method,reference.trim())
     } catch (reason) {setError(errorMessage(reason))}
   }}>
-    <h3>Pay company</h3>
+    <h3>{commission?tr('Commission payment'):'Pay company'}</h3>
     <p>Pay your fleet directly, then submit your receipt or transfer reference here. Roam records the payment after the fleet verifies it.</p>
     <div role="group" aria-label="Payment method" className="funds-method">
       {(['transfer','cash']).map(type=>
@@ -92,6 +93,49 @@ function PaymentForm({limit,submit,busy}) {
       {busy ? 'Submitting…' : 'Submit for confirmation'}
     </button>
   </form>
+}
+
+function CommissionWallet({wallet,submit,busy,company}) {
+  const [paying,setPaying]=useState(false)
+  const [submitted,setSubmitted]=useState(false)
+  const {balanceCents,chargedCents,settledCents,pendingCents,payableCents,activity}=wallet
+  return <>
+    <div className={'funds-amount wallet-total'+(balanceCents<0?' outstanding':'')} aria-live="polite">
+      <span><Wallet size={18} aria-hidden/>{tr('Driver wallet')}</span>
+      <strong dir="ltr">{signed(balanceCents)}</strong>
+      <small>{tr(balanceCents<0?'Unpaid commission on cash rides':'No unpaid cash ride commission')}</small>
+    </div>
+    <dl className="funds-list">
+      <div><dt>{tr('Cash ride commission')}</dt><dd dir="ltr">{minus(chargedCents)}</dd></div>
+      <div><dt>{tr('Credits and confirmed payments')}</dt><dd dir="ltr">{signed(settledCents)}</dd></div>
+      <div><dt>{tr('Wallet balance')}</dt><dd dir="ltr">{signed(balanceCents)}</dd></div>
+    </dl>
+    <p>{tr('This commission is already included in your company balance. Rider wallet credits and confirmed payments cover commission first.')}</p>
+    {pendingCents>0&&<p role="status" className="funds-left">
+      {tr(submitted?'Submitted for confirmation':'Awaiting confirmation')}<b>{money(pendingCents)}</b>
+    </p>}
+    {payableCents>0&&(paying?<PaymentForm commission limit={Math.min(maxCashCents,payableCents)} busy={busy}
+      submit={async(amountCents,method,reference)=>{
+        await submit({action:'payCompany',commissionOnly:true,amountCents,method,reference})
+        setPaying(false)
+        setSubmitted(true)
+      }}/>:
+      <button type="button" className="primary wallet-pay" disabled={busy} onClick={()=>setPaying(true)}>{tr('Pay commission')}</button>)}
+    <button type="button" className="wallet-company" disabled={busy} onClick={company}>
+      {tr('Company balance and payments')}<ChevronRight size={16} aria-hidden/>
+    </button>
+    {activity.length>0&&<section className="funds-history wallet-activity">
+      <h3>{tr('Recent wallet activity')}</h3>
+      {activity.map(({at,kind,rideId,feeCents,changeCents,balanceCents:after},index)=><div key={rideId??at+'-'+index}>
+        <div><b>{tr(kind==='payment'?'Payment confirmed':feeCents?'Cash ride':'Ride credit')}
+          {rideId&&' #'+rideId.slice(0,8).toUpperCase()}</b>
+          <strong dir="ltr" className={changeCents<0?'debit':'credit'}>{signed(changeCents)}</strong></div>
+        {feeCents>0&&<small>{tr('Commission')} {money(feeCents)}
+          {feeCents+changeCents>0&&' · '+tr('Credit applied')+' '+money(feeCents+changeCents)}</small>}
+        <small>{dateStamp(at)} · {tr('Balance')} <bdi dir="ltr">{signed(after)}</bdi></small>
+      </div>)}
+    </section>}
+  </>
 }
 
 function PayoutForm({limit,busy,submit}) {
@@ -200,14 +244,14 @@ function Dashboard({auth:{key,token},refreshKey}) {
     read()
     document.addEventListener('visibilitychange',read)
     window.addEventListener('online',read)
-    const timer = pending ? window.setInterval(read,opened ? 30000 : 90000) : undefined
+    const timer = pending || view==='wallet' ? window.setInterval(read,opened ? 30000 : 90000) : undefined
     return ()=>{
       ++version.current
       clearInterval(timer)
       document.removeEventListener('visibilitychange',read)
       window.removeEventListener('online',read)
     }
-  },[key,token,refreshKey,opened,pending,busy,refresh])
+  },[key,token,refreshKey,view,pending,busy,refresh])
 
   async function submit(entry) {
     if (busy) return
@@ -220,8 +264,15 @@ function Dashboard({auth:{key,token},refreshKey}) {
     } finally {setBusy(false)}
   }
   const warning = error && <div role="alert" className="error">{error} <button type="button" className="text-link" onClick={()=>retry(n=>n+1)}>Retry</button></div>
+  const wallet=funds?.commissionWallet
   return <section className="driver-funds" aria-label="Driver earnings and payments">
     {funds ? <>
+      {wallet&&<button type="button" className="funds-wallet" aria-haspopup="dialog" onClick={()=>setView('wallet')}>
+        <Wallet size={20} aria-hidden/>
+        <span>{tr('Driver wallet')}<small>{tr('Cash ride commission')}</small></span>
+        <strong dir="ltr" className={wallet.balanceCents<0?'debit':''}>{signed(wallet.balanceCents)}</strong>
+        <ChevronRight size={16} aria-hidden/>
+      </button>}
       <button className="funds-overview" aria-haspopup="dialog" onClick={()=>setView('weeks')}>
         <span><ChartNoAxesCombined size={18}/>Net earnings<ChevronRight size={17}/></span>
         <span className="funds-stats">
@@ -240,15 +291,16 @@ function Dashboard({auth:{key,token},refreshKey}) {
       </button>}
     </> : !error && <div role="status">Loading earnings…</div>}
     {!view && warning}
-    {view && funds && <Modal title={view==='pass'?'Driver pass':'Earnings & payments'} close={()=>{if (!busy) setView(undefined)}}>
+    {view && funds && <Modal title={view==='pass'?'Driver pass':tr('Earnings & payments')} close={()=>{if (!busy) setView(undefined)}}>
       <div className="funds-sheet">
         {view!=='pass'&&<div className="funds-switch" role="group" aria-label="Earnings view">
-          {(['weeks','months','company']).map(id=><button key={id} aria-pressed={view===id} disabled={busy} onClick={()=>setView(id)}>
-            {{weeks:'Weekly',months:'Monthly',company:'Company'}[id]}
+          {(wallet?['weeks','months','wallet','company']:['weeks','months','company']).map(id=><button key={id} aria-pressed={view===id} disabled={busy} onClick={()=>setView(id)}>
+            {tr({weeks:'Weekly',months:'Monthly',wallet:'Wallet',company:'Company'}[id])}
           </button>)}
         </div>}
         {warning}
         {view==='pass'?<DriverPass pass={funds.driverPass} busy={busy} submit={submit}/>:
+          view==='wallet' && wallet ? <CommissionWallet wallet={wallet} submit={submit} busy={busy} company={()=>setView('company')}/>:
           view==='company' ? <Company funds={funds} busy={busy}
           submit={(amountCents,method,reference)=>submit({action:'payCompany',amountCents,method,reference})}
           payout={(amountCents,requestId)=>submit({action:'requestPayout',amountCents,requestId})}/> :
