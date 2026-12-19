@@ -25,6 +25,7 @@ function guide(role,question) {
   const choices = [
     [/no[ -]?show|passenger (?:never arrived|did(n’t|n't| not) show)/i,/passenger no-show/],
     ...(role==='driver'?[
+      [/withdraw|cash[ -]?out|(?:reward|wallet|bonus).*(?:easypaisa|jazzcash|bank transfer)|(?:easypaisa|jazzcash|bank transfer).*(?:reward|bonus)/i,/withdraw my driver rewards/],
       [/report (?:a |the |my |an )?(?:passenger|rider|customer)|passenger reports?|problematic passenger/i,/report a passenger/],
       [/\b(?:tolls?|parking|reimbursement)\b/i,/claim tolls and parking/],
       [/(?:daily|weekly|category|performance) (?:ride )?(?:challenge|reward|target|bonus)|(?:paid )?ride target/i,/weekly challenges/],

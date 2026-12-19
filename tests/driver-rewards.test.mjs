@@ -555,3 +555,377 @@ test('old automatic approvals must be reviewed while old paid rewards keep their
   await checkWallet(f,0,0,paid.amountCents+daily.amountCents)
   assert.deepEqual(f.office().driverRewardItems.find(i=>i.id===paid.id),before.driverRewardItems[0])
 })
+
+const destination={method:'easypaisa',accountTitle:'Payment Recipient',accountNumber:'03001234567'}
+const bank={method:'bank',bankName:'Example Bank',accountNumber:'123456789012'}
+const rejected={decision:'rejected',note:'Transfer was unsuccessful.'}
+const maskCheck=data=>assert.doesNotMatch(JSON.stringify(data),
+  /Payment Recipient|03001234567|03111234890|123456789012|PK91TEST0000000000007777|"(?:accountNumber|accountTitle|requestId)":/)
+
+async function withdrawalFixture() {
+  const f=setup()
+  await f.saveCategory()
+  await f.save({target:1})
+  const ride=f.paid(0,f.now(),{earnings:{feeCents:1500,netCents:6500}})
+  ride.fare.walletPaidCents=6000 // Cash collected exactly covers the driver's net earnings.
+  assert.equal((await f.dispatch('driverFunds')).data.balanceCents,0)
+  const claim=(await f.claimCategory()).data.items[0]
+  assert.equal((await f.reviewReward(claim)).status,200)
+  const wallet=async(token=f.a)=>{
+    const {data}=await f.dispatch('driverFunds',{token})
+    const rewards=await f.dispatch('driverRewards',{token})
+    assert.deepEqual(data.rewardWallet,rewards.data.rewardWallet)
+    maskCheck([data,rewards.data])
+    const view=data.rewardWallet
+    assert.equal(view.balanceCents,view.availableCents+view.reservedCents)
+    return view
+  }
+  const withdraw=async(amountCents,fields={})=>{
+    const reply=await f.dispatch('requestRewardWithdrawal',{requestId:hex(),amountCents,...destination,...fields})
+    maskCheck(reply)
+    return reply
+  }
+  const reviewWithdrawal=({id,amountCents,status},fields={})=>f.admin('reviewRewardWithdrawal',
+    {id,amountCents,expectedStatus:status,decision:'approved',expectedOffsetCents:0,...fields})
+  const payWithdrawal=({id,amountCents},fields={})=>f.admin('payRewardWithdrawal',
+    {id,amountCents,verified:true,reference:'REWARD-701',...fields})
+  const details=(id,fields={})=>f.admin('rewardWithdrawalDetails',{id,...fields})
+  return {...f,claimItem:claim,ride,wallet,withdraw,reviewWithdrawal,payWithdrawal,details}
+}
+
+test('reward withdrawals accept Pakistani payout methods and reveal unmasked details only to the owner for open requests',async()=>{
+  for (const input of [destination,{method:'jazzcash',accountNumber:'03111234890'},bank,
+    {...bank,accountNumber:'PK91TEST0000000000007777'}]) {
+    const f=await withdrawalFixture()
+    const requested=await f.withdraw(2000,{...input,status:'paid',driverHash:f.otherHash})
+    assert.equal(requested.status,200)
+    const view=await f.wallet()
+    const [item]=view.withdrawals
+    assert.equal(item.status,'pending')
+    assert.equal(item.method,input.method)
+    assert.equal(item.accountLast4,input.accountNumber.slice(-4))
+    assert.equal((await f.wallet(f.b)).withdrawals.length,0)
+    const admin=await f.admin()
+    maskCheck(admin)
+    assert.equal(admin.data.withdrawals[0].id,item.id)
+    assert.equal(admin.data.withdrawals[0].accountLast4,item.accountLast4)
+    assert.equal((await f.details(item.id,{key:f.staffKey})).status,403)
+    assert.equal((await f.dispatch('rewardWithdrawalDetails',{id:item.id})).status,401)
+    for (const status of ['pending','approved']) {
+      const {data:{withdrawal}}=await f.details(item.id)
+      assert.equal(withdrawal.status,status)
+      assert.equal(withdrawal.accountTitle,destination.accountTitle)
+      assert.equal(withdrawal.accountNumber,input.accountNumber)
+      if(input.method==='bank')assert.equal(withdrawal.bankName,input.bankName)
+      if(status==='pending')assert.equal((await f.reviewWithdrawal(item)).status,200)
+    }
+    assert.equal((await f.payWithdrawal(item)).status,200)
+    assert.ok((await f.details(item.id)).status>=400)
+    const [paid]=(await f.wallet()).withdrawals
+    assert.equal(paid.status,'paid')
+    assert.equal(paid.accountLast4,item.accountLast4)
+    maskCheck([await f.admin(),f.office().audit])
+    assert.equal(f.office().rewardWithdrawals[0].destination,undefined)
+  }
+})
+
+test('reward withdrawals reject malformed details and cannot spend unapproved rewards or expense claims',async()=>{
+  const f=await withdrawalFixture()
+  await f.claim()
+  const expense=(await f.submit(f.ride)).data.items[0]
+  await f.review(expense)
+  const before=await f.wallet()
+  assert.equal(before.availableCents,daily.amountCents)
+  assert.equal(before.pendingCents,plan.amountCents)
+  for (const amount of [0,-1,1.1,'100',null,daily.amountCents+1])
+    assert.ok((await f.withdraw(amount)).status>=400)
+  for (const fields of [{requestId:'abc'},{requestId:'g'.repeat(64)},{method:'cash'},{method:''},
+    {accountTitle:' '},{accountTitle:'a'},{accountTitle:'x'.repeat(81)},{accountNumber:'12345'},
+    {method:'jazzcash',accountNumber:'+441234567890'},{...bank,bankName:''},{...bank,bankName:'a'},
+    {...bank,bankName:'x'.repeat(81)},{...bank,accountNumber:'12345'},{...bank,accountNumber:'0'.repeat(25)},
+    {...bank,accountNumber:'PK90TEST0000000000007777'}])assert.ok((await f.withdraw(123,fields)).status>=400)
+  assert.equal((await f.withdraw(20,{key:f.adminKey})).status,401)
+  assert.ok((await f.withdraw(20,{token:f.b})).status>=400)
+  assert.equal((await f.admin('requestRewardWithdrawal')).status,400)
+  f.state.suspended=true
+  assert.equal((await f.withdraw(123)).status,403)
+  f.state.suspended=false
+  f.state.busOnly=true
+  assert.equal((await f.withdraw(123)).status,403)
+  f.state.busOnly=false
+  assert.deepEqual(await f.wallet(),before)
+})
+
+test('a reward withdrawal holds the oldest approvals first and preserves a partial remainder for direct payment',async()=>{
+  const f=await withdrawalFixture()
+  f.time(f.now()+1)
+  const fleet=(await f.claim()).data.items.find(i=>i.kind==='weekly')
+  await f.reviewReward(fleet)
+  const {rewardWallet:before,...company}=(await f.dispatch('driverFunds')).data
+  const total=daily.amountCents+plan.amountCents
+  const amount=daily.amountCents+400
+  assert.equal(before.availableCents,total)
+  const result=await f.withdraw(amount)
+  const [item]=result.data.rewardWallet.withdrawals
+  for (const status of ['pending','approved']) {
+    const held=await f.wallet()
+    assert.equal(held.withdrawals[0].status,status)
+    assert.equal(held.balanceCents,total)
+    assert.equal(held.reservedCents,amount)
+    assert.equal(held.items.find(i=>i.id===f.claimItem.id).reservedCents,daily.amountCents)
+    assert.equal(held.items.find(i=>i.id===fleet.id).reservedCents,400)
+    assert.equal((await f.pay(f.claimItem)).status,409)
+    assert.equal((await f.pay(fleet)).status,409)
+    assert.equal((await f.pay(fleet,'DIRECT-002',{amountCents:total-amount})).status,409)
+    if(status==='pending')assert.equal((await f.reviewWithdrawal(item)).status,200)
+  }
+  assert.equal((await f.payWithdrawal(item)).status,200)
+  const partial=await f.wallet()
+  assert.equal(partial.reservedCents,0)
+  assert.equal(partial.availableCents,total-amount)
+  assert.equal(partial.paidCents,amount)
+  assert.equal(partial.items.find(i=>i.id===f.claimItem.id).status,'paid')
+  const remaining=partial.items.find(i=>i.id===fleet.id)
+  assert.equal(remaining.status,'approved')
+  assert.equal(remaining.remainingCents,total-amount)
+  assert.equal((await f.pay(fleet)).status,409)
+  assert.equal((await f.pay(fleet,'reward/701',{amountCents:total-amount})).status,409)
+  assert.equal((await f.pay(fleet,'DIRECT-003',{amountCents:total-amount})).status,200)
+  const {rewardWallet:after,...finalCompany}=(await f.dispatch('driverFunds')).data
+  assert.equal(after.paidCents,total)
+  assert.equal(after.balanceCents,0)
+  assert.deepEqual(finalCompany,company)
+  assert.ok(bankReferenceUsed(f.office(),'reward.701'))
+  assert.ok(cashReferenceUsed(f.office(),'direct/003'))
+  assert.equal((await f.claim()).status,409)
+  assert.equal((await f.claimCategory()).status,409)
+})
+
+test('withdrawal retries and competing reservations cannot double-spend a reward and rejection releases the full hold',async()=>{
+  const f=await withdrawalFixture()
+  const requestId=hex(),amount=daily.amountCents
+  const retry=()=>f.withdraw(amount,{requestId})
+  const pair=await Promise.all([retry(),retry()])
+  assert.equal(pair[0].status,200)
+  assert.equal(pair[1].status,200)
+  const held=await f.wallet()
+  assert.equal(held.withdrawals.length,1)
+  assert.equal(held.availableCents,0)
+  const [pending]=held.withdrawals
+  assert.equal((await f.withdraw(1,{requestId})).status,409)
+  assert.equal((await f.withdraw(amount,{requestId,method:'jazzcash'})).status,409)
+  assert.equal((await f.reviewWithdrawal(pending,{key:f.staffKey})).status,403)
+  assert.equal((await f.reviewWithdrawal(pending,{amountCents:1})).status,409)
+  assert.equal((await f.reviewWithdrawal(pending,{expectedOffsetCents:1})).status,409)
+  assert.ok((await f.reviewWithdrawal(pending,{expectedOffsetCents:undefined})).status>=400)
+  assert.ok((await f.reviewWithdrawal(pending,{...rejected,note:'No'})).status>=400)
+  assert.equal((await f.payWithdrawal(pending)).status,409)
+  assert.equal((await f.reviewWithdrawal(pending,rejected)).status,200)
+  assert.ok((await f.details(pending.id)).status>=400)
+  assert.equal((await f.reviewWithdrawal(pending)).status,409)
+  assert.equal((await f.payWithdrawal(pending)).status,409)
+  await retry()
+  const released=await f.wallet()
+  assert.equal(released.withdrawals.length,1)
+  assert.equal(released.withdrawals[0].status,'rejected')
+  assert.equal(released.availableCents,amount)
+  const competing=await Promise.all([f.withdraw(amount),f.withdraw(amount)])
+  assert.deepEqual(competing.map(r=>r.status).sort(),[200,409])
+  const next=(await f.wallet()).withdrawals.find(i=>i.status==='pending')
+  assert.equal((await f.reviewWithdrawal(next)).status,200)
+  assert.equal((await f.reviewWithdrawal(next,rejected)).status,409)
+  assert.equal((await f.reviewWithdrawal(next,{...rejected,expectedStatus:'approved'})).status,200)
+  assert.equal((await f.wallet()).availableCents,amount)
+  assert.equal((await f.pay(f.claimItem)).status,200)
+  await checkWallet(f,0,0,amount)
+})
+
+test('only the owner can verify a reward transfer and only a unique payment can settle an approved withdrawal',async()=>{
+  const f=await withdrawalFixture()
+  const amount=daily.amountCents
+  const [item]=(await f.withdraw(amount,{...bank})).data.rewardWallet.withdrawals
+  const approvals=await Promise.all([f.reviewWithdrawal(item),f.reviewWithdrawal(item)])
+  assert.deepEqual(approvals.map(r=>r.status).sort(),[200,409])
+  f.office().busPayroll=[{payments:[{reference:'BUS/PAY'}]}]
+  f.office().topUps=[{method:'bank',status:'confirmed',reference:'BANK.0101'}]
+  assert.equal((await f.payWithdrawal(item,{key:f.staffKey})).status,403)
+  for (const fields of [{amountCents:1},{verified:false},{verified:undefined},{reference:''},
+    {reference:'03001234567'},{reference:bank.accountNumber},{reference:'BUS_PAY'},{reference:'bank/0101'}])
+    assert.ok((await f.payWithdrawal(item,fields)).status>=400)
+  assert.equal((await f.wallet()).reservedCents,amount)
+  const results=await Promise.all([f.payWithdrawal(item),f.payWithdrawal(item,{reference:'OTHER-002'})])
+  assert.deepEqual(results.map(r=>r.status).sort(),[200,409])
+  const paid=await f.wallet()
+  assert.equal(paid.balanceCents,0)
+  assert.equal(paid.reservedCents,0)
+  assert.equal(paid.paidCents,amount)
+  assert.equal(paid.withdrawals[0].status,'paid')
+  assert.equal((await f.pay(f.claimItem)).status,409)
+  assert.equal((await f.reviewWithdrawal(item,{...rejected,expectedStatus:'approved'})).status,409)
+  assert.ok((await f.withdraw(amount)).status>=400)
+})
+
+test('a simultaneous direct payment and withdrawal cannot both consume the same approved reward',async()=>{
+  const f=await withdrawalFixture()
+  const amount=daily.amountCents
+  const [request,payment]=await Promise.all([f.withdraw(amount),f.pay(f.claimItem)])
+  assert.deepEqual([request.status,payment.status].sort(),[200,409])
+  const wallet=await f.wallet()
+  assert.equal(wallet.availableCents,0)
+  assert.equal(wallet.reservedCents,request.status===200?amount:0)
+  assert.equal(wallet.paidCents,payment.status===200?amount:0)
+  assert.equal(wallet.withdrawals.length,request.status===200?1:0)
+})
+
+async function previewWithdrawal(f,amountCents,companyDueCents) {
+  const result=await f.withdraw(amountCents)
+  assert.equal(result.status,200)
+  const [row]=result.data.rewardWallet.withdrawals
+  const {data:{withdrawal}}=await f.details(row.id)
+  assert.equal(withdrawal.companyDueCents,companyDueCents)
+  assert.equal(withdrawal.offsetCents,Math.min(companyDueCents,amountCents))
+  assert.equal(withdrawal.transferCents,amountCents-withdrawal.offsetCents)
+  assert.equal((await f.wallet()).offsetCents,0)
+  return row
+}
+
+test('approval alone offsets archived company dues, excluding pending remittances and other drivers',async()=>{
+  const f=await withdrawalFixture()
+  f.paid(0,f.now(),{earnings:{feeCents:1500,netCents:6500}},f.archive)
+  f.paid(0,f.now(),{driverHash:f.otherHash},f.archive)
+  const remittance=await f.dispatch('payCompany',{amountCents:2000,method:'transfer',reference:'DR-001'})
+  assert.equal(remittance.status,200)
+  const [pending]=remittance.data.payments
+  const row=await previewWithdrawal(f,daily.amountCents,4000)
+  assert.equal((await f.dispatch('driverFunds')).data.balanceCents,6000)
+  assert.equal((await f.reviewWithdrawal(row,{expectedOffsetCents:4000})).status,200)
+  const {data:funds}=await f.dispatch('driverFunds')
+  assert.equal(funds.balanceCents,2000)
+  assert.equal(funds.availableCents,0)
+  assert.equal(funds.pendingCents,2000)
+  assert.equal(funds.commissionWallet.balanceCents,0)
+  const wallet=await f.wallet()
+  const [approved]=wallet.withdrawals
+  assert.equal(approved.status,'approved')
+  assert.equal(approved.offsetCents,4000)
+  assert.equal(approved.transferCents,8500)
+  assert.ok(approved.offsetReference)
+  assert.equal(approved.paymentReference,undefined)
+  assert.equal(wallet.offsetCents,4000)
+  assert.equal(wallet.paidCents,0)
+  assert.equal(wallet.balanceCents,8500)
+  assert.equal(wallet.reservedCents,8500)
+  const credit=funds.payments.find(p=>p.method==='reward')
+  assert.equal(credit.status,'confirmed')
+  assert.equal(credit.amountCents,4000)
+  assert.equal(credit.reference,approved.offsetReference)
+  assert.equal((await f.admin('reviewPayment',{id:pending.id,decision:'confirmed',key:f.staffKey})).status,200)
+  assert.equal((await f.payWithdrawal(approved,{reference:credit.reference})).status,409)
+  assert.equal((await f.payWithdrawal(approved)).status,200)
+  const {data:final}=await f.dispatch('driverFunds')
+  assert.equal(final.balanceCents,0)
+  assert.equal(final.confirmedCents,6000)
+  assert.equal(final.rewardWallet.balanceCents,0)
+  assert.equal(final.rewardWallet.offsetCents,4000)
+  assert.equal(final.rewardWallet.paidCents,8500)
+  assert.equal(final.rewardWallet.withdrawals[0].paymentReference,'REWARD-701')
+  assert.equal((await f.dispatch('driverFunds',{token:f.b})).data.balanceCents,6000)
+})
+
+test('full offset is final without a bank transfer, even when the company is owed more',async()=>{
+  const f=await withdrawalFixture()
+  f.paid(0)
+  const row=await previewWithdrawal(f,5000,6000)
+  const approve=()=>f.reviewWithdrawal(row,{expectedOffsetCents:5000})
+  const results=await Promise.all([approve(),approve()])
+  assert.deepEqual(results.map(r=>r.status).sort(),[200,409])
+  const {data:funds}=await f.dispatch('driverFunds')
+  assert.equal(funds.balanceCents,1000)
+  assert.equal(funds.payments.length,1)
+  const wallet=await f.wallet()
+  const [paid]=wallet.withdrawals
+  assert.equal(paid.status,'paid')
+  assert.equal(paid.transferCents,0)
+  assert.equal(paid.offsetCents,5000)
+  assert.equal(paid.offsetReference,funds.payments[0].reference)
+  assert.equal(paid.paymentReference,undefined)
+  assert.equal(wallet.paidCents,0)
+  assert.equal(wallet.offsetCents,5000)
+  assert.equal(wallet.reservedCents,0)
+  assert.equal(wallet.availableCents,7500)
+  assert.equal((await f.payWithdrawal(row)).status,409)
+  assert.equal((await f.details(row.id)).status,409)
+  assert.equal((await f.reviewWithdrawal(row,rejected)).status,409)
+  assert.equal(f.office().rewardWithdrawals[0].destination,undefined)
+})
+
+test('a failed external payment releases only the transfer amount and preserves the company offset',async()=>{
+  const f=await withdrawalFixture()
+  f.paid(0)
+  const row=await previewWithdrawal(f,daily.amountCents,6000)
+  assert.equal((await f.reviewWithdrawal(row,{expectedOffsetCents:6000})).status,200)
+  const [approved]=(await f.wallet()).withdrawals
+  assert.equal((await f.reviewWithdrawal(approved,rejected)).status,200)
+  const released=await f.wallet()
+  assert.equal(released.withdrawals[0].status,'rejected')
+  assert.equal(released.withdrawals[0].offsetReference,approved.offsetReference)
+  assert.equal(released.availableCents,6500)
+  assert.equal(released.reservedCents,0)
+  assert.equal(released.paidCents,0)
+  assert.equal(released.offsetCents,6000)
+  assert.equal((await f.payWithdrawal(approved)).status,409)
+  assert.equal((await f.pay(f.claimItem)).status,409)
+  assert.equal((await f.pay(f.claimItem,'DIRECT-982',{amountCents:6500})).status,200)
+  assert.equal((await f.wallet()).paidCents,6500)
+  assert.equal((await f.dispatch('driverFunds')).data.balanceCents,0)
+})
+
+test('a stale approval must be reviewed again after a new remittance changes the preview',async()=>{
+  const f=await withdrawalFixture()
+  f.paid(0)
+  const row=await previewWithdrawal(f,7500,6000)
+  const cash=await f.dispatch('payCompany',{method:'cash',amountCents:3500,reference:'CASH-005'})
+  assert.equal(cash.status,200)
+  assert.equal((await f.reviewWithdrawal(row,{expectedOffsetCents:6000})).status,409)
+  assert.equal((await f.wallet()).reservedCents,7500)
+  assert.equal(f.office().payments.length,1)
+  const {data:{withdrawal}}=await f.details(row.id)
+  assert.equal(withdrawal.offsetCents,2500)
+  assert.equal(withdrawal.transferCents,5000)
+  assert.equal((await f.reviewWithdrawal(row,{expectedOffsetCents:2500})).status,200)
+  assert.equal((await f.wallet()).offsetCents,2500)
+  assert.equal((await f.wallet()).reservedCents,5000)
+})
+
+test('concurrent company remittance and withdrawal approval cannot both settle the same debt',async()=>{
+  const f=await withdrawalFixture()
+  f.paid(0)
+  const row=await previewWithdrawal(f,7000,6000)
+  const [approval,payment]=await Promise.all([
+    f.reviewWithdrawal(row,{expectedOffsetCents:6000}),
+    f.dispatch('payCompany',{method:'transfer',amountCents:6000,reference:'REMIT-123'}),
+  ])
+  assert.deepEqual([approval.status,payment.status].sort(),[200,409])
+  const {data:funds}=await f.dispatch('driverFunds')
+  assert.equal(funds.payments.length,1)
+  assert.equal(funds.availableCents,0)
+  assert.equal(funds.pendingCents+funds.rewardWallet.offsetCents,6000)
+  assert.equal(funds.balanceCents,payment.status===200?6000:0)
+  assert.equal(funds.rewardWallet.reservedCents,approval.status===200?1000:7000)
+})
+
+test('a negative company balance and its pending driver payout stay separate from rewards',async()=>{
+  const f=await withdrawalFixture()
+  f.paid(0,f.now(),{fare:{totalCents:12500,method:'wallet',walletPaidCents:12500,paidAt:f.now()}})
+  const pending=await f.dispatch('requestPayout',{requestId:hex(16),amountCents:1500})
+  assert.equal(pending.status,200)
+  const row=await previewWithdrawal(f,3000,0)
+  assert.equal((await f.reviewWithdrawal(row)).status,200)
+  assert.equal((await f.payWithdrawal(row)).status,200)
+  const {data:funds}=await f.dispatch('driverFunds')
+  assert.equal(funds.balanceCents,-6500)
+  assert.equal(funds.pendingPayoutCents,1500)
+  assert.equal(funds.payments.length,0)
+  assert.equal(funds.rewardWallet.offsetCents,0)
+  assert.equal(funds.rewardWallet.paidCents,3000)
+})

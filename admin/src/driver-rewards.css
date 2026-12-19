@@ -2,12 +2,20 @@
 .rewards-office .panel-title{flex-wrap:wrap}
 .rewards-office .filters{padding-top:0}
 .rewards-office small,.rewards-form small{display:block;color:var(--muted);font-size:13px;line-height:1.5}
-.rewards-week,.reward-targets{margin-bottom:var(--gap)}
+.rewards-week,.reward-targets,.reward-withdrawals{margin-bottom:var(--gap)}
 .rewards-pending{display:flex;align-items:center;gap:9px;width:100%;margin-bottom:var(--gap);padding:13px 17px;border:1px solid #f0dfaa;border-radius:14px;color:#694800;background:#fff7df;text-align:left;font-size:14px;font-weight:600}
 .rewards-pending b{margin-left:auto;white-space:nowrap}
 .rewards-pending:hover{background:#fff0bf}
-.rewards-week h2,.reward-targets h2{display:flex;align-items:center;gap:10px}
+.rewards-week h2,.reward-targets h2,.reward-withdrawals h2{display:flex;align-items:center;gap:10px}
 .rewards-week h2 svg{color:#9c6b00}
+.reward-withdrawals .panel-title{padding-bottom:9px}
+.reward-withdrawals h2 svg{color:var(--green)}
+.reward-withdrawals .panel-title b{font-size:14px}
+.reward-withdrawals>p{padding:0 23px 17px;color:#545b57;font-size:14px}
+.reward-withdrawals>.secondary{margin:12px 17px}
+.rewards-form .withdrawal-due{flex-shrink:0}
+.rewards-form .withdrawal-account{flex-wrap:wrap;row-gap:4px}
+.rewards-form .withdrawal-account dd{max-width:100%;user-select:all}
 .rewards-plans{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-top:1px solid var(--line)}
 .rewards-plans>div{padding:18px 23px}
 .rewards-plans>div+div{border-left:1px solid var(--line)}
@@ -44,6 +52,7 @@
 .rewards-choice button[aria-pressed=true]{color:white;background:var(--green)}
 .rewards-choice button:last-child[aria-pressed=true]{background:#a6362b}
 @media(max-width:760px){
+  .reward-withdrawals>p{padding-inline:17px}
   .reward-targets{--inset:17px}
   .rewards-item{grid-template-columns:minmax(0,1fr) auto 16px;gap:10px;padding:16px}
   .rewards-item>span:nth-child(2){grid-row:2;grid-column:1/3}

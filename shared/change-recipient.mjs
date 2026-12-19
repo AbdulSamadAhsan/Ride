@@ -19,3 +19,6 @@ export function bankRecipient(value) {
   const expected = 98 - Number(BigInt(digits) % 97n)
   return Number(iban.slice(2, 4)) === expected ? iban : ''
 }
+
+export const withdrawalName=value=>typeof value==='string' && value.trim().length>=2 && value.trim().length<=80 &&
+  /\p{L}/u.test(value) && !/[<>@\p{Cc}\p{Cf}]|https?:\/\/|\d{6}/iu.test(asciiDigits(value)) ? value.trim() : ''

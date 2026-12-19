@@ -17,6 +17,25 @@
 .reward-activity bdi{font-size:15px;font-weight:700}
 .reward-activity .funds-status.approved{background:#dcf5e7;color:#126440}
 .reward-activity .funds-status.paid{background:var(--surface);color:#3f505d}
+.reward-withdrawals>.primary{margin-top:15px}
+.reward-withdrawals>small{display:block;font-size:13px;line-height:1.5;color:var(--muted)}
+.reward-withdrawals>p{margin-bottom:6px}
+.reward-withdrawals h3:focus{outline:none}
+.reward-withdrawals .withdrawal-form .error{color:#ad3129}
+.reward-withdrawals input[aria-invalid=true]{border-color:#ad3129}
+.reward-withdrawals .withdrawal-methods{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.withdrawal-methods button{padding:5px 3px;line-height:1.25;font-size:14px}
+.withdrawal-actions{display:flex;gap:10px;margin-top:8px}
+.withdrawal-actions button{flex:1;border:1px solid var(--line);border-radius:12px;font-weight:650;min-height:46px;font-size:14px}
+.withdrawal-estimate{margin-top:12px;background:#f6f7f8;border-radius:12px;padding:13px}
+.withdrawal-estimate .funds-list{margin:0 0 9px}
+.withdrawal-review .funds-list dt,.withdrawal-estimate .funds-list dt{max-width:55%}
+.withdrawal-review dd{min-width:0;text-align:end}
+.withdrawal-history>div>div:first-child{margin-bottom:7px}
+.withdrawal-history small bdi{font:inherit}
+@media(max-width:360px){
+  .reward-withdrawals .withdrawal-methods button{font-size:13px}
+}
 .company-commission{background:#f6f7f8;border-radius:12px;padding:12px;margin:12px 0}
 .company-commission summary{cursor:pointer;line-height:1.4;font-weight:700}
 .commission-activity .debit{color:#a12d1f}

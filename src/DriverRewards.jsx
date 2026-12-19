@@ -4,6 +4,8 @@ import { parseCashCents } from '../shared/totals.mjs'
 import { dispatch } from './dispatch.js'
 import { money } from './Earnings.jsx'
 import { Modal } from './Shared.jsx'
+import { RewardAllocation } from './RewardWithdrawals.jsx'
+import { tr } from './language.mjs'
 import { dateStamp, pakistanFormat } from './time.js'
 import './driver-rewards.css'
 
@@ -137,11 +139,12 @@ function History({items}) {
         item.kind==='category'?<small>{periodDates(item)} · {paidRides(item)}</small>:
         <small>Week of {dates.format(item.weekStart)}</small>}
       <small>Submitted {dateStamp(item.createdAt)}</small>
+      {reward(item)&&<RewardAllocation item={item}/>}
       {item.note&&<small>Your note · {item.note}</small>}
       {item.legacyReview&&<small>This earlier claim needs admin approval before it can enter your wallet.</small>}
       {reward(item)&&item.reviewedAt&&item.status!=='rejected'&&<small>Approved {dateStamp(item.reviewedAt)}</small>}
       {item.reviewNote&&<small>{item.status==='rejected'?'Reason':'Fleet note'} · {item.reviewNote}</small>}
-      {item.paidAt&&<small>Paid {dateStamp(item.paidAt)} · {item.paymentReference}</small>}
+      {item.paidAt&&<small>Paid {dateStamp(item.paidAt)}{item.paymentReference&&<> · <bdi>{item.paymentReference}</bdi></>}</small>}
     </article>)}
   </section>
 }
@@ -188,13 +191,13 @@ function RewardsSheet({auth:{key,token},close,onOpenWallet,onRewardsChange}) {
           disabled={busy} aria-pressed={!!i===expenses} onClick={()=>{showExpenses(!!i);setMessage('');if(feed)setError('')}}>{label}</button>)}
       </div>
       {feed?<p>{expenses?'Your fleet pays approved expenses separately. Your Roam balance and rider fares stay unchanged.':
-        'After admin approval, each challenge reward stays in your driver wallet until the admin records payment.'}</p>:
+        tr('After admin approval, you can withdraw challenge rewards from your driver wallet. Approved withdrawals cover outstanding company dues first.')}</p>:
         busy&&<p role="status">Loading challenges and expenses…</p>}
       {!expenses&&result}
       {feed&&(expenses?<ExpenseForm rides={feed.rides} items={feed.items} busy={busy} submit={submit}/>:<>
         {onOpenWallet&&<button className="drv-wallet-link" type="button" aria-haspopup="dialog" disabled={busy}
           onClick={()=>{close();onOpenWallet()}}>
-          <Wallet size={17} aria-hidden/>View driver wallet<ChevronRight size={16} aria-hidden/>
+          <Wallet size={17} aria-hidden/>{tr('View driver wallet')}<ChevronRight size={16} aria-hidden/>
         </button>}
         {goals.length>0&&<CategoryChallenges goals={goals} items={feed.items} now={feed.now} busy={busy} submit={submit}/>}
         {categoryRewards&&(feed.challenges.length>0||feed.next.enabled)&&<h3>Fleet weekly challenge</h3>}

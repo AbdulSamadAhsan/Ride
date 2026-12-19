@@ -4,6 +4,7 @@ import { parseCashCents } from '../../shared/totals.mjs'
 import { AccessError, driverRewards } from './client.js'
 import { CategoryEditor, CategoryTargets, categoryTargetTitle } from './CategoryChallenges.jsx'
 import { Dialog } from './Dialog.jsx'
+import { RewardWithdrawals, WithdrawalReview, withdrawalTitle } from './RewardWithdrawals.jsx'
 import { matches, money, ref, shortDay, stamp, time } from './model.js'
 import './driver-rewards.css'
 
@@ -13,8 +14,12 @@ const tones={pending:'pending',approved:'accepted',paid:'confirmed',rejected:'re
 const priority={pending:0,approved:1,paid:2,rejected:2}
 const driver=item=>item.driverName+' · '+ref(item.driverId)
 const challenge=item=>item.kind==='weekly'||item.kind==='category'
+const reserved=item=>challenge(item)&&item.status==='approved'&&item.reservedCents>0
+const unpaid=item=>challenge(item)&&item.status==='approved'?(item.remainingCents??item.amountCents):item.amountCents
 const claimStatus=item=>item.status!=='approved'?statuses[item.status]:challenge(item)?'In wallet':'To pay'
 function reviewTitle(item) {
+  if(item.withdrawal)return withdrawalTitle(item.withdrawal)
+  if(reserved(item))return 'Challenge reward'
   if(item.status==='pending')return challenge(item)?'Review challenge reward':'Review expense'
   return item.status==='approved'?'Record payment':statuses[item.status]+' claim'
 }
@@ -83,6 +88,9 @@ function RewardReview({item,busy,save}) {
   const [receipt,setReceipt]=useState('')
   const {id,status,amountCents}=item
   const reward=challenge(item)
+  const due=unpaid(item)
+  const offset=item.offsetCents??0
+  const paidToDriver=amountCents-offset-(status==='paid'?0:due)
   async function handle(e) {
     e.preventDefault()
     if(status==='pending'){
@@ -92,8 +100,8 @@ function RewardReview({item,busy,save}) {
         : (reject?'Expense rejected.':'Expense approved for separate payment.')
       await save({action,id,amountCents,decision:reject?'rejected':'approved',note:note.trim()},message)
     }
-    if(status==='approved')await save({action:'payDriverReward',id,amountCents,reference:receipt.trim()},
-      'Recorded payment of '+money(amountCents)+' to '+item.driverName+'.'+(reward?' Reduced the driver wallet by the same amount.':''))
+    if(status==='approved'&&!reserved(item)&&due>0)await save({action:'payDriverReward',id,amountCents:due,reference:receipt.trim()},
+      'Recorded payment of '+money(due)+' to '+item.driverName+'.'+(reward?' Reduced the driver wallet by the same amount.':''))
   }
   return <div className="rewards-form">
     <h3>{driver(item)}</h3>
@@ -103,6 +111,9 @@ function RewardReview({item,busy,save}) {
     </div>}
     <dl className="facts">
       <div><dt>{title(item)}</dt><dd>{money(amountCents)}</dd></div>
+      {offset>0&&<div><dt>Applied to Roam</dt><dd>{money(offset)}</dd></div>}
+      {paidToDriver>0&&(offset>0||due<amountCents)&&<div><dt>Paid to driver</dt><dd>{money(paidToDriver)}</dd></div>}
+      {due<amountCents&&<div><dt>Remaining in wallet</dt><dd>{money(due)}</dd></div>}
       <div><dt>Submitted</dt><dd>{stamp(item.createdAt)}</dd></div>
       {item.plate&&<div><dt>Vehicle</dt><dd>{item.plate}</dd></div>}
       {item.reference&&<div><dt>Receipt</dt><dd>{item.reference}</dd></div>}
@@ -133,15 +144,18 @@ function RewardReview({item,busy,save}) {
         {busy?'Saving…':reject?(reward?'Reject reward':'Reject expense'):'Approve '+money(amountCents)}
       </button>
     </form>}
-    {status==='approved'&&<form autoComplete="off" onSubmit={handle}>
-      <p>Pay {money(amountCents)} directly to {item.driverName} first. {reward?
-        'Recording the payment removes this reward from the driver wallet and keeps it in payment history.':
+    {reserved(item)&&<div className="reward-warning"><CircleAlert size={17} aria-hidden/>
+      <span>{money(item.reservedCents)} is on hold for withdrawal. Direct payment is unavailable until you resolve the request in Reward withdrawals.</span>
+    </div>}
+    {status==='approved'&&!reserved(item)&&due>0&&<form autoComplete="off" onSubmit={handle}>
+      <p>Pay {money(due)} directly to {item.driverName} first. {reward?
+        'Recording the payment deducts that amount from the driver wallet and keeps it in payment history.':
         'This records your payment outside Roam.'}</p>
       <label>Payment reference<input required minLength={3} maxLength={48} value={receipt} disabled={busy}
         placeholder="e.g. PAY-3207" onChange={e=>setReceipt(e.target.value)}/></label>
       <small>Use letters, digits, dots, hyphens, underscores or slashes. Omit personal and bank details.</small>
       <button type="submit" className="primary" disabled={busy||receipt.trim().length<3}>
-        {busy?'Saving…':'Record payment of '+money(amountCents)}
+        {busy?'Saving…':'Record payment of '+money(due)}
       </button>
     </form>}
   </div>
@@ -169,7 +183,11 @@ function Claims({items,select}) {
     {shown.map(item=><button key={item.id} className="rewards-item" type="button" onClick={()=>select(item)} aria-haspopup="dialog">
       <span><b>{item.driverName}</b><small>{ref(item.driverId)}{item.plate?' · '+item.plate:''}</small></span>
       <span>{title(item)}<small>{stamp(item.createdAt)}</small></span>
-      <b>{money(item.amountCents)}</b>
+      <b>{money(unpaid(item))}
+        {unpaid(item)<item.amountCents&&<small>Remaining</small>}
+        {item.offsetCents>0&&<small>{money(item.offsetCents)} to Roam</small>}
+        {reserved(item)&&<small>{money(item.reservedCents)} on hold</small>}
+      </b>
       <span className={'status s-'+tones[item.status]}>{claimStatus(item)}</span>
       <ChevronRight size={17}/>
     </button>)}
@@ -222,7 +240,7 @@ export default function DriverRewards({access,logout}) {
   const pending=feed?.items.filter(i=>challenge(i)&&i.status==='pending')??[]
   return <div className="rewards-office">
     <header className="heading">
-      <div><h1>Driver rewards</h1><p>Set targets, approve wallet rewards and review driver expenses.</p></div>
+      <div><h1>Driver rewards</h1><p>Set targets, approve wallet rewards and manage withdrawals and expenses.</p></div>
       <div className="sync">
         {feed&&<span className={error?'stale':''}>{error?'Last update':'Updated'} {time(feed.now)} PKT</span>}
         <button className="icon" type="button" aria-label="Refresh rewards" disabled={busy} onClick={()=>send()}>
@@ -240,6 +258,7 @@ export default function DriverRewards({access,logout}) {
         <span>{pending.length} challenge {pending.length===1?'reward':'rewards'} awaiting approval</span>
         <b>Review next</b><ChevronRight size={16} aria-hidden/>
       </button>}
+      <RewardWithdrawals items={feed.withdrawals} busy={busy} select={select}/>
       <section className="panel rewards-week">
         <div className="panel-title">
           <h2><Trophy size={19}/>Weekly challenge</h2>
@@ -256,7 +275,8 @@ export default function DriverRewards({access,logout}) {
       <Claims items={feed.items} select={select}/>
     </>}
     {active&&<Dialog busy={busy} close={()=>select(undefined)} title={active.plan?categoryTargetTitle(active):editor?'Weekly challenge':reviewTitle(active)}>
-      {active.plan?<CategoryEditor feed={feed} selection={active} busy={busy} save={send}/>:
+      {active.withdrawal?<WithdrawalReview item={active.withdrawal} access={access} logout={logout} busy={busy} save={send}/>:
+        active.plan?<CategoryEditor feed={feed} selection={active} busy={busy} save={send}/>:
         editor?<ChallengeEditor feed={feed} busy={busy} save={send}/>:<RewardReview item={active} busy={busy} save={send}/>}
       {error&&<p role="alert" className="form-error">{error}</p>}
     </Dialog>}

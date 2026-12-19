@@ -12,6 +12,9 @@ const operations={
   saveCategoryChallenge:['vehicle','period','periodStart','revision','catalogRevision','enabled','target','amountCents'],
   reviewDriverExpense:['id','decision','amountCents','note'],reviewDriverReward:['id','decision','amountCents','note'],
   payDriverReward:['id','amountCents','reference'],
+  rewardWithdrawalDetails:['id'],
+  reviewRewardWithdrawal:['id','decision','amountCents','note','expectedStatus','expectedOffsetCents'],
+  payRewardWithdrawal:['id','amountCents','reference','verified'],
   adminIncidents:[],viewIncidentPhoto:['id','index'],reviewIncident:['id','decision','note'],
 }
 const securityActions=['adminTeam','createStaff','revokeStaff','staffQueue','adminSecurity','startAdminTotp','confirmAdminTotp','disableAdminTotp','changeAdminPassword']

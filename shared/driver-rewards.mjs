@@ -4,9 +4,10 @@ import {fleetDriverId,label} from './driver-safety.mjs'
 import {asciiDigits} from './phone.mjs'
 import {bankReferenceUsed,cashReferenceUsed} from './top-ups.mjs'
 import {categoryProgress,categorySettings,saveCategoryChallenge} from './category-challenges.mjs'
+import {challenge,reviewState,remaining,withdrawalView,requestWithdrawal,manageWithdrawal} from './reward-withdrawals.mjs'
 
-export const driverRewardActions=['driverRewards','submitDriverExpense','claimWeeklyReward','claimCategoryReward']
-export const adminRewardActions=['adminRewards','saveWeeklyChallenge','saveCategoryChallenge','reviewDriverExpense','reviewDriverReward','payDriverReward']
+export const driverRewardActions=['driverRewards','requestRewardWithdrawal','submitDriverExpense','claimWeeklyReward','claimCategoryReward']
+export const adminRewardActions=['adminRewards','saveWeeklyChallenge','saveCategoryChallenge','reviewDriverExpense','reviewDriverReward','payDriverReward','rewardWithdrawalDetails','reviewRewardWithdrawal','payRewardWithdrawal']
 const day=86400000, week=7*day
 const disabled={enabled:false,target:0,minRating:0,amountCents:0}
 const validAmount=n=>Number.isSafeInteger(n) && n>0 && n<=10_000_000
@@ -117,19 +118,13 @@ function submit(book,body,identity,rides,items,time,catalog) {
   entries.unshift(item)
 }
 
-const challenge=item=>item.kind==='weekly' || item.kind==='category'
-// Older challenges skipped review. Present them for approval without rewriting
-// the stored claim on a read. Paid rewards and expense approvals stay final.
-function reviewState(item) {
-  return challenge(item) && item.status==='approved' && !Number.isSafeInteger(item.reviewedAt)
-    ? 'pending' : item.status
-}
-
 function review(book,body,time) {
   const {id,amountCents,decision,note='',reference}=body
   const item=book.driverRewardItems?.find(i=>i.id===id)
   if (!item)return {error:'This record is unavailable.',status:404}
-  if (amountCents!==item.amountCents)return conflict('Refresh and review the amount.')
+  const paying=body.action==='payDriverReward' && challenge(item)
+  if (paying && item.reservedCents)return conflict('Review the withdrawal holding this reward before recording a separate payment.')
+  if (amountCents!==(paying?remaining(item):item.amountCents))return conflict('Refresh and review the amount.')
   const status=reviewState(item)
   if (body.action==='reviewDriverExpense' || body.action==='reviewDriverReward') {
     const matches=body.action==='reviewDriverReward'?challenge(item):['toll','parking'].includes(item.kind)
@@ -153,34 +148,41 @@ function receipt(item) {
   const status=reviewState(item)
   return {id,driverId:fleetDriverId(driverHash),driverName,plate,createdAt,kind,status,amountCents,rideId,reference,note,
     ...(status!==item.status && {legacyReview:true}),
+    ...(challenge(item) && status==='approved' && {remainingCents:remaining(item),reservedCents:item.reservedCents??0}),
+    ...(item.offsetCents && {offsetCents:item.offsetCents}),
     vehicle,categoryTitle,period,periodStart,periodEnd,startsAt,
     reviewNote,reviewedAt,paymentReference,paidAt,weekStart,count,target,minRating,avgRating,ratedCount}
 }
 
-// The challenge record is the only source of credit. An approved item moves
-// to paid in the same conditional write that records the payment reference.
-// It never participates in company debt, ride payouts or the rider's wallet.
+// Only challenges credit this wallet. A reservation reduces availability,
+// while a company offset or a confirmed external payment reduces the balance.
 export function rewardWallet(book,driverHash) {
   const items=[]
-  let balanceCents=0,pendingCents=0,paidCents=0
+  let balanceCents=0,pendingCents=0,paidCents=0,reservedCents=0,offsetCents=0
   for (const item of book.driverRewardItems??[]) {
     if (!driverHash || item.driverHash!==driverHash || !challenge(item))continue
     const row=receipt(item)
-    if (row.status==='approved')balanceCents+=row.amountCents
+    offsetCents+=row.offsetCents??0
+    if (row.status==='approved') {
+      balanceCents+=row.remainingCents
+      reservedCents+=row.reservedCents
+      paidCents+=item.withdrawnCents??0
+    }
     if (row.status==='pending')pendingCents+=row.amountCents
-    if (row.status==='paid')paidCents+=row.amountCents
+    if (row.status==='paid')paidCents+=row.amountCents-(row.offsetCents??0)
     items.push(row)
   }
   items.sort((a,b)=>(b.paidAt??b.reviewedAt??b.createdAt)-(a.paidAt??a.reviewedAt??a.createdAt))
-  return {balanceCents,pendingCents,paidCents,items}
+  const withdrawals=(book.rewardWithdrawals??[]).filter(row=>row.driverHash===driverHash).map(withdrawalView)
+  return {balanceCents,pendingCents,paidCents,offsetCents,reservedCents,availableCents:balanceCents-reservedCents,items,withdrawals}
 }
 
-// External settlements have their own ledger. They never change a ride's
-// net fare, customer payment, wallet or the driver's cash balance with Roam.
+// Reward claims, reservations and company settlements share one conditional
+// write. Re-read the current balances before retrying after any contention.
 export async function handleDriverRewards({body,identity,read,write,now,reply,fail}) {
   const {action}=body
   const admin=adminRewardActions.includes(action)
-  const writing=action!=='driverRewards' && action!=='adminRewards'
+  const writing=!['driverRewards','adminRewards','rewardWithdrawalDetails'].includes(action)
   if (!identity || identity.staffRole || (admin ? identity.owner : !identity.owner || !driverRewardActions.includes(action)))
     return fail('Access denied.',403)
   if (identity.driver?.busOnly || (identity.suspended && writing))return fail('This account cannot submit claims.',403)
@@ -191,17 +193,25 @@ export async function handleDriverRewards({body,identity,read,write,now,reply,fa
     const rides=admin ? [] : history.rides.filter(r=>r.status==='completed' && r.driverHash===identity.owner)
     const visible=()=>(book.driverRewardItems??[]).filter(i=>admin || i.driverHash===identity.owner)
     const time=now()
+    if (action==='rewardWithdrawalDetails') {
+      const result=await manageWithdrawal(snapshot,read,body,time,validNote,validReference)
+      return result.error?fail(result.error,result.status):reply(result)
+    }
     if (writing) {
-      const result=action==='saveWeeklyChallenge'?saveChallenge(book,body,time)
+      const result=action==='requestRewardWithdrawal'?requestWithdrawal(book,body,identity,visible(),time)
+        :action==='reviewRewardWithdrawal'||action==='payRewardWithdrawal'?await manageWithdrawal(snapshot,read,body,time,validNote,validReference)
+        :action==='saveWeeklyChallenge'?saveChallenge(book,body,time)
         :action==='saveCategoryChallenge'?saveCategoryChallenge(book,snapshot,body,time)
         :admin?review(book,body,time):submit(book,body,identity,rides,visible(),time,snapshot.catalog)
       if (result?.error)return fail(result.error,result.status)
-      if (!await write(snapshot.rides,snapshot.version,snapshot))continue
+      if (!result?.retry && !await write(snapshot.rides,snapshot.version,snapshot))continue
     }
     const start=monday(time)
     const items=visible()
     return reply({now:time,revision:book.challengeRevision??0,current:terms(book,start),next:terms(book,start+week),
-      items:items.map(receipt),...(admin ? categorySettings(book,snapshot.catalog,time) : {
+      items:items.map(receipt),...(admin ? {
+        ...categorySettings(book,snapshot.catalog,time),withdrawals:(book.rewardWithdrawals??[]).map(withdrawalView),
+      } : {
         rewardWallet:rewardWallet(book,identity.owner),
         challenges:progress(book,rides,items,time),
         categoryChallenges:categoryProgress(book,snapshot.catalog,rides,items,time),

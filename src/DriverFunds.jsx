@@ -7,11 +7,12 @@ import { money } from './Earnings.jsx'
 import { dateStamp, pakistanFormat } from './time.js'
 import { Modal } from './Shared.jsx'
 import { DriverPass, currentPass } from './DriverPass.jsx'
+import { RewardAllocation, RewardWithdrawals } from './RewardWithdrawals.jsx'
 import './driver-funds.css'
 
 const month = pakistanFormat({month:'long',year:'numeric'})
 const week = pakistanFormat({month:'short',day:'numeric',year:'numeric'})
-const methodName = {cash:'Cash',transfer:'Bank transfer'}
+const methodName = {cash:'Cash',transfer:'Bank transfer',reward:'Reward wallet'}
 const statusName = {confirmed:'Confirmed',pending:'In review',rejected:'Rejected'}
 const balanceName = (value)=>value<0 ? 'Roam owes you' : 'Due to Roam'
 const periodLabel = (period,weekly)=>weekly
@@ -97,19 +98,25 @@ function PaymentForm({limit,submit,busy,commission=false}) {
 
 const rewardStatus={pending:'Pending review',approved:'Available',paid:'Paid',rejected:'Rejected'}
 
-function RewardWallet({wallet}) {
-  const {balanceCents,pendingCents,paidCents,items}=wallet
+function RewardWallet({wallet,companyDueCents,busy,submit}) {
+  const {balanceCents,pendingCents,paidCents,items,availableCents,reservedCents,offsetCents}=wallet
+  const canRequest=Number.isSafeInteger(availableCents)
   return <>
     <div className="funds-amount wallet-total" aria-live="polite">
       <span><Wallet size={18} aria-hidden/>{tr('Driver wallet')}</span>
       <strong dir="ltr">{money(balanceCents)}</strong>
       <small>{tr('Approved challenge rewards awaiting payment')}</small>
       <div className="wallet-subtotals">
+        {canRequest&&<>
+          <span>{tr('Available to withdraw')}<b dir="ltr">{money(availableCents)}</b></span>
+          <span>{tr('Reserved')}<b dir="ltr">{money(reservedCents)}</b></span>
+        </>}
         <span>{tr('Pending review')}<b dir="ltr">{money(pendingCents)}</b></span>
         <span>{tr('Paid out')}<b dir="ltr">{money(paidCents)}</b></span>
+        {!!offsetCents&&<span>{tr('Company dues paid')}<b dir="ltr">{money(offsetCents)}</b></span>}
       </div>
     </div>
-    <p>{tr('Claim a reward in Challenges & expenses. It becomes available after admin approval and stays here until the fleet records payment.')}</p>
+    {canRequest&&<RewardWithdrawals wallet={wallet} companyDueCents={companyDueCents} busy={busy} submit={submit}/>}
     {items.length>0&&<section className="funds-history reward-activity">
       <h3>{tr('Reward history')}</h3>
       {items.map(item=>{
@@ -121,10 +128,11 @@ function RewardWallet({wallet}) {
         return <div key={id}>
           <div><bdi>{title}</bdi><strong dir="ltr">{money(amountCents)}</strong></div>
           <div className="reward-history-line"><small>{dates}</small>
-            <span className={'funds-status '+status}>{tr(rewardStatus[status])}</span></div>
+            <span className={'funds-status '+status}>{tr(status==='approved'&&item.reservedCents>0&&item.reservedCents===item.remainingCents?'Reserved':rewardStatus[status])}</span></div>
+          <RewardAllocation item={item}/>
           {item.reviewedAt&&<small>{tr('Reviewed')} · {dateStamp(item.reviewedAt)}</small>}
           {item.reviewNote&&<small><bdi>{item.reviewNote}</bdi></small>}
-          {item.paidAt&&<small>{tr('Paid')} · {dateStamp(item.paidAt)} · <bdi>{item.paymentReference}</bdi></small>}
+          {item.paidAt&&<small>{tr('Paid')} · {dateStamp(item.paidAt)}{item.paymentReference&&<> · <bdi>{item.paymentReference}</bdi></>}</small>}
         </div>
       })}
     </section>}
@@ -238,7 +246,7 @@ function Company({funds,busy,submit,payout}) {
       <h3>Company payments</h3>
       {payments.map(p=><div key={p.id}>
         <div><strong>{money(p.amountCents)}</strong><span className={'funds-status '+p.status}>{statusName[p.status]}</span></div>
-        <small>{dateStamp(p.createdAt)} · {methodName[p.method]}</small>
+        <small>{dateStamp(p.createdAt)} · {tr(methodName[p.method])}</small>
         <div>Reference · {p.reference}</div>
       </div>)}
     </section>}
@@ -298,7 +306,11 @@ function Dashboard({auth:{key,token},refreshKey,fundsRef}) {
     setBusy(true)
     try {
       const result = await dispatch({...entry,key,token})
-      setFunds(result)
+      if (entry.action==='requestRewardWithdrawal') {
+        // The withdrawal response contains rewards only. Preserve the company and earnings views.
+        if (!result?.rewardWallet) throw new Error()
+        setFunds(previous=>({...previous,rewardWallet:result.rewardWallet}))
+      } else setFunds(result)
       setError('')
     } finally {setBusy(false)}
   }
@@ -338,13 +350,14 @@ function Dashboard({auth:{key,token},refreshKey,fundsRef}) {
         </div>}
         {warning}
         {view==='pass'?<DriverPass pass={funds.driverPass} busy={busy} submit={submit}/>:
-          view==='wallet' ? (wallet?<RewardWallet wallet={wallet}/>:<p>{tr('Checking your wallet…')}</p>):
+          view==='wallet' ? (wallet?<RewardWallet wallet={wallet} companyDueCents={funds.availableCents}
+            busy={busy} submit={submit}/>:<p>{tr('Checking your wallet…')}</p>):
           view==='company' ? <Company funds={funds} busy={busy}
           submit={(amountCents,method,reference,commissionOnly)=>submit({action:'payCompany',amountCents,method,reference,commissionOnly})}
           payout={(amountCents,requestId)=>submit({action:'requestPayout',amountCents,requestId})}/> :
           <Statement key={view} periods={funds[view]} weekly={view==='weeks'}/>}
         <button type="button" className="funds-refresh" disabled={busy} onClick={()=>retry(n=>n+1)}>
-          <RefreshCw size={15}/>{view==='pass'?'Refresh pass':'Refresh amounts'}
+          <RefreshCw size={15}/>{view==='pass'?'Refresh pass':tr('Refresh amounts')}
         </button>
       </div>
     </Modal>}

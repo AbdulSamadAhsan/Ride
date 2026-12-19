@@ -17,6 +17,8 @@ export const refKey=value=>asciiDigits(value).toLowerCase().replace(/[\s._/\p{Da
 // method was supplied. Expense receipts themselves are not payment records.
 function settlementUsed(book,key) {
   return book.driverRewardItems?.some(p=>p.status==='paid' && refKey(p.paymentReference)===key)
+    || book.rewardWithdrawals?.some(p=>(p.paymentReference && refKey(p.paymentReference)===key) ||
+      (p.offsetReference && refKey(p.offsetReference)===key))
     || book.busPayroll?.some(account=>account.payments?.some(p=>refKey(p.reference)===key))
 }
 

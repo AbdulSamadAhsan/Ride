@@ -187,6 +187,8 @@ const eventNames={
   saveBusPay:'Changed bus pay',recordBusPay:'Recorded bus payment',reviewIncident:'Reviewed accident report',
   saveWeeklyChallenge:'Changed weekly challenge',saveCategoryChallenge:'Changed a category bonus target',
   reviewDriverExpense:'Reviewed driver expense',reviewDriverReward:'Reviewed challenge reward',payDriverReward:'Recorded driver payment',
+  rewardWithdrawalDetails:'Viewed reward withdrawal details',reviewRewardWithdrawal:'Reviewed reward withdrawal',
+  payRewardWithdrawal:'Recorded reward withdrawal payment',
   saveBus:'Saved bus details or driver',saveBusTrip:'Saved bus departure',cancelBusTrip:'Cancelled bus departure',advanceBusTrip:'Advanced bus stop',
   adminAssignDriver:'Managed driver assignment',adminWithdrawOffer:'Withdrew driver offer',
   adminFinish:'Completed ride',reviewCase:'Reviewed dispute',reviewPayment:'Reviewed payment',

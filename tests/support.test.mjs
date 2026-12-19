@@ -174,6 +174,8 @@ test('without a key the guide answers rider and driver questions locally', async
   assert.match((await send({ ...driver, question:'Why is my driver wallet negative?' })).data.answer,
     /approved challenge rewards.*pending until admin approval.*external payment.*separate under Company/)
   assert.match((await send({ ...driver, question:'How do I check my wallet?' })).data.answer, /approved challenge rewards/)
+  assert.match((await send({ ...driver, question:'Can I withdraw my wallet balance via JazzCash?' })).data.answer,
+    /Driver wallet.*Easypaisa.*JazzCash.*Bank transfer.*Only admin approval.*Due to Roam.*Withdrawal history/)
   assert.match((await send({ ...driver, question:'How can I pay commission?' })).data.answer,
     /Due to Roam.*covers commission first.*Pay commission/)
   assert.match((await send({ ...rider, question:'How can I dispute a fare?' })).data.answer, /10% penalty/)

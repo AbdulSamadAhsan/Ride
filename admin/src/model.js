@@ -31,7 +31,7 @@ export const labels={
   searching:'Searching',accepted:'Accepted',arrived:'Arrived',riding:'In progress',completed:'Completed',cancelled:'Cancelled',noShow:'No-show',expired:'Expired',
   pending:'Pending',confirmed:'Confirmed',rejected:'Rejected',open:'Open',closed:'Closed',supported:'Supported',
   approved:'Approved',resolved:'Resolved',dismissed:'Dismissed',
-  false:'False claim',inconclusive:'Inconclusive',returned:'Returned',cash:'Cash',transfer:'Bank transfer',wallet:'Wallet',
+  false:'False claim',inconclusive:'Inconclusive',returned:'Returned',cash:'Cash',transfer:'Bank transfer',wallet:'Wallet',reward:'Reward wallet',
   easypaisa:'Easypaisa',jazzcash:'JazzCash',bank:'Bank transfer',admin:'Admin credit',refund:'Ride refund',cashTopUp:'Cash top-up',
 }
 export const active=(ride)=>['searching','accepted','arrived','riding'].includes(ride.status)
