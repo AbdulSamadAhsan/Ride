@@ -27,6 +27,11 @@ export function Car({ index, template = vehicles[index]?.template }) {
 const rateLabel = (paisa) => money(paisa).replace(/\.00$/, '')
 
 export function RideRates({category,driver=false}) {
+  const fixed=Object.values(category.intercityFares??{})
+  if(category.fixedIntercity && fixed.length===1)return <span className="ride-rates">
+    <span><span>Fixed city fare</span> <strong>{rateLabel(fixed[0])}</strong></span>
+    <WaitingRate category={category} driver={driver}/>
+  </span>
   return <span className="ride-rates">
     <span><span>{tr('Base fare')}</span> <strong>{rateLabel(category.baseCents)}</strong></span>
     <span><span>{tr('Per km')}</span> <strong>{rateLabel(category.perKmCents)}</strong></span>

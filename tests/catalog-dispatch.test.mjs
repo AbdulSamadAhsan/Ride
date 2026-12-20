@@ -465,3 +465,95 @@ test('booked percentage charges and net pay survive another edit, an airport pro
   const [fresh]=(await f.send({action:'list',...d})).rides
   assert.equal(fresh.earnings.netCents,19_350)
 })
+
+const longTrip={...plan,intercity:true,
+  pickup:{name:'Mazar-e-Quaid',lat:24.8745,lon:67.0404},
+  dropoff:{name:'Lahore',lat:31.588,lon:74.31}}
+const cityRates={...standard,intercityEligible:true,intercityFares:{'Karachi|Lahore':2_000_000,'Islamabad|Karachi':3_000_000}}
+
+test('fixed city pair survives catalog changes, driver handoff and a trip longer than ten hours',async()=>{
+  const f=await fixture()
+  await f.save(cityRates,0)
+  const d=auth(await f.register(0))
+  const token=secret(),historyToken=secret()
+  const {ride}=await f.book(0,1,{plan:longTrip,token,historyToken})
+  assert.equal(ride.quoteSubtotalCents,2_000_000)
+  assert.equal(ride.quoteCents,2_500_000)
+  assert.deepEqual(ride.category.intercityFares,{'Karachi|Lahore':2_000_000})
+  const drive=(action,fields={})=>f.send({action,...d,id:ride.id,...fields})
+  await f.save({...standard,intercityFares:{}},1)
+  f.restart()
+  await f.book(0,2,{plan:longTrip},400)
+  const [offer]=(await drive('list')).rides
+  assert.equal(offer.intercity.from,'Karachi')
+  assert.equal(offer.intercity.to,'Lahore')
+  assert.ok(offer.intercity.km>483)
+  assert.equal(offer.earnings.netCents,earningsFor(0,2_000_000).netCents)
+  for(const action of ['accept','arrive','start'])await drive(action)
+  await f.send({action:'quoteRoute',token,id:ride.id,stops:[],dropoff:plan.dropoff,matchRound:0,routeVersion:0},409)
+  f.advance(16*3600_000)
+  const {otp}=await f.send({action:'endOtp',id:ride.id,token})
+  await drive('finish',{otp})
+  await drive('collect',{method:'cash',cashReceivedCents:ride.quoteCents})
+  const [past]=(await drive('driverHistory')).rides
+  const [receipt]=(await f.send({action:'riderHistory',token:historyToken})).rides
+  for(const record of [past,receipt]) {
+    assert.equal(record.plan.intercity,true)
+    assert.equal(record.fare.totalCents,ride.quoteCents)
+    assert.equal(record.fare.timeCents,0)
+    assert.equal(record.fare.distanceCents,0)
+    assert.equal(record.fare.intercity,true)
+  }
+})
+
+test('city fares require an enabled priced car category, distinct cities and a direct trip in either direction',async()=>{
+  const f=await fixture()
+  for(const intercityFares of [null,[],{'Lahore|Karachi':10},{'Karachi|Karachi':10},{'Invalid|Lahore':1},{'Karachi|Lahore':0}])
+    await f.save({...standard,intercityFares},0,'denied')
+  for(const c of defaultCatalog.categories.slice(4))await f.save({...c,intercityFares:cityRates.intercityFares},0,'denied')
+  await f.book(0,0,{plan:longTrip},400)
+  await f.save(cityRates,0)
+  for(const changes of [{intercity:false},{vehicle:1},{vehicle:4},{stops:[plan.pickup]},{pickupOnly:true},{dropoff:longTrip.pickup},{...plan}])
+    await f.book(0,1,{plan:{...longTrip,...changes}},400)
+  for(const option of [{bidPercent:90},{service:{type:'rental',hours:4}},{pool:true},{splitFare:true}])
+    await f.book(0,1,{plan:longTrip,...option},400)
+  const reverse={...longTrip,pickup:longTrip.dropoff,dropoff:longTrip.pickup}
+  const {ride}=await f.book(0,1,{plan:reverse})
+  assert.equal(ride.quoteCents,2_500_000)
+  assert.equal((await f.book(0,1)).ride.quoteCents,24_188)
+  await f.save({...standard,intercityEligible:false},1)
+  await f.book(0,2,{plan:longTrip},400)
+  await f.save({...standard,intercityEligible:true},2)
+  assert.equal((await f.book(0,3,{plan:longTrip})).ride.quoteCents,ride.quoteCents)
+})
+
+test('all selectable city pairs have domestic non-airport defaults and use category fares for scheduled rebooking',async()=>{
+  const {cityNames,cityLandmarks,cityPair}=await import('../shared/landmarks.mjs')
+  const {cityFor,validRoute,calculateFare}=await import('../shared/fare.mjs')
+  const {isPakistanPoint}=await import('../shared/region.mjs')
+  const {isAirport}=await import('../shared/airport.mjs')
+  const {receiptBooking}=await import('../src/booking-retry.mjs')
+  const intercityFares={}
+  for(const [i,from] of cityNames.entries()) {
+    const pickup=cityLandmarks[from]
+    assert.ok(isPakistanPoint(pickup),from)
+    assert.equal(isAirport(pickup),false,from)
+    assert.equal(cityFor(pickup),from)
+    for(const to of cityNames.slice(i+1)) {
+      const route={...longTrip,pickup,dropoff:cityLandmarks[to]}
+      assert.ok(validRoute(route),from+' to '+to)
+      intercityFares[cityPair(from,to)]=1_200_000
+    }
+  }
+  const f=await fixture()
+  await f.save({...custom,intercityFares},0)
+  const route={...longTrip,vehicle:custom.id,when:Date.UTC(2026,10,2)}
+  const {ride}=await f.book(custom.id,1,{plan:route,guest:{name:'Guest'}})
+  assert.equal(ride.quoteSubtotalCents,1_200_000)
+  assert.deepEqual(receiptBooking(ride).booking,{kind:'intercity'})
+  assert.equal(receiptBooking(ride).plan.when,null)
+  assert.equal(receiptBooking(ride).plan.intercity,true)
+  const airport={...longTrip,pickup:{name:'Jinnah International Airport',lat:24.9011,lon:67.1679}}
+  assert.equal(calculateFare(airport,cityRates).airportCents,200_000)
+  assert.throws(()=>calculateFare(airport,{...cityRates,airportEligible:false}),RangeError)
+})

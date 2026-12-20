@@ -20,7 +20,7 @@ import { callSounds } from './callSounds.js'
 import { useEffect, useState } from 'react'
 import { airportRestricted, canServeAirport, isAirport } from '../shared/airport.mjs'
 import { canCancelRide } from '../shared/customer.mjs'
-import { calculateFare, estimateTrip, routePoints } from '../shared/fare.mjs'
+import { calculateFare, estimatePlan, supportsRoute, cityFor } from '../shared/fare.mjs'
 import { ArrowLeft, ArrowRight, ArrowUpRight, Bookmark, CalendarPlus, Check, ChevronLeft, CircleCheck, Clock3, Gauge, LoaderCircle, Radio, RotateCcw, Siren, UserRound, X } from 'lucide-react'
 import { TripSafety } from './TripSafety.jsx'
 import { DriverSafety } from './DriverSafety.jsx'
@@ -41,7 +41,7 @@ import { CancellationSummary, RiderCharges, RiderFare, PrintReceipt } from './Re
 import { PaymentPlan, useWalletPlan, WalletHold } from './Wallet.jsx'
 import { money } from './Earnings.jsx'
 import { MyRating, PersonScore, RideRating, useReceiptScores } from './Rating.jsx'
-import { countLabel, ratesFor, directionsLink, samePlan, timeLabel, tripCalendar, vehicleFor, vehicles } from './rides.js'
+import { countLabel, travelTime, ratesFor, directionsLink, samePlan, timeLabel, tripCalendar, vehicleFor, vehicles } from './rides.js'
 import {riderSession} from './rider-scope.mjs'
 import { activeRide } from './dispatch.js'
 import { PickupInfo, PickupSettings } from './Pickup.jsx'
@@ -144,20 +144,21 @@ export function RideScreen({kind:requestedKind='ride',initialBooking,match,setMa
   const hourly = selectedService?.type==='rental'
   const vehicle = vehicleFor(plan.vehicle,booking ? undefined : ride.category)
   const airportUnavailable = booking && airportRestricted(plan,vehicles[plan.vehicle])
-  const needsChoice = booking && (airportUnavailable || !vehicles[plan.vehicle] || vehicle.seats < plan.riders)
+  const unavailableCityFare = booking && !supportsRoute(plan,vehicles[plan.vehicle])
+  const needsChoice = booking && (unavailableCityFare || airportUnavailable || !vehicles[plan.vehicle] || vehicle.seats < plan.riders)
   const estimate = booking && !needsChoice ? (bidding ? bidFare(plan,ratesFor(plan),bidPercent) :
     serviceFare(plan,ratesFor(plan),service)) : undefined
   const payment = useWalletPlan(request.active ? undefined : estimate, request.walletVersion, !!guest, plan.vehicle,
     !metered&&kind==='ride'&&!repeat&&plan.riders>1?plan.riders:0,pooling?poolOffer:undefined,
     !draft ? initialBooking?.splitCount : undefined)
-  const selectionError=kind!=='ride'&&!roundBooking&&guest?'Choose Myself to book this service.':
+  const selectionError=kind!=='ride'&&kind!=='intercity'&&!roundBooking&&guest?'Choose Myself to book this service.':
     bidding&&plan.when?'Choose Pickup now to make a fare offer.':undefined
   const issue=selectionError || (pooling?poolError(pool,plan):serviceError(service,outbound,now))
   const waitingForPool=searching&&ride.pool&&!ride.pool.matched&&!ride.pool.solo
   const sending=booking ? kind==='parcel' : ride?.service?.type==='parcel'
   const confirmText=roundBooking?'Confirm round trip':pooling?'Confirm shared ride':bidding?'Send fare offer':
     kind==='rental'?'Confirm rental':sending?'Confirm delivery':
-    repeat?'Confirm schedule':metered?'Confirm metered ride':guest?'Confirm guest ride':'Confirm ride'
+    repeat?'Confirm schedule':plan.intercity?'Confirm city-to-city ride':metered?'Confirm metered ride':guest?'Confirm guest ride':'Confirm ride'
   const changePassenger = (next) => {
     // A tip and wallet choice belong only to the passenger who was selected.
     if (next?.name !== guest?.name || next?.phone !== guest?.phone) payment.resetPassenger()
@@ -173,7 +174,7 @@ export function RideScreen({kind:requestedKind='ride',initialBooking,match,setMa
       ...(pooling&&{pool}),...(bidding&&{bidPercent}),...(repeat && {repeat:{...repeat,expectedCents:estimate.totalCents}}),
       priority:match.priority==='favourite'&&!payment.favourites?'all':match.priority})
   }
-  const { km, minutes } = estimate ?? estimateTrip(routePoints(plan))
+  const { km, minutes } = estimate ?? estimatePlan(plan)
   const charges = reviewedFare ?? {
     bidPercent:ride?.bidPercent, adjustmentCents:ride?.adjustmentCents,
     promoCode:ride?.quotePromoCode, discountCents:ride?.quoteDiscountCents, priorFeeCents:ride?.quotePriorFeeCents,
@@ -219,6 +220,7 @@ export function RideScreen({kind:requestedKind='ride',initialBooking,match,setMa
           {driver && <span className="rs-check"><CircleCheck size={26}/></span>}
           <h1 tabIndex={-1} id="ride-title">{tr(title)}</h1>
         </div>
+        {estimate && plan.intercity && <p className="rs-note"><strong>City to city · {cityFor(plan.pickup)} → {cityFor(plan.dropoff)}</strong><br/>Fixed one-way fare. You can’t add stops or change the destination after booking.</p>}
         {estimate && !request.active && <>
           {metered ? <MeteredTerms plan={plan} vehicle={vehicle} edit={edit} disabled={request.busy}/> :
             <BookingKind value={kind} disabled={request.busy} onChange={changeKind}/>}
@@ -260,7 +262,7 @@ export function RideScreen({kind:requestedKind='ride',initialBooking,match,setMa
         {ride && status === 'completed' && <CompletedRideCases key={'reports-'+ride.id} ride={ride}/>}
         {showEndOtp && <RiderEndOtp key={'otp-'+ride.id+':'+(ride.routeVersion??0)} id={ride.id} guest={ride.guest} recipient={ride.service?.recipient}/>}
         {ride && !canRetry && <GuestTrip ride={ride}/>}
-        {(!tracking || canRetry) && !request.active && (kind==='ride'||roundBooking||guest) && <GuestChoice guest={guest} update={changePassenger} disabled={request.busy}/>}
+        {(!tracking || canRetry) && !request.active && (kind==='ride'||kind==='intercity'||roundBooking||guest) && <GuestChoice guest={guest} update={changePassenger} disabled={request.busy}/>}
         {ride && searching && !waitingForPool && !ride.queuedDriver && <SearchProgress ride={ride}/>}
         {ride && searching && <CallAlertControl disabled={request.busy}/>}
         {ride && canRetry && <CancellationSummary ride={ride}/>}
@@ -301,11 +303,11 @@ export function RideScreen({kind:requestedKind='ride',initialBooking,match,setMa
         {ride && <PickupInfo key={ride.matchRound??0} ride={ride}/>}
         {ride && driver && <RideChat role="rider" ride={ride} send={request.send}
           onOpenChange={request.setChatOpen} disabled={request.busy}/>}
-        {needsChoice && <p className="rs-note" role="status">{airportUnavailable ? 'This category is unavailable for airport trips. Check the available ride types.'
+        {needsChoice && <p className="rs-note" role="status">{unavailableCityFare ? 'The city fare for this category is no longer available. Choose another ride.' : airportUnavailable ? 'This category is unavailable for airport trips. Check the available ride types.'
           : 'Choose a different ride type with space for '+countLabel(plan.riders)+'.'}</p>}
         {!needsChoice && status !== 'completed' && <div className="fare review" style={{backgroundColor:vehicle.color}}>
           <Car index={plan.vehicle} template={vehicle.template}/>
-          <span>{vehicle.title}<small>{metered ? tr('Metered ride') : <>{minutes} min · {km} km</>}</small></span>
+          <span>{vehicle.title}<small>{metered ? tr('Metered ride') : <>{travelTime(minutes,plan.intercity)} · {km} km</>}</small></span>
           <div className="rs-price" aria-live="polite"><b>{money(reviewedFare?.totalCents ?? ride?.quoteCents ?? calculateFare(plan,ride?.category).totalCents)}</b><small>{priceLabel}</small></div>
           {estimate ? <RideRates category={ratesFor(plan)}/> : metered && <RideRates category={vehicle}/>}
         </div>}

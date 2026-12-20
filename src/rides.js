@@ -1,7 +1,7 @@
 import {savedKey} from './rider-scope.mjs'
 export {savedKey} from './rider-scope.mjs'
 import { pickupStamp } from './time.js'
-import { calculateFare, estimateTrip, routePoints, validRoute, vehicleRates } from '../shared/fare.mjs'
+import { calculateFare, estimatePlan, estimateTrip, routePoints, validRoute, vehicleRates } from '../shared/fare.mjs'
 
 import {effectiveCategory,emptyRules} from '../shared/rules.mjs'
 import {defaultCatalog} from '../shared/catalog.mjs'
@@ -73,9 +73,14 @@ export function loadPlans() {
   return []
 }
 
+export function travelTime(minutes,intercity) {
+  if(!intercity || minutes<60)return minutes+' min'
+  return Math.floor(minutes/60)+' h'+(minutes%60?' '+minutes%60+' min':'')
+}
+
 export function samePlan(a, b) {
   const target = routePoints(b)
-  return !!a.pickupOnly===!!b.pickupOnly && routePoints(a).length===target.length && a.vehicle === b.vehicle && a.riders === b.riders && a.when === b.when
+  return !!a.intercity===!!b.intercity && !!a.pickupOnly===!!b.pickupOnly && routePoints(a).length===target.length && a.vehicle === b.vehicle && a.riders === b.riders && a.when === b.when
     && (a.stops?.length ?? 0) === (b.stops?.length ?? 0)
     && routePoints(a).every((p,i)=>p.lon === target[i].lon && p.lat === target[i].lat)
 }
@@ -85,7 +90,7 @@ export function tripCalendar(plan,returnAt,rentalHours) {
   const turnaround=returnAt && plan.stops?.at(-1)
   const end=turnaround ? returnAt+estimateTrip([turnaround,plan.pickup]).minutes*60000
     : Number.isSafeInteger(rentalHours) && rentalHours>0 ? plan.when+rentalHours*3600000
-    : plan.when+estimateTrip(routePoints(plan)).minutes*60000
+    : plan.when+estimatePlan(plan).minutes*60000
   const date = (when) => new Date(when).toISOString().replace(/[-:]|\.\d{3}/g, '')
   const safe = (s) => s.replace(/\\/g, '\\\\').replace(/[\r\n]+/g, ' ').replace(/([,;])/g, '\\$1')
   const content = [

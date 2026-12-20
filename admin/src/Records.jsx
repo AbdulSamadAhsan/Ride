@@ -32,7 +32,7 @@ export function RideList({rides,drivers,select,empty}) {
     {rides.map(r=><button key={r.id} className="row" onClick={()=>select({kind:'ride',item:r})}>
       <span><b>{ref(r.id)}</b><small>{shortDay(r.createdAt)} · {time(r.createdAt)}</small></span>
       <span className="route">
-        <b dir="auto">{r.pickup}</b><small dir="auto">{r.pickupOnly?'Metered ride':r.roundTrip?'Round trip via '+r.stops.at(-1):r.dropoff}</small>
+        <b dir="auto">{r.pickup}</b><small dir="auto">{r.intercity?'City to city · '+r.dropoff:r.pickupOnly?'Metered ride':r.roundTrip?'Round trip via '+r.stops.at(-1):r.dropoff}</small>
         {r.meterGap&&<small><strong>{extra.meterGap}</strong></small>}
       </span>
       <Identity driver={driverFor(drivers,r)}/>
@@ -154,7 +154,7 @@ export function Records({page,data,drivers,select,filter,day,rider,navigate,docu
     return (!status || r.status===status || (status==='noShow'&&r.noShow) || (status==='meterGap'&&r.meterGap) ||
       (status==='active'&&active(r)) || (status==='unpaid'&&r.status==='completed'&&!paid(r))) &&
       (date===undefined||dayStart(r.createdAt)===date) && (!riderId||r.riderId===riderId) && vehicle(r.vehicle) &&
-      matches(query,r.id,ref(r.id),r.rider,r.pickup,r.dropoff,r.pickupOnly?'Metered ride':'',...r.stops,d?.name,d?.plate,r.categoryTitle,categories[r.vehicle]?.title)
+      matches(query,r.id,ref(r.id),r.rider,r.pickup,r.dropoff,r.intercity?'City to city':r.pickupOnly?'Metered ride':'',...r.stops,d?.name,d?.plate,r.categoryTitle,categories[r.vehicle]?.title)
   })
   else if(isDriver) rows=data.drivers.filter(d=>(!status||driverState(d)===status||(status==='pending'&&d.pendingCents>0)||(status==='duesPaused'&&d.duesPaused)) &&
     vehicle(d.vehicle)&&matches(query,d.plate,d.name,d.car,categories[d.vehicle]?.title))
@@ -267,6 +267,7 @@ export function Details({selection,data,drivers,close,select,track}) {
   const passengerReports=data.passengerReports?.filter(report=>report.rideId===r.id)
   const driverReports=data.driverReports?.filter(report=>report.rideId===r.id)
   return <Dialog title={'Ride '+ref(r.id)} close={close}>
+    {r.intercity && <strong>City to city · Fixed fare</strong>}
     <div className="vehicle"><b dir="auto">{r.categoryTitle||data.catalog.categories[r.vehicle]?.title}</b><Status value={r.noShow?'noShow':r.status}/></div>
     <ol className="stops">{[r.pickup,...r.stops,r.dropoff].filter(Boolean).map((s,i)=><li key={i} dir="auto">{s}</li>)}</ol>
     {r.meterGap&&<div className="flash warn"><div><strong>{extra.meterGap}</strong>

@@ -1,5 +1,6 @@
 import { canServeAirport, isAirportTrip } from './airport.mjs'
-import { defaultCatalog } from './catalog.mjs'
+import { landmarks,cityPair,cityLandmarks } from './landmarks.mjs'
+import { canServeIntercity,defaultCatalog } from './catalog.mjs'
 
 function distanceMiles(a, b) {
   const rad = Math.PI / 180
@@ -10,9 +11,45 @@ function distanceMiles(a, b) {
 
 export const maxStops = 3
 export const maxKm = 483
+export const intercityMaxKm = 2500
 
 // A meter sums measured segments without the road-detour estimate used for quotes.
 export const segmentMetres = (a,b) => distanceMiles(a,b)*1609.344
+
+// Match Roam landmarks exactly, including outlying airports. For custom
+// addresses use the nearest city centre, never a client-supplied city label.
+const cities = landmarks.map(([city,,places])=>{
+  const {lat,lon}=cityLandmarks[city]
+  return {city,lat,lon,places}
+})
+export function cityFor(point) {
+  if (!validPoint(point)) return
+  let nearest, distance=30000
+  for (const centre of cities) {
+    if (centre.places.some(([, ,lat,lon])=>lat===point.lat && lon===point.lon)) return centre.city
+    const metres=segmentMetres(centre,point)
+    if (metres<distance) {
+      nearest=centre.city
+      distance=metres
+    }
+  }
+  return nearest
+}
+
+export function differentCities({pickup,dropoff}) {
+  if (!validPoint(pickup) || !validPoint(dropoff)) return false
+  const from=cityFor(pickup), to=cityFor(dropoff)
+  return !!from && !!to && from!==to
+}
+
+export function intercityFare(plan,category) {
+  if (!canServeIntercity(category) || !differentCities(plan)) return
+  return category.intercityFares?.[cityPair(cityFor(plan.pickup),cityFor(plan.dropoff))]
+}
+
+export function supportsRoute(plan,category) {
+  return !plan.intercity || !!intercityFare(plan,category)
+}
 
 export function routePoints({pickup,stops = [],dropoff,pickupOnly}) {
   if (pickupOnly===true && dropoff===undefined && stops.length===0) return [pickup]
@@ -26,18 +63,28 @@ function validPoint(p) {
 // Return trips are fine. Each successive leg must cover a real distance.
 export function validRoute(plan) {
   if (!plan || (plan.stops !== undefined && (!Array.isArray(plan.stops) || plan.stops.length > maxStops))) return false
+  if (plan.intercity===true && (plan.pickupOnly || plan.stops?.length || !differentCities(plan))) return false
   if (plan.pickupOnly===true) return !plan.stops?.length && plan.dropoff===undefined && validPoint(plan.pickup)
   const points = routePoints(plan)
   return points.every(validPoint) && points.every((p,i)=> i === 0 || distanceMiles(points[i-1],p) > 0)
-    && estimateTrip(points).km <= maxKm
+    && estimatePlan(plan).km <= (plan.intercity===true ? intercityMaxKm : maxKm)
 }
 
 // Approximate road detours and slower city driving per leg. No live traffic.
-function travel(points) {
+function travel(points, intercity=false) {
   let miles = 0
   let minutes = 0
   for (let i = 1; i < points.length; i++) {
     const straight = distanceMiles(points[i - 1], points[i])
+    if (intercity) {
+      // Estimate a 22% road detour. Allow 10 urban km per leg at 30 km/h,
+      // with the rest at a 75 km/h average including highway stops.
+      const roadKm = straight * 1.609344 * 1.22
+      const urbanKm = Math.min(10,roadKm)
+      miles += roadKm / 1.609344
+      minutes += urbanKm * 2 + (roadKm - urbanKm) * 0.8
+      continue
+    }
     const road = straight * 1.16 + Math.min(4, straight) * 0.16
     const city = Math.min(5, road)
     miles += road
@@ -55,8 +102,12 @@ function tenths(distance) {
   return distance ? Math.max(0.1, Math.round(distance * 10) / 10) : 0
 }
 
-export function estimateTrip(points) {
-  const { miles, minutes } = travel(points)
+export function estimatePlan(plan) {
+  return estimateTrip(routePoints(plan),plan.intercity===true)
+}
+
+export function estimateTrip(points,intercity=false) {
+  const { miles, minutes } = travel(points,intercity)
   return { km: tenths(miles * 1.609344), minutes }
 }
 
@@ -89,7 +140,12 @@ function categoryFor(vehicle, category = defaultCatalog.categories[vehicle]) {
 function fareComponents(plan, legacy, rates, bookedMinutes, measuredTenths) {
   const points = routePoints(plan)
   if (!points.every(validPoint)) throw new RangeError('Invalid route coordinates.')
-  const trip = travel(points)
+  if (!legacy && plan.intercity) {
+    const fixed=intercityFare(plan,rates)
+    if (!fixed || !validRoute(plan) || bookedMinutes!==undefined) throw new RangeError('No city-to-city fare for this route.')
+    return {currency:'PKR',...estimatePlan(plan),intercity:true,baseCents:fixed,distanceCents:0,timeCents:0,minimumCents:0,subtotalCents:fixed}
+  }
+  const trip = travel(points,!legacy && plan.intercity===true)
   // A rental reserves the entire window, even on a short itinerary.
   const minutes = bookedMinutes ?? trip.minutes
   const distance = measuredTenths===undefined ? tenths(legacy ? trip.miles : trip.miles * 1.609344) : measuredTenths/10
@@ -149,7 +205,7 @@ export function calculateFare(plan, category, {bookedMinutes,farePercent,measure
   const airportCents = airport ? charge(components.subtotalCents, airportPercent) : 0
   const totalCents = components.subtotalCents + commissionCents + gstCents + insuranceCents + airportCents
   // Each rider charge is independently rounded on the original fare.
-  const price = 'Rs ' + rupees.format(Math.floor(totalCents * 91 / 10000)) + '–' + rupees.format(Math.ceil(totalCents * 113 / 10000))
+  const price = plan.intercity ? 'Rs '+rupees.format(totalCents/100) : 'Rs ' + rupees.format(Math.floor(totalCents * 91 / 10000)) + '–' + rupees.format(Math.ceil(totalCents * 113 / 10000))
   return { ...components, ...(commissionPercent > 0 && { commissionPercent, commissionCents }),
     gstPercent, gstCents, insurancePercent, insuranceCents,
     ...(airport && { airportPercent, airportCents }), totalCents, price }

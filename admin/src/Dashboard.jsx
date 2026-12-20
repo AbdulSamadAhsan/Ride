@@ -35,7 +35,7 @@ import { DriverDocuments, DriverReview } from './DriverReview.jsx'
 
 const icons=[LayoutDashboard,ChartColumn,Radio,Route,ShoppingBasket,Ambulance,BusFront,MapPinned,Bus,ContactRound,BadgeDollarSign,CarFront,Trophy,Award,Users,ShieldCheck,Tags,CreditCard,Wallet,IdCard,Flag,UserRoundX,Siren,FileQuestion,PackageSearch]
 const usesOwnFeed=page=>['Groceries','Ambulance','Live rides','Bus routes','Live buses','Buses','Bus payroll','Driver rewards','Accident reports'].includes(page)
-const pageLinks={'#groceries':'Groceries','#ambulance':'Ambulance','#passenger-reports':'Passenger reports','#bus-payroll':'Bus payroll','#driver-rewards':'Driver rewards','#accident-reports':'Accident reports',
+const pageLinks={'#ride-categories':'Ride categories','#groceries':'Groceries','#ambulance':'Ambulance','#passenger-reports':'Passenger reports','#bus-payroll':'Bus payroll','#driver-rewards':'Driver rewards','#accident-reports':'Accident reports',
   '#live-buses':'Live buses','#buses':'Buses','#bus-drivers':'Bus drivers','#bus-routes':'Bus routes','#drivers':'Drivers'}
 const info={
   'Bus drivers':'Register dedicated drivers, manage account access and schedule a departure.',

@@ -1,3 +1,5 @@
+import {cityNames,cityPair} from './landmarks.mjs'
+
 // The first six IDs are already in stored plans. Templates identify the
 // original vehicle type even after a category is renamed or repriced.
 const defaults = [
@@ -89,6 +91,10 @@ function percentages(category, existing) {
 
 // Pre-existing categories inherit the original template policy, independent
 // of any subsequent edits to the main category using that same template.
+export function canServeIntercity(category) {
+  return category?.template < 4 && category.intercityEligible !== false
+}
+
 function airportEligibility(category, existing) {
   const value = category.airportEligible === undefined
     ? existing?.airportEligible ?? defaultCatalog.categories[category.template].airportEligible
@@ -176,8 +182,25 @@ export function saveCategory(catalog, category) {
   }
   // Only the validated fields enter storage. Never mutate the category object
   // retained by an existing booking or an older catalog revision.
+  const intercityEligible = category.intercityEligible === undefined ? categories[id]?.intercityEligible : category.intercityEligible
+  if (intercityEligible!==undefined && typeof intercityEligible!=='boolean') throw new Error('Choose whether to allow city-to-city rides.')
+  const fares=category.intercityFares===undefined ? categories[id]?.intercityFares : category.intercityFares
+  const intercityFares={}
+  if (fares!==undefined) {
+    if (!fares || typeof fares!=='object' || Array.isArray(fares)) throw new Error('Check the city-to-city fares.')
+    for (const [pair,cents] of Object.entries(fares)) {
+      const [from,to]=pair.split('|')
+      if (!cityNames.includes(from) || !cityNames.includes(to) || from===to || cityPair(from,to)!==pair)
+        throw new Error('Choose two different cities for each fare.')
+      if (!Number.isInteger(cents) || cents<1 || cents>100_000_000)
+        throw new Error('Enter a city fare above Rs 0 and up to Rs 1,000,000.')
+      intercityFares[pair]=cents
+    }
+  }
+  const hasFares=Object.keys(intercityFares).length>0
+  if (template>=4 && (intercityEligible || hasFares)) throw new Error('Only cars can make city-to-city trips.')
   const next = categories.map(c => ({...c}))
-  next[id] = {id, template, airportEligible:airportEligibility(category, categories[id]),
+  next[id] = {id, template, ...(hasFares && {intercityFares}), ...(intercityEligible!==undefined && {intercityEligible}), airportEligible:airportEligibility(category, categories[id]),
     title, description, story, seats, baseCents, perKmCents, perMinuteCents,
     ...categoryTimers(category, categories[id]),
     minimumCents, ...waitingRates(category, categories[id]), ...percentages(category, categories[id]),

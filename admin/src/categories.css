@@ -114,3 +114,7 @@
   .category-controls{position:static}
   .dialog:has(.category-editor){scroll-padding-bottom:16px}
 }
+
+.city-fare{display:grid;gap:12px;padding:12px;background:#f5f6f6;border-radius:14px;min-width:0}
+.city-fare button{align-self:end;font-size:13px;white-space:normal;min-height:44px}
+.city-fare select,.city-fare input{width:100%;min-width:0}

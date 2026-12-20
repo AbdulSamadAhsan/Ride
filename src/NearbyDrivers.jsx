@@ -5,6 +5,7 @@ import {dispatch,historyToken} from './dispatch.js'
 import {riderSession} from './rider-scope.mjs'
 import {nearbyQuery,freshMarkers} from './nearby.mjs'
 import {currentLanguage,tr} from './language.mjs'
+import {supportsRoute} from '../shared/fare.mjs'
 import {vehicles,vehicleFor} from './rides.js'
 import {LocationInput,fieldFor} from './LocationInput.jsx'
 import {RideMap} from './RideMap.jsx'
@@ -75,8 +76,9 @@ function Availability({plan,feed,changePickup}) {
   const {drivers,loading,error,reload}=feed
   const fixed=Number.isInteger(plan.vehicle)
   const airport=isAirportTrip(plan)
-  const categories=vehicles.filter(c=>c.seats>=plan.riders && (!airport||canServeAirport(c.id,c)))
-  const shown=selected==='' ? drivers : drivers.filter(d=>d.vehicle===Number(selected))
+  const categories=vehicles.filter(c=>supportsRoute(plan,c) && c.seats>=plan.riders && (!airport||canServeAirport(c.id,c)))
+  const shown=drivers.filter(d=>(selected==='' || d.vehicle===Number(selected)) &&
+    (!plan.intercity || fixed || categories.some(c=>c.id===d.vehicle)))
   const counts=new Map()
   for(const driver of shown)counts.set(driver.vehicle,(counts.get(driver.vehicle)??0)+1)
   return <div className="nearby-content" lang={currentLanguage()} dir={currentLanguage()==='ur'?'rtl':'ltr'}>

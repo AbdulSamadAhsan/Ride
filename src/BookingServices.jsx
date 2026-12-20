@@ -1,10 +1,10 @@
 import {RoundTripDetails} from './RoundTrip.jsx'
 import {useEffect,useMemo,useState} from 'react'
-import {Clock3,Mail,Minus,Package,Phone,Plus,ShoppingBag} from 'lucide-react'
+import {Clock3,Mail,MapPinned,Minus,Package,Phone,Plus,ShoppingBag} from 'lucide-react'
 import {estimateTrip,routePoints} from '../shared/fare.mjs'
 import {maxRentalHours,minimumRentalHours,packages,serviceError} from '../shared/services.mjs'
 import {money} from './Earnings.jsx'
-import {ratesFor} from './rides.js'
+import {ratesFor,travelTime} from './rides.js'
 import {pickupStamp} from './time.js'
 import './booking-services.css'
 
@@ -125,6 +125,13 @@ function RentalClock({service}) {
 
 export function ServiceDetails({ride,driver=false}) {
   const {service,status}=ride
+  if(ride.intercity) {
+    const {from,to,km,minutes}=ride.intercity
+    return <section className="booked-service" aria-label="City to city">
+      <div className="service-heading"><MapPinned size={18} aria-hidden/>City to city · {from} → {to}</div>
+      <p>Fixed one-way fare · About {km} km · {travelTime(minutes,true)}</p>
+    </section>
+  }
   if(service?.type==='roundTrip')return <RoundTripDetails ride={ride} driver={driver}/>
   const active=['searching','accepted','arrived','riding'].includes(status)
   if(service?.type==='rental')return <section className="booked-service" aria-label="Hourly rental">

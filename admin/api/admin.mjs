@@ -35,7 +35,7 @@ const operations={
 }
 const securityActions=['adminTeam','createStaff','revokeStaff','staffQueue','adminSecurity','startAdminTotp','confirmAdminTotp','disableAdminTotp','changeAdminPassword','changeBusDriverPassword']
 const categoryFields=[
-  'id','template','title','description','story','seats','airportEligible','riderCounterSeconds','driverOfferSeconds',
+  'id','template','title','description','story','seats','intercityFares','intercityEligible','airportEligible','riderCounterSeconds','driverOfferSeconds',
   'baseCents','perKmCents','perMinuteCents','waitFreeMinutes','waitPerMinuteCents','minimumCents','cancelPercent','cancelFlatCents',
   'riderCommissionPercent','riderGstPercent','riderInsurancePercent','riderAirportPercent',
   'driverCommissionPercent','driverGstPercent','driverInsurancePercent','driverAirportPercent',
@@ -49,8 +49,9 @@ export function adminGateway(send) {
     let body
     try {
       const text=await request.text()
-      if (text.length>5500) return fail('Request is too large.',413)
+      if (text.length>19000) return fail('Request is too large.',413)
       body=JSON.parse(text)
+      if (text.length>5500 && body?.action!=='saveCategory') return fail('Request is too large.',413)
     } catch {return fail('Invalid request.',400)}
     if (![...Object.keys(operations),...busActions,...securityActions,'loginAdmin','logoutAdmin','adminOverview','adminLiveRides','adminAssignDriver','adminWithdrawOffer','adminDocuments','viewDocument','reviewDocument','reviewDriverReport','reviewCase','adminRefundRide','reviewPayment','reviewDriverPass','reviewPayout','adminEndOtp','adminFinish','saveRules','saveCategoryPrograms','saveCategory','reviewTopUp','reviewCashTopUp','saveTopUpAccounts','adminAccounts','adminRegisterDriver','setSuspension','adminWallet','adminCreditWallet','publishBulletin','clearBulletin'].includes(body?.action)) return fail('Invalid action.',400)
     const {action,key,id,decision,resolution,replyAt,otp,email,password}=body
@@ -130,6 +131,9 @@ export function adminGateway(send) {
         const {revision,category}=body
         if (!Number.isSafeInteger(revision)||revision<0||!category||typeof category!=='object'||Array.isArray(category)) {
           return fail('Check the category details and try again.',400)
+        }
+        if (category.intercityEligible!==undefined&&typeof category.intercityEligible!=='boolean') {
+          return fail('Choose whether to allow city-to-city rides.',400)
         }
         if (category.airportEligible!==undefined&&typeof category.airportEligible!=='boolean') {
           return fail('Choose whether to allow airport trips.',400)

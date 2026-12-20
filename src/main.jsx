@@ -41,7 +41,8 @@ import { useCatalog } from './useCatalog.js'
 import { readToken } from './dispatch.js'
 import { countLabel, loadPlans, samePlan, savedKey, timeLabel, vehicles } from './rides.js'
 import { isPakistanPoint } from '../shared/region.mjs'
-import { estimateTrip, maxKm, maxStops, routePoints, validRoute } from '../shared/fare.mjs'
+import { CityPicker } from './CityPicker.jsx'
+import { differentCities, estimatePlan, intercityMaxKm, supportsRoute, maxKm, maxStops, routePoints, validRoute } from '../shared/fare.mjs'
 import { airportRestricted, canServeAirport, isAirportTrip } from '../shared/airport.mjs'
 import './style.css'
 import './accounts.css'
@@ -52,7 +53,10 @@ import './pickup-booking.css'
 function routeError(plan) {
   if (!routePoints(plan).every(isPakistanPoint)) return 'Choose a pickup, stops and destination in Pakistan.'
   if (validRoute(plan)) return
-  if (estimateTrip(routePoints(plan)).km > maxKm) return 'Choose a shorter route. Estimates are available for trips up to ' + maxKm + ' km.'
+  if (plan.intercity && plan.stops?.length) return 'Remove the stops to book a direct city-to-city ride.'
+  if (plan.intercity && !differentCities(plan)) return 'Choose pickup and drop-off locations in two different supported cities.'
+  const limit=plan.intercity?intercityMaxKm:maxKm
+  if (estimatePlan(plan).km > limit) return 'Choose a shorter route. Estimates are available for trips up to ' + limit + ' km.' + (plan.intercity?'':' For longer journeys, choose City to city.')
   return plan.stops?.length ? 'Choose different places for consecutive stops.' : 'Choose two different locations.'
 }
 
@@ -94,7 +98,7 @@ function App({busReturn,serviceReturn}) {
   },[])
   const [pickupOptions,setPickupOptions] = useState({})
   const [passenger,setPassenger] = useState({})
-  const [kind,setKind]=useState('ride')
+  const [kind,setKind]=useState(()=>location.hash==='#city-to-city'?'intercity':'ride')
   const [bookingDefaults,setBookingDefaults]=useState()
   const [selection,setSelection]=useState()
   const [returnAt,setReturnAt]=useState()
@@ -102,14 +106,19 @@ function App({busReturn,serviceReturn}) {
   const [invitation,setInvitation]=useState()
   function changeKind(value) {
     if(value==='bus')return setBus('find')
-    if(retryOptions){
-      if(value===retryOptions.kind)return
+    if(value===(retryOptions?.kind??kind))return
+    if((panel==='review' || retry) && (value==='intercity' || plan?.intercity)) {
+      editRetry()
+      populate(plan)
+      setPassenger({guest})
+      open(null)
+    } else if(retryOptions){
       editRetry()
       setQuote(plan)
       populate(plan)
       setPassenger({guest})
       open('review')
-    } else if(value===kind)return
+    }
     setInvitation(undefined)
     setKind(value)
     setError('')
@@ -270,12 +279,12 @@ function App({busReturn,serviceReturn}) {
   const optionalDestination = kind==='ride' && !stops.length
   const pickupOnly = optionalDestination && !destination.place && !destination.text.trim()
   const trip = pickup.place && (destination.place || pickupOnly) && missingStop < 0 ? {
-    pickup: pickup.place, ...(pickupOnly ? {pickupOnly:true} : {dropoff:destination.place}), when, riders, vehicle,
+    pickup: pickup.place, ...(kind==='intercity' && {intercity:true}), ...(pickupOnly ? {pickupOnly:true} : {dropoff:destination.place}), when, riders, vehicle,
     ...(stopPlaces.length ? {stops:stopPlaces} : {}),
   } : null
   const airport = isAirportTrip({pickup:pickup.place, dropoff:destination.place, stops:stopPlaces})
   const preference = !vehicles[preferred] || riders>vehicles[preferred].seats ||
-    (airport && !canServeAirport(preferred,vehicles[preferred])) ? -1 : preferred
+    (trip?.intercity && !supportsRoute(trip,vehicles[preferred])) || (airport && !canServeAirport(preferred,vehicles[preferred])) ? -1 : preferred
 
   function compareRides() {
     if (locating) return
@@ -283,7 +292,7 @@ function App({busReturn,serviceReturn}) {
     if(kind==='pool'&&stops.length)return setError('Choose a direct route without stops to share a ride.')
     if((kind==='pool'||kind==='bid')&&when)return setError('Choose Pickup now for a carpool or fare offer.')
     if(kind==='parcel'&&riders!==1)return setError('Set the rider count to 1 for a parcel delivery.')
-    if(kind!=='ride'&&kind!=='roundTrip'&&guest)return setError('Select Myself in the rider menu to use this booking option.')
+    if(kind!=='ride'&&kind!=='intercity'&&kind!=='roundTrip'&&guest)return setError('Select Myself in the rider menu to use this booking option.')
     setInvitation(undefined)
     if (!trip) {
       if (pickup.place && missingStop >= 0) {
@@ -328,7 +337,7 @@ function App({busReturn,serviceReturn}) {
   function selectPlan({roundTrip,...plan},{booking,invite}={}) {
     setSelection(undefined)
     setBookingDefaults(booking)
-    setKind(booking?.kind ?? (invite?'pool':roundTrip?'roundTrip':'ride'))
+    setKind(booking?.kind ?? (invite?'pool':plan.intercity?'intercity':roundTrip?'roundTrip':'ride'))
     setReturnAt(undefined)
     setInvitation(invite)
     setPassenger({})
@@ -342,7 +351,7 @@ function App({busReturn,serviceReturn}) {
     } else if (plan.when && plan.when <= Date.now()) {
       setError('This planned pickup is in the past. Choose a new time.')
       open('time')
-    } else if (catalog.status!=='ready' || !vehicles[plan.vehicle] || plan.riders>vehicles[plan.vehicle].seats || airportRestricted(plan,vehicles[plan.vehicle])) {
+    } else if (catalog.status!=='ready' || !vehicles[plan.vehicle] || plan.riders>vehicles[plan.vehicle].seats || !supportsRoute(plan,vehicles[plan.vehicle]) || airportRestricted(plan,vehicles[plan.vehicle])) {
       setPreferred(-1)
       open('prices')
     } else open('review')
@@ -419,7 +428,7 @@ function App({busReturn,serviceReturn}) {
   const confirm = async (payment) => {
     if (!plan || request.active) return
     if (!vehicles[plan.vehicle] || plan.riders>vehicles[plan.vehicle].seats ||
-      airportRestricted(plan,vehicles[plan.vehicle])) return chooseAgain()
+      !supportsRoute(plan,vehicles[plan.vehicle]) || airportRestricted(plan,vehicles[plan.vehicle])) return chooseAgain()
     const result = await request.confirm(plan,rider.name,payment.pool?{}:pickupOptions,payment,guest)
     if (result === 'failed') return
     if (result === 'existing') {
@@ -530,13 +539,19 @@ function App({busReturn,serviceReturn}) {
           <form className="booking" onSubmit={e => {e.preventDefault(); compareRides()}}>
             <div className="booking-title">
               <h1 id="book-title">{tr('Where to?')}</h1>
-              <button className="add-stop" type="button" onClick={addStop} disabled={stops.length >= stopLimit}>
+              {kind!=='intercity' && <button className="add-stop" type="button" onClick={addStop} disabled={stops.length >= stopLimit}>
                 {stops.length >= stopLimit ? stopLimit + ' stops' : <><Plus size={17}/>{tr('Add stop')}</>}
-              </button>
+              </button>}
             </div>
             <p>{tr(bookingHint[kind])}</p>
             <BookingKind value={kind} onChange={changeKind} disabled={request.busy}/>
             <ServiceLinks open={kind=>setService({kind})}/>
+            {kind==='intercity' && <CityPicker pickup={pickup.place} dropoff={destination.place} ready={catalog.status==='ready'}
+              choose={(first,place)=>{
+                if(first)changePickup(fieldFor(place))
+                else setDestination(fieldFor(place))
+                setError('')
+              }}/>}
             {kind==='pool' && <PoolJoin disabled={request.active||request.busy||catalog.status!=='ready'} signIn={()=>openAccount('signin')} onJoin={(plan,pool,womenOnly)=>selectPlan(plan,{invite:{pool,womenOnly}})}/>}
             {error && <p className="error" role="alert">{error}</p>}
             <div className="route-fields">
@@ -585,7 +600,7 @@ function App({busReturn,serviceReturn}) {
     </main>}
     {panel==='nearby' && <NearbyPicker pickup={pickup} changePickup={changePickup} error={error}
       locating={locating} getLocation={getLocation} addresses={addresses.places}
-      plan={{pickup:pickup.place,dropoff:destination.place,stops:stopPlaces,riders,when}}
+      plan={{pickup:pickup.place,dropoff:destination.place,stops:stopPlaces,riders,when,intercity:kind==='intercity'}}
       edit={()=>focusField(from)} close={close}/>}
     {panel === 'help' && <Modal title="Help & privacy" close={close}><Help/></Modal>}
     {panel === 'safety' && <Modal title="Ride safety" close={close}>
@@ -608,7 +623,7 @@ function App({busReturn,serviceReturn}) {
         }}>{countLabel(n)} {n === riders && <Check size={16}/>}</button>)}
       </div>
       <p className="note">We’ll show ride types with room for your group. {kind==='ride'&&'Set a destination and select two or more riders to split the fare at checkout.'}</p>
-      {!request.active && (kind==='ride'||kind==='roundTrip'||guest) && <GuestChoice guest={guest} update={value=>{chooseGuest(value);close()}}/>}
+      {!request.active && (kind==='ride'||kind==='intercity'||kind==='roundTrip'||guest) && <GuestChoice guest={guest} update={value=>{chooseGuest(value);close()}}/>}
     </Modal>}
     {panel === 'details' && <Modal title={vehicles[vehicle].title} close={close}>
       {priceStatus ?? <CarDetail index={vehicle} riders={riders} airport={airport} editRoute={close} changeRiders={()=>open('riders')} onChoose={i => {

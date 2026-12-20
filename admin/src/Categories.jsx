@@ -1,7 +1,8 @@
 import { useId, useRef, useState } from 'react'
 import { Armchair, BusFront, CarFront, Check, Motorbike, Pencil, Plus, RefreshCw, Van, Zap } from 'lucide-react'
 import { driverOfferSeconds, riderCounterSeconds } from '../../shared/rules.mjs'
-import { defaultCatalog, offerTimerLimits, saveCategory } from '../../shared/catalog.mjs'
+import {cityNames,cityPair} from '../../shared/landmarks.mjs'
+import { canServeIntercity, defaultCatalog, offerTimerLimits, saveCategory } from '../../shared/catalog.mjs'
 import { canServeAirport } from '../../shared/airport.mjs'
 import { ProgramButton } from './CategoryPrograms.jsx'
 import { Dialog } from './Dialog.jsx'
@@ -71,6 +72,7 @@ export function Categories({catalog,busy,open,openPrograms}) {
           <p dir="auto">{c.description}</p>
           <dl>
             {amounts.map(([field,label])=><div key={field}><dt>{label}</dt><dd>{money(c[field])}</dd></div>)}
+            {c.template<4 && <div><dt>City-to-city fares</dt><dd>{canServeIntercity(c)?Object.keys(c.intercityFares??{}).length:'Off'}</dd></div>}
             <div><dt>Free wait</dt><dd>{c.waitFreeMinutes??0} min</dd></div>
             <div><dt>Wait per minute</dt><dd>{c.waitPerMinuteCents ? money(c.waitPerMinuteCents) : 'Off'}</dd></div>
             {timers.map(([key,role,seconds])=><div key={key}>
@@ -125,11 +127,56 @@ function CategoryTimers({current,rules,busy}) {
   </fieldset>
 }
 
+function CityFares({enabled,toggle,rows,update,busy}) {
+  const change=(i,field,value)=>update(rows.map((row,j)=>i===j?{...row,[field]:value}:row))
+  return <fieldset disabled={busy}>
+    <legend>City-to-city fares</legend>
+    <label className="category-airport">
+      <input type="checkbox" checked={enabled} onChange={e=>toggle(e.target.checked)}/>
+      <span><b>Allow city-to-city rides</b>
+        <span>Each one-way base fare applies in both directions. Only priced pairs are bookable. Taxes, insurance, airport and waiting charges apply separately.</span>
+      </span>
+    </label>
+    {!enabled && <p>Saved fares stay here while city-to-city bookings are off.</p>}
+    {rows.map((row,i)=><div key={i} className="city-fare">
+      <div className="category-pair">
+        {['from','to'].map((key,j)=><label key={key}>{j?'To city':'From city'}
+          <select required value={row[key]} onChange={e=>change(i,key,e.target.value)}>
+            <option value="">Select city</option>
+            {cityNames.map(name=><option key={name} disabled={row[j?'from':'to']===name}>{name}</option>)}
+          </select>
+        </label>)}
+      </div>
+      <div className="category-pair">
+        <label>Fixed fare (Rs)<input required inputMode="decimal" placeholder="0.00" value={row.amount} onChange={e=>change(i,'amount',e.target.value)}/></label>
+        <button type="button" className="secondary" onClick={()=>update(rows.filter((_,j)=>j!==i))}>Remove pair</button>
+      </div>
+    </div>)}
+    <button className="secondary" type="button" onClick={()=>update([...rows,{from:'',to:'',amount:''}])}><Plus size={16}/>Add city pair</button>
+    <p>Save the category to apply changes to new rides.</p>
+  </fieldset>
+}
+
+function fixedFares(rows) {
+  const fares={}
+  for(const {from,to,amount} of rows) {
+    const pair=cityPair(from,to)
+    if(Object.hasOwn(fares,pair))throw new Error('Enter a single fare for '+from+' and '+to+' in both directions.')
+    fares[pair]=hundredths(amount)
+  }
+  return fares
+}
+
 export function CategoryEditor({catalog,current,save,close,refresh}) {
   const [template,setTemplate]=useState(current?.template??0)
   const starter=current??templates[template]
   const [seats,setSeats]=useState(starter.seats)
   const [airportEligible,setAirportEligible]=useState(()=>current?canServeAirport(current.id,current):canServeAirport(template))
+  const [intercityEligible,setIntercityEligible]=useState(()=>canServeIntercity(starter))
+  const [cityRows,setCityRows]=useState(()=>Object.entries(current?.intercityFares??{}).map(([pair,cents])=>{
+    const [from,to]=pair.split('|')
+    return {from,to,amount:String(cents/100)}
+  }))
   const airportHint=useId()
   const [rates,setRates]=useState({})
   const [fees,setFees]=useState({})
@@ -163,7 +210,7 @@ export function CategoryEditor({catalog,current,save,close,refresh}) {
       // Use dispatch's validation and normalization before posting. Keep the
       // revision from when the dialog opened, even if a refresh was in flight.
       category=saveCategory(catalog,{
-        ...overrides,id,template,seats,airportEligible,title:read('title'),description:read('description'),story:read('story').replace(/\s*\n\s*/g,' '),
+        ...overrides,id,template,seats,airportEligible,...(template<4 && {intercityEligible,intercityFares:fixedFares(cityRows)}),title:read('title'),description:read('description'),story:read('story').replace(/\s*\n\s*/g,' '),
         baseCents:hundredths(rate('baseCents')),perKmCents:hundredths(rate('perKmCents')),
         perMinuteCents:hundredths(rate('perMinuteCents')),minimumCents:hundredths(rate('minimumCents')),
         waitFreeMinutes:/^\d+$/.test(freeMinutes)?Number(freeMinutes):NaN,
@@ -181,7 +228,7 @@ export function CategoryEditor({catalog,current,save,close,refresh}) {
     sending.current=true
     setBusy(true)
     try {
-      await save({action:'saveCategory',revision:catalog.revision,category:{...category,...overrides}})
+      await save({action:'saveCategory',revision:catalog.revision,category:{...category,...overrides,...(template<4 && {intercityFares:category.intercityFares??{}})}})
     } catch(e) {
       setError((e).message)
       setServerError(true)
@@ -202,6 +249,7 @@ export function CategoryEditor({catalog,current,save,close,refresh}) {
               setTemplate(next)
               setSeats(templates[next].seats)
               setAirportEligible(canServeAirport(next))
+              setIntercityEligible(next<4)
             }}>
               {templates.map(t=><option key={t.id} value={t.id}>{t.title}</option>)}
             </select>
@@ -236,6 +284,7 @@ export function CategoryEditor({catalog,current,save,close,refresh}) {
 
       <CategoryTimers current={current} rules={catalog.rules} busy={busy}/>
 
+      {template<4 && <CityFares enabled={intercityEligible} toggle={setIntercityEligible} rows={cityRows} update={setCityRows} busy={busy}/>}
       <fieldset disabled={busy}>
         <legend>Fare rates</legend>
         <div className="category-pair">

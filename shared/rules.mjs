@@ -1,3 +1,5 @@
+import {cityFor} from './fare.mjs'
+import {cityPair} from './landmarks.mjs'
 import {isAirport} from './airport.mjs'
 import {isPakistanPoint} from './region.mjs'
 import {offers} from './customer.mjs'
@@ -69,6 +71,16 @@ function areaFor(p,rules) {
 }
 export function served(p,rules) {return !rules?.limitArea||!!areaFor(p,rules)}
 export function effectiveCategory(category,plan,rules,now=Date.now()) {
+  // Store only the selected fixed price on a booking. Local rates and
+  // peak or area multipliers never replace the agreed intercity fare.
+  if (category?.intercityFares) {
+    const {intercityFares,...rates}=category
+    if (plan.intercity) {
+      const pair=cityPair(cityFor(plan.pickup),cityFor(plan.dropoff))
+      return {...rates,fixedIntercity:true,intercityFares:{[pair]:intercityFares[pair]}}
+    }
+    category=rates
+  }
   if(!rules)return category
   // An airport exemption only skips the zone price. Pickup coverage,
   // the category airport fee and any time-of-day price still apply.

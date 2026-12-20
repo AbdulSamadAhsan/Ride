@@ -206,7 +206,11 @@ export async function decide(key,decision) {
   }
   if(decision.action==='saveCategory') {
     const saved=result?.catalog?.categories?.[decision.category.id]
+    const fares=decision.category.intercityFares
+    const stored=saved?.intercityFares??{}
     if(!isCatalog(result?.catalog)||result.catalog.revision<=decision.revision||!saved||
+      (decision.category.intercityEligible!==undefined && decision.category.intercityEligible!==saved.intercityEligible)||
+      (fares && (Object.keys(fares).length!==Object.keys(stored).length || Object.keys(fares).some(pair=>stored[pair]!==fares[pair])))||
       ['riderCounterSeconds','driverOfferSeconds'].some(key=>decision.category[key]!==undefined&&
         (saved[key]??null)!==decision.category[key])) {
       throw new Error('Couldn’t confirm the update. Refresh the categories before trying again.')

@@ -133,9 +133,11 @@ export function CancellationSummary({ride}) {
 
 function Breakdown({fare,driver=false,print=false}) {
   return <dl className="fare-lines">
-    <div><dt>{tr('Base fare')}</dt><dd>{money(fare.baseCents)}</dd></div>
-    <div><dt>Distance · {fare.km} km</dt><dd>{money(fare.distanceCents)}</dd></div>
-    <div><dt>Time · {fare.minutes} min</dt><dd>{money(fare.timeCents)}</dd></div>
+    {fare.intercity ? <div><dt>Fixed city-to-city fare</dt><dd>{money(fare.baseCents)}</dd></div> : <>
+      <div><dt>{tr('Base fare')}</dt><dd>{money(fare.baseCents)}</dd></div>
+      <div><dt>Distance · {fare.km} km</dt><dd>{money(fare.distanceCents)}</dd></div>
+      <div><dt>Time · {fare.minutes} min</dt><dd>{money(fare.timeCents)}</dd></div>
+    </>}
     {fare.minimumCents > 0 && <div><dt>Minimum fare adjustment</dt><dd>{money(fare.minimumCents)}</dd></div>}
     <RiderCharges fare={fare} driver={driver} print={print}/>
   </dl>

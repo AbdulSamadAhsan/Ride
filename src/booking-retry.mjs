@@ -37,6 +37,7 @@ function bookingTerms(ride) {
 }
 
 function serviceTerms(ride) {
+  if(ride.plan?.intercity)return {kind:'intercity'}
   const {service,pool,bidPercent}=ride
   if(service?.type==='rental')return {kind:'rental',hours:service.hours}
   if(service?.type==='parcel')return {kind:'parcel',size:service.size}

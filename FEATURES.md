@@ -2,6 +2,14 @@
 
 [Open Roam](https://roam-city-rides.vercel.app) · [Open the driver dashboard](https://roam-city-rides.vercel.app/#driver) · [Open Roam Admin](https://roam-fleet-admin.vercel.app)
 
+## City-to-city rides
+
+In [Ride categories](https://roam-fleet-admin.vercel.app/#ride-categories), edit a car category. Under **City-to-city fares**, enable rides, select **Add city pair**, choose two cities, enter a one-way base fare in rupees and save. The fare works in either direction. Disable the category to pause new bookings without deleting its prices. Bikes and rickshaws are excluded. There are no preset fares.
+
+Riders can choose [City to city](https://roam-city-rides.vercel.app/#city-to-city), check the suggested landmarks, edit addresses within each city and book now or up to 30 days ahead. Roam matches its listed landmarks directly and other addresses to the nearest listed city centre within 30 km. Only direct trips with a configured fare are available. Distance and duration are estimates. Local per-km, per-minute, minimum and peak or area rates do not change the fixed fare. Normal rider charges, discounts, airport rules, pickup waiting, cancellation and payment rules still apply.
+
+The existing driver matching rules apply. Eligible drivers see the city pair, approximate duration, fare and earnings before accepting. Once booked the route and base fare are fixed. A started trip stays active until verified completion, even when it runs longer than ten hours.
+
 ## Driver verification
 
 New drivers must enter a 13-digit Pakistani CNIC number, with or without the two standard hyphens. The public form and both admin registration forms accept English, Urdu and Arabic digits. The account stores a salted hash of this entry. It checks the number’s format only. Returning drivers keep their existing credentials and document status. Submit identity documents separately for manual review.

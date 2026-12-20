@@ -45,7 +45,7 @@ import { validateRules, effectiveCategory, served, outdatedRuleEdit, driverOffer
 import { companyActions, readBulletin, driverOfficeActions, riderOfficeActions, handleOffice, withCases } from '../shared/office.mjs'
 import { isPakistanPoint } from '../shared/region.mjs'
 import { airportRestricted } from '../shared/airport.mjs'
-import { calculateFare, calculateLegacyFare, earningsFor, maxStops, routePoints, validRoute } from '../shared/fare.mjs'
+import { calculateFare, calculateLegacyFare, earningsFor, maxStops, routePoints, validRoute, supportsRoute, cityFor, estimatePlan } from '../shared/fare.mjs'
 import { defaultCatalog, normalizeCatalog, saveCategory } from '../shared/catalog.mjs'
 
 const minute = 60_000
@@ -325,7 +325,8 @@ function parsePlan(plan, now, catalog, bookedCategory) {
     || riders < 1 || riders > category.seats) return null
   if (when !== null && (!Number.isSafeInteger(when) || when <= now || when - now > day * 30)) return null
   if (!Array.isArray(stops) || stops.length > maxStops) return null
-  const route = {pickup:from, ...(pickupOnly ? {pickupOnly:true} : {dropoff:to}), ...(stops.length && {stops:stops.map(place)}), riders,vehicle,when}
+  if (plan.intercity!==undefined && typeof plan.intercity!=='boolean') return null
+  const route = {pickup:from, ...(plan.intercity && {intercity:true}), ...(pickupOnly ? {pickupOnly:true} : {dropoff:to}), ...(stops.length && {stops:stops.map(place)}), riders,vehicle,when}
   return validRoute(route) ? route : null
 }
 
@@ -340,7 +341,9 @@ function view(r, isRider = false, serverNow) {
   const {id, plan, status, createdAt, expiresAt, driver} = r
   const waiting = status === 'accepted' || status === 'arrived'
   const showPickup = waiting || (isRider && status === 'searching')
-  return {id, plan, status, createdAt, expiresAt, driver, riderName:driver ? r.riderName : undefined,
+  return {id, plan, status, createdAt, expiresAt, driver,
+    ...(plan?.intercity && {intercity:{from:cityFor(plan.pickup),to:cityFor(plan.dropoff),...estimatePlan(plan)}}),
+    riderName:driver ? r.riderName : undefined,
     ...(r.meter && status==='riding' && {meter:meterView(r,serverNow,isRider)}),
     service:serviceView(r,isRider?'rider':'driver',serverNow),
     ...splitView(r,isRider,serverNow),
@@ -890,7 +893,7 @@ export function makeDispatch({read:load, write:save, bindDues, enqueue, accounts
       try {return await accounts.documents(body,request)}
       catch {return fail('Document service unavailable. Refresh your status before retrying.',503)}
     }
-    if (!evidenceUpload && text.length > 6000 && !(signalling && ['offer','answer'].includes(body.op)) && !(action === 'alertCall' && body.op === 'answer')) return fail('Request too large.',413)
+    if (!evidenceUpload && text.length > (action==='saveCategory'?20000:6000) && !(signalling && ['offer','answer'].includes(body.op)) && !(action === 'alertCall' && body.op === 'answer')) return fail('Request too large.',413)
     if(shiftActions.includes(action)) {
       try {return await handleShifts({body,request,accounts,read,write:commit,now,fail,reply})}
       catch {return fail('Shift scheduling is unavailable. Refresh your schedule before retrying.',503)}
@@ -1406,6 +1409,8 @@ export function makeDispatch({read:load, write:save, bindDues, enqueue, accounts
           }
           const outbound = parsePlan(body.plan, time,catalog)
           if (!outbound) return fail('Check your locations, group size and pickup time. You can book up to 30 days ahead.')
+          if(!supportsRoute(outbound,catalog.categories[outbound.vehicle]))
+            return fail('This category is unavailable for city-to-city rides. Choose another ride type.')
           if(outbound.pickupOnly && (body.service!==undefined || body.pool!==undefined || body.bidPercent!==undefined ||
               body.repeat!==undefined || body.splitFare===true))
             return fail('Add a destination to use this booking option.')
@@ -1423,7 +1428,7 @@ export function makeDispatch({read:load, write:save, bindDues, enqueue, accounts
           const bidding=body.bidPercent!==undefined
           const pooling=body.pool!==undefined
           const special=body.service!==undefined
-          if([bidding,pooling,special,body.repeat!==undefined,body.splitFare===true].filter(Boolean).length>1)
+          if([outbound.intercity,bidding,pooling,special,body.repeat!==undefined,body.splitFare===true].filter(Boolean).length>1)
             return fail('Choose one booking option at a time.')
           if(((special && !isRoundTrip(service)) || bidding || pooling) && guest)return fail('Choose a personal booking for this service.')
           if(bidding && (!validBid(body.bidPercent) || plan.when))return fail('Choose a fare from 80% to 120% for an immediate request.')
@@ -1902,7 +1907,7 @@ export function makeDispatch({read:load, write:save, bindDues, enqueue, accounts
             if (next === 'riding') {
               if(activeTimedTrip(ride)) {
                 delete ride.expiresAt
-                if(!ride.plan.pickupOnly)ride.service.startedAt=time
+                if(ride.service)ride.service.startedAt=time
               } else ride.expiresAt = time + 10*hour
             }
             if(ride.pool && (next==='arrived'||next==='riding'))advancePool(snapshot,ride,time,clearCoordination)

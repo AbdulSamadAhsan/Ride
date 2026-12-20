@@ -49,7 +49,7 @@ import { PassengerReport } from './DriverSafety.jsx'
 import { DriverCases } from './TripCases.jsx'
 import { RideChat } from './RideChat.jsx'
 import { countLabel, timeLabel, vehicleFor, vehicles } from './rides.js'
-import { calculateFare, estimateTrip, routePoints } from '../shared/fare.mjs'
+import { calculateFare, estimatePlan } from '../shared/fare.mjs'
 import { dispatch, DispatchError, updateCall } from './dispatch.js'
 import './driver.css'
 
@@ -152,7 +152,7 @@ function RequestCard({ ride:bookedRide, savedUpdates, pending, act, chat, auth, 
   const nextStop = status === 'riding' && plan.stops?.[reached]
   const turnaround = nextStop && isRoundTrip(ride.service) && reached+1===plan.stops.length
   const awaitingReturn = status==='riding' && beforeReturn(ride.service)
-  const estimate = open || plan.pickupOnly ? null : estimateTrip(routePoints(plan))
+  const estimate = open || plan.pickupOnly || plan.intercity ? null : estimatePlan(plan)
   const scheduled = plan.when !== null && plan.when > Date.now()
   return <article className="dr-card">
     <div className="dr-title">

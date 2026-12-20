@@ -12,7 +12,7 @@ import { Modal } from './Shared.jsx'
 import { swapStops } from './stop-order.mjs'
 import './route-change.css'
 
-const assigned=ride=>!ride?.plan?.pickupOnly && ['accepted','arrived','riding'].includes(ride?.status)
+const assigned=ride=>!ride?.plan?.intercity && !ride?.plan?.pickupOnly && ['accepted','arrived','riding'].includes(ride?.status)
 const revision=ride=>[ride.id,ride.matchRound??0,ride.routeVersion??0,ride.reachedStops??0].join('-')
 
 // Compare the two server quotes. A live pickup wait still runs separately

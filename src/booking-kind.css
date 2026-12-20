@@ -34,6 +34,12 @@
   .booking-kind button svg{height:17px;width:17px}
 }
 
-.booking-kind button.round-kind{grid-column:1/-1;min-height:44px;flex-direction:row;gap:6px;font-size:13px;line-height:1.25}
-.booking-kind .round-kind span{font-weight:500}
+.journey-kinds{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.booking-kind button.round-kind{min-height:44px;flex-direction:row;gap:6px;font-size:13px;line-height:1.25}
+.city-picker{margin:0 0 12px;padding:14px;background:#fff6dc;border-radius:16px}
+.city-picker>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.city-picker label{font-size:13px;display:grid;gap:6px;min-width:0;font-weight:700}
+.city-picker select{width:100%;min-width:0;background:white;color:#181919;border:1px solid #e3d9b8;font:inherit;min-height:44px;border-radius:10px;padding:0 6px}
+.booking .city-picker p{margin:9px 0 0;font-size:13px;line-height:1.45;color:#604e29}
+.booking .city-picker p:first-child{margin-top:0}
 .booking-kind button.round-kind[aria-pressed=false]{background:white}

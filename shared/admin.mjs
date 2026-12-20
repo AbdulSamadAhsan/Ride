@@ -33,6 +33,7 @@ function trip(ride, driverId, now) {
     pickup:label(plan?.pickup?.name,'Pickup'),dropoff:label(plan?.dropoff?.name,plan?.pickupOnly?undefined:'Drop-off'),
     // Never expose a driver's GPS samples. Receipts retain the gap flag
     // even after the live meter has been discarded.
+    ...(plan?.intercity && {intercity:true}),
     ...(plan?.pickupOnly && {pickupOnly:true,meterStopped,...(awaitingReading && {awaitingReading}),meterGap:!!(ride.meter?.gap || fare?.meterGap),
       ...(measured && {minutes:fare?.minutes})}),
     stops:(plan?.stops ?? []).map(stop=>label(stop.name,'Stop')),
