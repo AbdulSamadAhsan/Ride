@@ -4,7 +4,7 @@ import {busRefund} from './top-ups.mjs'
 import {walletState} from './totals.mjs'
 import {boardingSpace,standingOnLeg} from './bus-standing.mjs'
 import {busAssignments,matchesRemoval,removalBlock,removalTargets} from './bus-removal.mjs'
-import {canAdvanceBusEarly,departureIssue} from './bus-departure.mjs'
+import {busRecoveryCutoff as recoveryCutoff,busStopTime as stamp,canAdvanceBusEarly,departureIssue,pickupStatus} from './bus-departure.mjs'
 import {seatFare,validSegments} from './bus-fares.mjs'
 import {freshFix,sharingLead} from './arrival.mjs'
 import {pickupEstimate,revokeLocation,trackingSession,updateLocation} from './bus-tracking.mjs'
@@ -26,7 +26,6 @@ export const busActions=[...admin,...driver,...rider,'busSchedule']
 const validId=value=>typeof value==='string' && /^[a-f0-9]{24}$/.test(value)
 const validToken=value=>typeof value==='string' && /^[a-f0-9]{64}$/.test(value)
 const between=(n,min,max)=>Number.isSafeInteger(n) && n>=min && n<=max
-const stamp=(trip,index)=>trip.departsAt+trip.stops[index].minutes*minute
 const end=trip=>stamp(trip,trip.stops.length-1)
 const running=trip=>trip.status==='boarding'
 const published=trip=>trip.status==='scheduled'||running(trip)
@@ -59,7 +58,6 @@ function boardingInfo(trips,trip,time) {
 }
 
 const boardingCutoff=trip=>trip.departsAt+120*minute
-const recoveryCutoff=trip=>end(trip)+120*minute
 const overdue=(trip,time)=>running(trip) && time>recoveryCutoff(trip)
 const boardedCount=trip=>trip.tickets.filter(t=>t.paidAt).length
 function expiryCutoff(trip) {
@@ -429,7 +427,7 @@ function book(trip,body,identity,office,time,available) {
   if(prior)return prior.from===from && prior.to===to && prior.seats.join()===sorted.join() &&
     (prior.walletPaidCents??0)===expectedWalletCents
     ? {ticket:myTicket(trip,prior)} : conflict('This request was used for another ticket.')
-  if(!published(trip) || trip.stopIndex>from || stamp(trip,from)<=time)
+  if(!pickupStatus(trip,from,time))
     return conflict('Booking has closed for this stop.')
   if(isDriverBlocked(office,{historyOwner:identity.profile},trip.driverHash))
     return {error:'Choose a departure with a different driver.',status:403}
@@ -734,7 +732,7 @@ export async function handleBus({body,request,accounts,read,write,now,fail,reply
     for(const trip of trips)if(trip.busPosition && !freshFix(trip.busPosition,time))delete trip.busPosition
     if(action==='adminLiveBuses')return reply(liveBuses(trips,identity,time))
     if(action==='busSchedule') {
-      const visible=trips.filter(t=>published(t) && stamp(t,t.stops.length-2)>time && !changingDriver(snapshot,t.driverHash,time) &&
+      const visible=trips.filter(t=>pickupStatus(t,t.stops.length-2,time) && !changingDriver(snapshot,t.driverHash,time) &&
         (!signedSchedule || !isDriverBlocked(snapshot.office,{historyOwner:identity.profile},t.driverHash)))
       if(!visible.length)return reply({now:time,trips:[]})
       const active=await accounts.activeBusDrivers()

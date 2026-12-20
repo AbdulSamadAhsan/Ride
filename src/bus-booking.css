@@ -109,3 +109,10 @@
 .rb-track-map .rb-line span{font-size:12px;color:#39584c}
 .rb-pickup+.rb-track-map{margin-top:8px}
 .rb-pickup+span{display:block;margin-top:6px}
+
+.rb-filter .rb-pickup-filter{flex-basis:100%}
+.rb-arrival,.rb-late{display:flex;gap:6px;background:#e5f6ef;color:var(--rb-green);font-size:13px;font-weight:700}
+.rb-arrival{width:fit-content;align-items:center;border-radius:10px;padding:5px 9px;margin-top:10px}
+.rb-arrival svg{flex-shrink:0}
+.rb-arrival.delayed,.rb-late{background:#fff1c5;color:#734d02}
+.rb-late{flex-direction:column;font-weight:500;border-radius:12px;padding:12px;margin-bottom:12px}

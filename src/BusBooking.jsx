@@ -4,7 +4,8 @@ import {
   ChevronRight, Clock3, RefreshCw, Search, Ticket, Wallet,
 } from 'lucide-react'
 import {fareRange,seatFare} from '../shared/bus-fares.mjs'
-import {pickupFields} from '../shared/pakistan-time.mjs'
+import {busStopTime as timeAt,pickupStatus} from '../shared/bus-departure.mjs'
+import {dayOf,upcomingBuses} from './bus-departures.mjs'
 import {dispatch,newToken} from './dispatch.js'
 import {money} from './Earnings.jsx'
 import {TicketQR} from './BusQR.jsx'
@@ -14,11 +15,8 @@ import './wallet.css'
 import './bus-booking.css'
 
 const dayLabel=pakistanFormat({weekday:'short',day:'numeric',month:'short'})
-const dayOf=stamp=>pickupFields(stamp).slice(0,10)
-const timeAt=(trip,i)=>trip.departsAt+trip.stops[i].minutes*60000
 const price=cents=>money(cents).replace(/\.00$/,'')
 const seatText=seats=>(seats.length===1?'Seat ':'Seats ')+seats.join(', ')
-const canBoard=(trip,i,now)=>i>=trip.stopIndex && i<trip.stops.length-1 && timeAt(trip,i)>now
 const statusLabels={booked:'Booked',boarded:'On board',completed:'Completed',missed:'Missed',cancelled:'Cancelled'}
 const active=t=>t.status==='booked'||t.status==='boarded'
 const walletChanged=()=>window.dispatchEvent(new Event('roam-bus-wallet'))
@@ -182,7 +180,7 @@ function BusPass({ticket,feed,token}) {
   const [confirm,setConfirm]=useState(false)
   const [sending,setSending]=useState(false)
   const [error,setError]=useState('')
-  const canCancel=status==='booked'&&canBoard(trip,from,feed.now)
+  const canCancel=status==='booked'&&from>=trip.stopIndex&&timeAt(trip,from)>feed.now
   async function cancel() {
     setSending(true)
     setError('')
@@ -330,7 +328,8 @@ function SeatPicker({trip,selection,feed,account,signIn,booked,back}) {
   const unit=seatFare(trip,from,to)
   const total=unit*seats.length
   const taken=new Set(trip.taken.slice(from,to).flat())
-  const closed=!canBoard(trip,from,feed.now)
+  const status=pickupStatus(trip,from,feed.now)
+  const closed=!status
   const available=seats.filter(seat=>!taken.has(seat))
   const conflict=available.length!==seats.length
   const ready=seats.length>0&&!closed&&!conflict&&!sending&&walletCents!=null
@@ -381,13 +380,19 @@ function SeatPicker({trip,selection,feed,account,signIn,booked,back}) {
   }
   return <div ref={top} tabIndex={-1}>
     <FeedBar feed={feed} back={()=>{if(!sending)review?edit():back()}} label={review?'Edit booking':'All departures'}/>
+    {status==='delayed'&&<div role="status" className="rb-late">
+      <b>Delayed · {trip.stops[from].name}</b>
+      <span>Last reported at {trip.stops[trip.stopIndex].name}. Book before the driver reports arrival at your stop.</span>
+    </div>}
     {review?<div>
       <h3>Review booking</h3>
       <Journey ticket={{trip,from,to,seats,totalCents:total}}/>
       {account?.id?<BusPayment key={walletVersion} token={account.id} total={total} walletCents={walletCents} disabled={sending}
         select={selectPayment} retry={()=>setWalletVersion(v=>v+1)}/>
         :<p className="rb-copy">Sign in to use your wallet or pay cash when boarding.</p>}
-      <p className="rb-copy">{walletCents>0
+      <p className="rb-copy">{status==='delayed'
+        ?'The scheduled pickup time has passed. You can’t cancel this ticket after booking. Missed boarding still refunds any wallet payment.'
+        :walletCents>0
         ?'We’ll refund your wallet payment if you cancel before your scheduled pickup or miss boarding.'
         :'Cancel free before your scheduled pickup.'}</p>
     </div>:<>
@@ -401,8 +406,8 @@ function SeatPicker({trip,selection,feed,account,signIn,booked,back}) {
             if(i>=to)setTo(trip.stops.length-1)
             updateSeats([])
           }}>
-            {trip.stops.slice(0,-1).map((stop,i)=><option key={i} value={i} disabled={!canBoard(trip,i,feed.now)}>
-              {clock.format(timeAt(trip,i))} · {stop.name}
+            {trip.stops.slice(0,-1).map((stop,i)=><option key={i} value={i} disabled={!pickupStatus(trip,i,feed.now)}>
+              {clock.format(timeAt(trip,i))} · {stop.name}{pickupStatus(trip,i,feed.now)==='delayed'?' · Delayed':''}
             </option>)}
           </select>
         </label>
@@ -453,7 +458,8 @@ function Departures({account,signIn,booked,draft,myTickets}) {
   const [selected,setSelected]=useState(draft)
   const [filter,setFilter]=useState('')
   const [date,setDate]=useState('')
-  const feed=useBusFeed('busSchedule',account?.id,selected?12000:30000)
+  const [pickup,setPickup]=useState('')
+  const feed=useBusFeed('busSchedule',account?.id,selected?8000:15000)
   const top=useTop(selected?.id)
   const trips=feed.data?.trips??[]
   if(selected&&feed.data) {
@@ -472,52 +478,46 @@ function Departures({account,signIn,booked,draft,myTickets}) {
     return <SeatPicker key={account?.id} trip={trip} selection={selected} feed={feed} account={account}
       back={back} booked={booked} signIn={signIn}/>
   }
-  const dates=new Map()
-  const results=[]
-  const query=filter.trim().toLowerCase()
-  for(const trip of trips) {
-    const eligible=trip.stops.map((_,i)=>i).filter(i=>canBoard(trip,i,feed.now))
-    for(const i of eligible) {
-      const time=timeAt(trip,i)
-      dates.set(dayOf(time),dayLabel.format(time))
-    }
-    const stops=eligible.filter(i=>!date||dayOf(timeAt(trip,i))===date)
-    if(!stops.length)continue
-    const match=trip.stops.findIndex((stop,i)=>i>=stops[0]&&stop.name.toLowerCase().includes(query))
-    if(match<0&&![trip.name,trip.city].some(s=>s.toLowerCase().includes(query)))continue
-    const from=stops.includes(match)?match:stops[0]
-    const to=match>from?match:trip.stops.length-1
-    results.push({trip,from,to,at:timeAt(trip,from)})
-  }
-  results.sort((a,b)=>a.at-b.at)
+  const {dates,pickups,results}=upcomingBuses(trips,feed.now,{filter,date,pickup})
   return <div tabIndex={-1} ref={top}>
-    <FeedBar feed={feed} label="Departures · Pakistan time"/>
-    {!!feed.data&&(!dates.size?<Empty icon={BusFront} title="No scheduled buses yet">
+    <FeedBar feed={feed} label="Upcoming buses · Pakistan time"/>
+    {!!feed.data&&(!pickups.size?<Empty icon={BusFront} title="No upcoming buses">
       <p>Check back for new routes. Pay from your wallet when you book or in cash when you board.</p>
     </Empty>:<>
       <div className="rb-filter">
+        <select className="rb-pickup-filter" aria-label="Pickup stop" value={pickup} onChange={e=>setPickup(e.target.value)}>
+          <option value="">All pickup stops</option>
+          {pickup&&!pickups.has(pickup)&&<option value={pickup}>{JSON.parse(pickup).reverse().join(' · ')} · Closed</option>}
+          {[...pickups].sort((a,b)=>a[1].localeCompare(b[1])).map(([key,name])=><option key={key} value={key}>{name}</option>)}
+        </select>
         <label><Search size={17} aria-hidden/><input type="search" aria-label="City, route or stop" placeholder="City, route or stop"
           value={filter} onChange={e=>setFilter(e.target.value)}/></label>
         <select value={date} aria-label="Pickup date" onChange={e=>setDate(e.target.value)}>
           <option value="">All dates</option>
           {date&&!dates.has(date)&&<option value={date}>{date}</option>}
-          {[...dates].sort(([a],[b])=>a.localeCompare(b)).map(([day,title])=><option key={day} value={day}>{title}</option>)}
+          {[...dates].sort(([a],[b])=>a.localeCompare(b)).map(([day,time])=><option key={day} value={day}>{dayLabel.format(time)}</option>)}
         </select>
       </div>
       {!results.length&&<Empty icon={Search} title="No matching departures">
-        <button type="button" className="secondary" onClick={()=>{setDate('');setFilter('')}}>Clear filters</button>
+        <button type="button" className="secondary" onClick={()=>{setDate('');setFilter('');setPickup('')}}>Clear filters</button>
       </Empty>}
       <div className="rb-list">
-        {results.map(({trip,from,to,at})=><button type="button" key={trip.id} className="rb-card"
+        {results.map(({trip,from,to,at,status})=><button type="button" key={trip.id} className="rb-card"
           onClick={trip.hasTicket?myTickets:()=>setSelected({id:trip.id,revision:trip.revision,from,to})}>
           <span className="rb-line"><strong>{trip.name}</strong><b>{price(seatFare(trip,from,to))} / seat</b></span>
           <span className="rb-date"><CalendarDays size={15} aria-hidden/>{dayLabel.format(at)} · {trip.city}</span>
+          <span className={'rb-arrival '+status}>
+            <Clock3 size={15} aria-hidden/>
+            {status==='delayed'?'Delayed · Last reported at '+trip.stops[trip.stopIndex].name
+              :status==='boarding'?'Boarding now'
+              :at-feed.now<=60*60000?'Scheduled in '+Math.ceil((at-feed.now)/60000)+' min':'Upcoming'}
+          </span>
           <Route trip={trip} from={from} to={to}/>
-          <span className="rb-line rb-foot"><span><Clock3 size={15} aria-hidden/> {trip.stops.length} stops</span>
+          <span className="rb-line rb-foot"><span>{to-from} {to-from===1?'stop':'stops'}</span>
             <b>{trip.hasTicket?'My tickets':'Choose seats'} <ChevronRight size={16} aria-hidden/></b></span>
         </button>)}
       </div>
-      {!!results.length&&<p className="rb-copy">Times are in PKT. Pay from your wallet when you book or in cash when you board.</p>}
+      {!!results.length&&<p className="rb-copy">Times are scheduled in PKT. Delayed pickups stay open until the driver reports arrival.</p>}
     </>)}
   </div>
 }

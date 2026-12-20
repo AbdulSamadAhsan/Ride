@@ -22,3 +22,17 @@ export function canAdvanceBusEarly(trip) {
   return trip.status==='boarding' && trip.stopIndex<trip.stops.length-1 &&
     !trip.tickets.some(t=>t.status==='booked' && t.from===trip.stopIndex)
 }
+
+export const busStopTime=(trip,i)=>trip.departsAt+trip.stops[i].minutes*60000
+export const busRecoveryCutoff=trip=>busStopTime(trip,trip.stops.length-1)+120*60000
+
+// A timetable alone cannot establish that a bus is running late. Once
+// boarding opens, the driver's reported stop determines which late pickups
+// remain ahead. Keep early boarding open through the normal booking window.
+export function pickupStatus(trip,i,now) {
+  if(i<trip.stopIndex || i>=trip.stops.length-1)return
+  const running=trip.status==='boarding'
+  if(!running && trip.status!=='scheduled')return
+  if(busStopTime(trip,i)>now)return running && i===trip.stopIndex?'boarding':'upcoming'
+  if(running && i>trip.stopIndex && now<=busRecoveryCutoff(trip))return 'delayed'
+}
