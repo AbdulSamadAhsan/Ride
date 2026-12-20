@@ -154,7 +154,7 @@ function Trip({trip,now,busy,submit,verify,advance}) {
       <h3>{trip.name}</h3>
       <span>{dateStamp(trip.departsAt)}</span>
       {trip.status!=='boarding' && <span className="bd-sub">{trip.capacity} seats · {money(trip.fareCents)} per seat{trip.segmentCents?' for the full route':''}</span>}
-      <div className="bd-row"><span><Banknote size={17} aria-hidden/> Cash collected</span><b>{money(trip.collectedCents-(trip.walletCollectedCents??0))}</b></div>
+      <div className="bd-row"><span><Banknote size={17} aria-hidden/> {trip.reassigned?'Cash collected · all drivers':'Cash collected'}</span><b>{money(trip.collectedCents-(trip.walletCollectedCents??0))}</b></div>
       {!!trip.walletCollectedCents && <div className="bd-row"><span>Wallet payments</span><b>{money(trip.walletCollectedCents)}</b></div>}
     </div>
     {trip.status==='scheduled' && <>
@@ -289,7 +289,7 @@ function DriverSchedule({auth,close,onChange,location,dedicated,initialHistory=f
     setError('')
     setMessage('')
     try {
-      const result=await dispatch({...auth,action,id:trip.id,walletTickets:true,...fields})
+      const result=await dispatch({...auth,action,id:trip.id,revision:trip.revision,walletTickets:true,...fields})
       if (request.current!==version) return
       location.observe(result)
       setData(result)
@@ -309,7 +309,7 @@ function DriverSchedule({auth,close,onChange,location,dedicated,initialHistory=f
 
   function changeTask(next) {
     if (writing.current) return
-    setTask(next && {...next,index:trip.stopIndex})
+    setTask(next && {...next,index:trip.stopIndex,revision:trip.revision})
     setError('')
     setMessage('')
   }
@@ -323,7 +323,7 @@ function DriverSchedule({auth,close,onChange,location,dedicated,initialHistory=f
   }
   const title=task?.ticketId?'Check ticket':task?'Confirm stop':selected?'Bus trip':'Bus departures'
   const ticket=task?.ticketId && trip?.tickets.find(t=>t.id===task.ticketId)
-  const changed=task && (trip?.status!=='boarding' || trip.stopIndex!==task.index ||
+  const changed=task && (trip?.status!=='boarding' || trip.stopIndex!==task.index || trip.revision!==task.revision ||
     (task.ticketId && (ticket?.status!=='booked' || ticket.from!==task.index)))
   useEffect(()=>{
     panel.current.closest('dialog')?.scrollTo(0,0)

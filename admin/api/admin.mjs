@@ -5,6 +5,7 @@ const headers = {'Content-Type':'application/json','Cache-Control':'private, no-
 const fail=(error,status)=>Response.json({error},{status,headers})
 const busActions=['adminLiveBuses','adminBusTrips','saveBus','saveBusTrip','cancelBusTrip','advanceBusTrip']
 const operations={
+  reassignBusDriver:['id','revision','expectedStatus','stopIndex','expectedTicketCount','expectedBoardedCount','driverId'],
   reviewPassengerReport:['id','decision','resolution'],setGuestBlock:['id','blocked','reason'],
   adminBusPayroll:[],saveBusPay:['driverId','revision','period','salaryCents','commissionBps'],
   recordBusPay:['driverId','revision','period','amountCents','reference'],
@@ -93,7 +94,8 @@ export function adminGateway(send) {
       }
       if (action==='cancelBusTrip'||action==='advanceBusTrip') payload.expectedTicketCount=body.expectedTicketCount
       if (action==='cancelBusTrip') Object.assign(payload,{id,revision:body.revision})
-      if (action==='advanceBusTrip') Object.assign(payload,{id,stopIndex:body.stopIndex})
+      if (action==='advanceBusTrip') Object.assign(payload,{id,stopIndex:body.stopIndex,revision:body.revision,
+        expectedBoardedCount:body.expectedBoardedCount})
       if (action==='adminAssignDriver') {
         const {driverId,mode,expectedVersion,expectedPlate}=body
         Object.assign(payload,{id,driverId,mode,expectedVersion,expectedPlate})

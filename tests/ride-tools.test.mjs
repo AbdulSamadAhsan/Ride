@@ -2,6 +2,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {financeRows,historyCSV,monthKey,monthlyReceipts,savedTools,spending,splitFare,toolsScope} from '../src/ride-tools.mjs'
 import {translate} from '../src/language.mjs'
+import {refundRide,transferView} from '../shared/top-ups.mjs'
 const at=Date.parse('2026-01-31T19:00:00Z')
 const id='ab493761442fd4cd43f17d8c'
 const ride={id,status:'completed',expiresAt:at-1,driver:{name:'=SUM(1+1)'},plan:{pickup:{name:'private'}},
@@ -27,9 +28,9 @@ test('PKT spending by payment date includes wallet debits once and excludes outs
     {...ride,id:'d'.repeat(24),status:'expired',cases:[{resolvedAt:at,penalty:{walletPaidCents:300,deferredCents:100}}]},
   ])
   const tags=[id.slice(0,16)]
-  assert.deepEqual(spending(rows,tags,'2026-01'),{rides:3000,fees:200,business:3000,total:3200,wallet:3200,due:0})
-  assert.deepEqual(spending(rows,tags,'2026-02'),{rides:13501,fees:300,business:12501,total:13801,wallet:1300,due:14000})
-  assert.deepEqual(spending(rows,tags),{rides:16501,fees:500,business:15501,total:17001,wallet:4500,due:14000})
+  assert.deepEqual(spending(rows,tags,'2026-01'),{rides:3000,fees:200,business:3000,gross:3200,refunds:0,total:3200,wallet:3200,due:0})
+  assert.deepEqual(spending(rows,tags,'2026-02'),{rides:13501,fees:300,business:12501,gross:13801,refunds:0,total:13801,wallet:1300,due:14000})
+  assert.deepEqual(spending(rows,tags),{rides:16501,fees:500,business:15501,gross:17001,refunds:0,total:17001,wallet:4500,due:14000})
   for (const month of ['2026-01','2026-02']) {
     const receipts=monthlyReceipts(rows,month).filter(r=>r.ref===tags[0])
     assert.equal(receipts.length,1)
@@ -93,11 +94,13 @@ test('private passenger debit is counted once while refunds, unrelated credits a
     reference:'Ride #AB493761 · 2',rideId:id,profile:'private-wallet',inviteCode:'private-code'}
   const rows=financeRows([],[entry,entry,{...entry,id:'b'.repeat(32),method:'splitRefund',amountCents:12100},
     {...entry,id:'c'.repeat(32),method:'riderPass'},{...entry,id:'d'.repeat(32),status:'pending'}])
-  assert.equal(rows.length,1)
+  assert.equal(rows.length,2)
   assert.equal(rows[0].split,true)
+  assert.equal(rows[1].kind,'Refund')
   const tags=[rows[0].ref]
-  assert.deepEqual(spending(rows,tags,'2026-02'),{rides:12100,fees:0,business:12100,total:12100,wallet:12100,due:0})
+  assert.deepEqual(spending(rows,tags,'2026-02'),{rides:12100,fees:0,business:12100,gross:12100,refunds:12100,total:0,wallet:12100,due:0})
   const csv=historyCSV(rows,tags)
+  assert.doesNotMatch(csv,/Refund/)
   assert.match(csv,/Roam-AB493761,Ride,Business,Paid,121.00,121.00,0.00,0.00,0.00/)
   const copy=savedTools({rows,tags,savedAt:at})
   assert.deepEqual(copy.rows,rows)
@@ -109,7 +112,58 @@ test('later covered cash leaves the booking tip on the booker’s own share',()=
     fare:{totalCents:13000,bookingTipCents:1000,paidAt:at,method:'cash'},
     split:{shares:[{amountCents:7000,walletCents:6800,cashCents:200,cashAt:at-1},
       {amountCents:6000,walletCents:2000,cashCents:4000,covered:true,cashAt:at}]}}])
-  assert.deepEqual(spending(rows,[],'2026-01'),{rides:6000,tips:1000,fees:0,business:0,total:7000,wallet:6800,due:0})
-  assert.deepEqual(spending(rows,[],'2026-02'),{rides:4000,fees:0,business:0,total:4000,wallet:0,due:0})
+  assert.deepEqual(spending(rows,[],'2026-01'),{rides:6000,tips:1000,fees:0,business:0,gross:7000,refunds:0,total:7000,wallet:6800,due:0})
+  assert.deepEqual(spending(rows,[],'2026-02'),{rides:4000,fees:0,business:0,gross:4000,refunds:0,total:4000,wallet:0,due:0})
   assert.equal(monthlyReceipts(rows,'2026-01')[0].total,10000)
+})
+
+test('ride refund credits reduce net spending in the posted month and stay private in the offline copy and CSV',()=>{
+  const historyOwner='a'.repeat(64)
+  const trip={...ride,historyOwner,expiresAt:at-2,fare:{totalCents:100000,paidAt:at-1,method:'cash'}}
+  for (const refunded of [100000,12345]) {
+    const book={}
+    assert.equal(refundRide(book,trip,refunded,'private refund reason',at).ok,true)
+    const [refund]=transferView(book,historyOwner,at).topUps
+    const rows=financeRows([trip],[refund,refund,
+      {...refund,id:'1'.repeat(32),status:'pending'},
+      {...refund,id:'2'.repeat(32),status:'rejected'},
+      {...refund,id:'3'.repeat(32),method:'admin'},
+      {...refund,id:'4'.repeat(32),method:'busRefund'}])
+    assert.equal(rows.length,2)
+    assert.equal(spending(rows,[],'2026-01').total,100000)
+    const feb=spending(rows,[],'2026-02')
+    assert.equal(feb.gross,0)
+    assert.equal(feb.refunds,refunded)
+    assert.equal(feb.total,-refunded)
+    assert.equal(spending(rows,[]).total,100000-refunded)
+    assert.equal(monthlyReceipts(rows,'2026-01')[0].refunded,refunded)
+    assert.equal(monthlyReceipts(rows,'2026-02').length,0)
+    const copy=savedTools({rows,savedAt:at})
+    assert.deepEqual(copy.rows,rows)
+    const csv=historyCSV(copy.rows,[],true)
+    assert.equal(csv.match(/,Refund,/g).length,1)
+    assert.ok(csv.includes('2026-02-01 00:00,Roam-AB493761,Refund,,Credited,-'+(refunded/100).toFixed(2)+',-'))
+    assert.doesNotMatch(csv+JSON.stringify(copy),/private|reason|43f17d8c|profile|rideId|historyOwner/)
+  }
+})
+
+test('split refund is credited exactly once to each payer, never the full refund plus the passenger allocation',()=>{
+  const historyOwner='a'.repeat(64),passenger='b'.repeat(64)
+  const trip={...ride,historyOwner,expiresAt:at,fare:{totalCents:100000,walletPaidCents:40000,
+    passengerWalletCents:40000,paidAt:at,method:'cash'},split:{shares:[
+      {amountCents:50000,walletCents:0,cashCents:50000,cashAt:at},
+      {amountCents:50000,walletCents:40000,cashCents:10000,covered:true,cashAt:at}]}}
+  const book={topUps:[{method:'split',id:'c'.repeat(32),profile:passenger,rideId:id,number:2,status:'confirmed',
+    createdAt:at,reference:'Ride #AB493761 · 2',amountCents:-40000}]}
+  assert.equal(refundRide(book,trip,33333,'private reason',at+5,true).ok,true)
+  const totals=(profile,trips)=>{
+    const {topUps}=transferView(book,profile,at+5)
+    return spending(financeRows(trips,[...topUps,...topUps]),[],'2026-02')
+  }
+  const booker=totals(historyOwner,[trip]),other=totals(passenger,[])
+  assert.equal(booker.gross,60000)
+  assert.equal(booker.refunds,20000)
+  assert.equal(other.gross,40000)
+  assert.equal(other.refunds,13333)
+  assert.equal(booker.total+other.total,66667)
 })

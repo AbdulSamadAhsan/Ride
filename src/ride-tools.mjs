@@ -23,8 +23,9 @@ export function splitFare(cents,count) {
 // Wallet change and top-ups are credits, not spending. A deferred fee already
 // included on a later receipt only counts when that receipt is paid.
 function clean(row) {
-  if (!row || !validId(row.ref) || !validTime(row.at) || !['Ride','Cancellation','Penalty','Tip'].includes(row.kind)) return
+  if (!row || !validId(row.ref) || !validTime(row.at) || !['Ride','Cancellation','Penalty','Tip','Refund'].includes(row.kind)) return
   const total=amount(row.total)
+  if (row.kind==='Refund') return total ? {ref:row.ref,at:row.at,kind:'Refund',total} : undefined
   const wallet=Math.min(total,amount(row.wallet))
   const paid=!!row.paid
   const cash=row.split ? Math.min(amount(row.cash),total-wallet) : 0
@@ -82,16 +83,25 @@ function bookingRows({fare,expiresAt,split},ref) {
 
 export function financeRows(rides,topUps=[]) {
   const rows=[]
-  // A fellow passenger receives a private debit, never the booker's trip.
-  // Only the generated short reference and an opaque suffix enter storage.
+  // The same wallet entries can accompany each page of trip history.
+  // Rider history already deducts refunded passenger shares from the booker's
+  // credit. Use each wallet's own confirmed amount exactly once.
   const included=new Set()
   for (const entry of topUps) {
-    if (entry.method!=='split' || entry.status!=='confirmed' || !amount(-entry.amountCents)
-        || !/^[a-f0-9]{32}$/i.test(entry.id) || included.has(entry.id)) continue
-    const code=/^Ride #([a-f0-9]{8}) · [2-6]$/i.exec(entry.reference)?.[1]
-    const ref=code ? code.toLowerCase()+entry.id.slice(0,8) : entry.id.slice(0,16)
+    if (entry.status!=='confirmed' || !/^[a-f0-9]{32}$/i.test(entry.id) || included.has(entry.id)) continue
+    const debit=entry.method==='split'
+    if (!debit && entry.method!=='refund' && entry.method!=='splitRefund') continue
+    const total=amount(debit ? -entry.amountCents : entry.amountCents)
+    const at=entry.reviewedAt ?? entry.createdAt
+    if (!total || !validTime(at)) continue
     included.add(entry.id)
-    rows.push({ref,at:entry.createdAt,kind:'Ride',split:true,total:-entry.amountCents,wallet:-entry.amountCents,paid:true})
+    // Passenger receipts omit the booking ID. Keep their short generated
+    // reference and an opaque suffix, never the raw reference or reason.
+    const code=/^Ride #([a-f0-9]{8}) · [2-6]$/i.exec(entry.reference)?.[1]
+    const ref=entry.method==='refund' && /^[a-f0-9]{24}$/i.test(entry.rideId)
+      ? entry.rideId.slice(0,16) : code ? code.toLowerCase()+entry.id.slice(0,8) : entry.id.slice(0,16)
+    rows.push(debit ? {ref,at,kind:'Ride',split:true,total,wallet:total,paid:true}
+      : {ref,at,kind:'Refund',total})
   }
   for (const ride of rides) {
     const ref=ride.id.slice(0,16)
@@ -128,6 +138,13 @@ export function monthlyReceipts(rows,month) {
     }
     receipts.set(row.ref,receipt)
   }
+  // Use the lifetime refund for a ride's reimbursement request, even if
+  // the refund was posted in a different month from the original payment.
+  for (const row of rows) {
+    if (row.kind!=='Refund')continue
+    const receipt=receipts.get(row.ref)
+    if (receipt)receipt.refunded=(receipt.refunded??0)+row.total
+  }
   return [...receipts.values()].filter(r=>r.at).sort((a,b)=>b.at-a.at)
 }
 
@@ -138,11 +155,15 @@ export function savedTools(data) {
 }
 
 export function spending(rows,tags,month) {
-  const result={rides:0,fees:0,business:0,total:0,wallet:0,due:0}
+  const result={rides:0,fees:0,business:0,gross:0,refunds:0,wallet:0,due:0}
   for (const row of rows) {
     if (month && monthKey(row.at)!==month) continue
+    if (row.kind==='Refund') {
+      result.refunds+=row.total
+      continue
+    }
     const spent=row.total-row.due
-    result.total+=spent
+    result.gross+=spent
     result.wallet+=row.wallet
     result.due+=row.due
     if(row.kind==='Ride') {
@@ -151,15 +172,20 @@ export function spending(rows,tags,month) {
     } else if(row.kind==='Tip')result.tips=(result.tips ?? 0)+spent
     else result.fees+=spent
   }
-  return result
+  return {...result,total:result.gross-result.refunds}
 }
 
-export function historyCSV(rows,tags) {
+export function historyCSV(rows,tags,includeRefunds=false) {
   // No address, name, report text, category or user-entered spreadsheet cells.
   const headings=['Date (PKT)','Reference','Type','Purpose','Status','Total PKR','Wallet PKR','Cash PKR','Transfer PKR','Due PKR']
-  const fields=rows.map(clean).filter(Boolean).map(row=>{
+  const fields=rows.map(clean).filter(row=>row&&(includeRefunds||row.kind!=='Refund')).map(row=>{
+    const common=[pickupFields(row.at).replace('T',' '),'Roam-'+row.ref.slice(0,8).toUpperCase(),row.kind]
+    if (row.kind==='Refund') {
+      const credit=(-row.total/100).toFixed(2)
+      return [...common,'','Credited',credit,credit,'0.00','0.00','0.00']
+    }
     const external=row.total-row.due-row.wallet
-    return [pickupFields(row.at).replace('T',' '),'Roam-'+row.ref.slice(0,8).toUpperCase(),row.kind,
+    return [...common,
       row.kind==='Ride' ? (tags.includes(row.ref)?'Business':'Personal') : '',row.paid?'Paid':'Due',
       ...[row.total,row.wallet,row.transfer?0:external,row.transfer?external:0,row.due].map(n=>(n/100).toFixed(2))]
   })

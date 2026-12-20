@@ -15,7 +15,7 @@ function Split({ride}) {
   const [count,setCount]=useState(2)
   const [message,setMessage]=useState('')
   const [notice,setNotice]=useState('')
-  const fare=ride.total-ride.earlier
+  const fare=Math.max(0,ride.total-ride.earlier-(ride.refunded??0))
   const shares=splitFare(fare,count)
   async function share(amount) {
     const text=currentLanguage()==='ur'
@@ -33,9 +33,11 @@ function Split({ride}) {
       if (error.name!=='AbortError') setNotice('Copy the request below and send it yourself.')
     }
   }
+  if (!fare)return null
   return <section className="rt-split">
     <h3>{tr('Split fare')}</h3>
-    <p>{money(fare)} for this trip{ride.earlier?' excluding earlier fees':''}. Roam only prepares the request. Settle each share separately.</p>
+    <p>{tr('Fare after refunds, excluding earlier fees')} · <bdi>{money(fare)}</bdi></p>
+    <p>{tr('Roam only prepares the request. Settle each share separately.')}</p>
     <label>{tr('People including you')}
       <select value={count} onChange={e=>{setCount(Number(e.target.value));setMessage('');setNotice('')}}>
         {Array.from({length:11},(_,i)=><option key={i} value={i+2}>{i+2}</option>)}
@@ -57,6 +59,7 @@ function ToolsPanel({access}) {
   const [rows,setRows]=useState()
   const [month,setMonth]=useState('')
   const [choice,setChoice]=useState('')
+  const [includeRefunds,setIncludeRefunds]=useState(false)
   const [error,setError]=useState('')
   const [storageError,setStorageError]=useState('')
   const [attempt,retry]=useState(0)
@@ -123,7 +126,7 @@ function ToolsPanel({access}) {
     } catch {setStorageError('Could not save this change. Check your browser storage and try again.')}
   }
   function exportCSV() {
-    const url=URL.createObjectURL(new Blob([historyCSV(rows,prefs.tags)],{type:'text/csv;charset=utf-8'}))
+    const url=URL.createObjectURL(new Blob([historyCSV(rows,prefs.tags,includeRefunds)],{type:'text/csv;charset=utf-8'}))
     const a=document.createElement('a')
     a.href=url
     a.download='roam-rider-history.csv'
@@ -149,7 +152,13 @@ function ToolsPanel({access}) {
             {months.map(m=><option key={m} value={m}>{new Date(m+'-01T12:00:00Z').toLocaleDateString(currentLanguage()==='ur'?'ur-PK':'en-PK',{month:'long',year:'numeric',timeZone:'Asia/Karachi'})}</option>)}
           </select>
         </label>
-        <strong>{money(totals.total)}</strong>
+        <span className="rt-net-label">{tr('Net spend')}</span>
+        <strong><bdi dir="ltr">{totals.total<0?'−':''}{money(Math.abs(totals.total))}</bdi></strong>
+        <dl className="rt-totals">
+          <div><dt>{tr('Gross payments')}</dt><dd dir="ltr">{money(totals.gross)}</dd></div>
+          <div><dt>{tr('Ride refunds')}</dt><dd dir="ltr">{totals.refunds>0?'−':''}{money(totals.refunds)}</dd></div>
+        </dl>
+        <p>{tr('Refunds count in the month they reach your wallet.')}</p>
         <dl>
           <div><dt>{tr('Ride payments')}</dt><dd>{money(totals.rides)}</dd></div>
           <div><dt>{tr('Fees paid separately')}</dt><dd>{money(totals.fees)}</dd></div>
@@ -172,8 +181,13 @@ function ToolsPanel({access}) {
             tags:business ? old.tags.filter(t=>t!==ride.ref) : [...old.tags,ride.ref]}))}/>
           {tr('Business trip on this device')}
         </label>
-        {!readOnly && !ride.split && <Split key={ride.ref} ride={ride}/>}
+        {!!ride.refunded&&<p>{tr('Refunded for this ride')} · <bdi dir="ltr">{money(ride.refunded)}</bdi></p>}
+        {!readOnly && !ride.split && <Split key={ride.ref+'-'+(ride.refunded??0)} ride={ride}/>}
       </>}
+      {rows.some(row=>row.kind==='Refund')&&<label className="rt-tag">
+        <input type="checkbox" checked={includeRefunds} onChange={e=>setIncludeRefunds(e.target.checked)}/>
+        {tr('Include refunds in CSV')}
+      </label>}
       <button type="button" className="secondary" onClick={exportCSV}><Download size={17} aria-hidden/>{tr('Export all months (CSV)')}</button>
       <p>{tr('Includes amounts and business labels. Names, locations and payment details stay private.')}</p>
     </>}

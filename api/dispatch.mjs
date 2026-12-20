@@ -11,7 +11,8 @@ import {poolOffer,joinPool,poolView,poolMate,poolEligible,leavePool,advancePool,
 import {driverIncidentActions,adminIncidentActions,handleIncidents} from '../shared/incidents.mjs'
 import {shiftActions,handleShifts} from '../shared/shifts.mjs'
 import {driverRewardActions,adminRewardActions,handleDriverRewards} from '../shared/driver-rewards.mjs'
-import {busActions,busPlateTaken,handleBus} from '../shared/bus.mjs'
+import {dispatchQueue,makeEnqueue,nextDispatchAt} from '../shared/dispatch-wake.mjs'
+import {busActions,busPlateTaken,handleBus,expireBuses} from '../shared/bus.mjs'
 import {onBusDuty,liveActions,manageDispatch,updateOnline,driverShift,setAvailability,pendingOffer,canReceiveOffer,releaseInvalidOffers,startAssignment,proposedRide,refreshPresence} from '../shared/live-dispatch.mjs'
 import {schedulePickup,repeatView,cancelRepeat,dueRepeats,advanceRepeats} from '../shared/repeat-bookings.mjs'
 import { editRoute, clearRouteRequest, routeView, riderRouteActions } from '../shared/route-change.mjs'
@@ -723,11 +724,89 @@ function signalCall(ride, role, {op, callId, sdp, token, key}, time) {
   call.expiresAt = Math.min(ride.expiresAt ?? Infinity,time + 90_000)
 }
 
+function readyRepeats(snapshot,time,profile) {
+  return dueRepeats(snapshot,time,profile)
+    .filter(s=>!changingRider(snapshot,s.profile,time) && !guestBlocked(snapshot.office,s.profile))
+}
+
+async function runRepeats(snapshot,due,time,accounts,read) {
+  const activeRider=accounts.repeatAccessFor ? await accounts.repeatAccessFor(due.map(s=>s.profile))
+    : accounts.repeatAccess??accounts.activeRider
+  return advanceRepeats({snapshot,due,time,activeRider,bookedEarnings,ratingSummary,
+    history:(owner,profile)=>matchingRides(read,{action:'riderHistory',owner,profile},snapshot)})
+}
+
+// A timer is a hint, never permission to dispatch a specific request. A
+// concurrent driver poll, cancellation or second delivery can win this write.
+export function makeDispatchWorker({read,write,accounts,push,background,now=Date.now,enqueue}) {
+  return async function wake() {
+    const tasks=[]
+    const notify=makeRideNotifier({accounts,push,background:background??(job=>tasks.push(job)),now})
+    for(let attempt=0;attempt<6;attempt++) {
+      const snapshot=await read(true,{action:'list'})
+      const time=now(),{rides}=snapshot
+      let changed=expireBuses(snapshot.office,time)
+      const before=rides.length
+      const due=readyRepeats(snapshot,time)
+      if(due.length && await runRepeats(snapshot,due,time,accounts,read))changed=true
+      const batch=[]
+      if(notify) {
+        const waiting=rides.filter(r=>r.status==='searching' && isLiveRide(r,time) &&
+          !pendingOffer(r,time) && !reservedNext(r,time) && (r.nextRide || r.deferredAlert))
+        if((waiting.length || rides.length>before) && accounts?.offerDrivers)
+          refreshPresence(snapshot,await accounts.offerDrivers(),time)
+        for(const ride of waiting) {
+          if(ride.nextRide) {
+            delete ride.nextRide
+            ride.deferredAlert={at:time}
+          }
+          if(!requestDue(snapshot,ride,time))continue
+          delete ride.manualOffer
+          batch.push(prepareRequest(snapshot,ride,time))
+          changed=true
+        }
+        for(const ride of rides.slice(before))batch.push(prepareRequest(snapshot,ride,time))
+      }
+      if(changed && !await write(rides,snapshot.version,snapshot))continue
+      if(batch.length)await notify(snapshot,batch)
+      // A previous trip can still be active or the rider may be temporarily
+      // suspended. Retry those series slowly, and drain full batches promptly.
+      const next=nextDispatchAt(snapshot,time,!!notify,rides.length-before>=5?1000:undefined)
+      await Promise.all([...tasks,...(next==null || !enqueue ? [] : [enqueue(next)])])
+      return
+    }
+    throw new Error('Dispatch changed during scheduled processing')
+  }
+}
+
 // One small, private queue with compare-and-swap. A stale write has to re-read and
 // re-check all transitions, so two drivers cannot successfully claim the same trip.
-export function makeDispatch({read, write:commit, accounts, sourceSalt, incidentArchive, reviewEnv, reviewFetch, now = Date.now, push, background = waitUntil}) {
-  const protect=protectDriver(read,commit,now)
+export function makeDispatch({read:load, write:save, enqueue, accounts, sourceSalt, incidentArchive, reviewEnv, reviewFetch, now = Date.now, push, background = waitUntil}) {
   const notify=makeRideNotifier({accounts,push,background,now})
+  async function schedule(snapshot) {
+    if(!enqueue || !snapshot || snapshot.archived)return
+    try {
+      const next=nextDispatchAt(snapshot,now(),!!notify)
+      if(next!=null)await enqueue(next)
+    } catch(error) {
+      // A successful payment or booking must never appear to have failed.
+      // Future catalog loads and commits repair failed timer submissions.
+      console.warn('Dispatch scheduling unavailable',error?.name)
+    }
+  }
+  async function read(...args) {
+    const snapshot=await load(...args)
+    // Include overdue ticket credits even on the first wallet read after
+    // an outage. The next conditional write persists these same credits.
+    expireBuses(snapshot.office,now())
+    return snapshot
+  }
+  async function commit(rides,version,snapshot) {
+    const ok=await save(rides,version,snapshot)
+    if(ok)await schedule(snapshot)
+    return ok
+  }
+  const protect=protectDriver(read,commit,now)
   // Every assignment path uses the same pass, earnings, rating, contact
   // reset, PIN and cancellation rules, in the same queue write.
   async function assign(snapshot,ride,owner,driver,time,mode,paired=false) {
@@ -822,8 +901,9 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, incident
     }
     if (action === 'catalog') {
       try {
-        const {catalog}=await read(false,{action:'list'})
-        return reply({catalog:normalizeCatalog(catalog)})
+        const snapshot=await load(false,{action:'list'})
+        await schedule(snapshot)
+        return reply({catalog:normalizeCatalog(snapshot.catalog)})
       } catch {
         return fail('Ride categories are unavailable. Please retry shortly.',503)
       }
@@ -1067,18 +1147,14 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, incident
         }
         if (action==='repeatBookings' || (action==='list' && !dispatchedBatch && !identity.suspended && !body.tripOnly) ||
             (action==='create' && riderAccount && !rides.some(r=>r.owner===owner))) {
-          const due=dueRepeats(snapshot,time,action==='list'?undefined:profile)
-            .filter(s=>!changingRider(snapshot,s.profile,time) && !guestBlocked(snapshot.office,s.profile))
+          const due=readyRepeats(snapshot,time,action==='list'?undefined:profile)
           if (due.length) {
             if(!recordOffers && readOnly.includes(action)) {
               recordOffers=true
               continue
             }
             const before=rides.length
-            const activeRider=accounts.repeatAccessFor ? await accounts.repeatAccessFor(due.map(s=>s.profile))
-              : accounts.repeatAccess??accounts.activeRider
-            const changed=await advanceRepeats({snapshot,due,time,activeRider,bookedEarnings,ratingSummary,
-              history:(owner,profile)=>matchingRides(read,{action:'riderHistory',owner,profile},snapshot)})
+            const changed=await runRepeats(snapshot,due,time,accounts,read)
             if(changed) {
               const batch=notify && rides.slice(before).map(r=>prepareRequest(snapshot,r,time))
               if(!await write(rides,snapshot.version,snapshot))continue
@@ -1770,12 +1846,12 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, incident
             }
             if(ride.pool && (next==='arrived'||next==='riding'))advancePool(snapshot,ride,time,clearCoordination)
             if (next==='arrived') {
-              // A six-hour free wait can reach the normal assignment cutoff.
-              // Let each party in the same carpool reach its own deadline.
+              // Keep a full five-minute reporting window after both parties
+              // become eligible, even just before the usual assignment cutoff.
               const peer=poolMate(snapshot,ride)
               const deadline=Math.max(noShowAt(ride)??0,peer ? noShowAt(peer)??0 : 0)
-              if (deadline>=ride.expiresAt) {
-                ride.expiresAt=deadline+5*minute
+              if (deadline) {
+                ride.expiresAt=Math.max(ride.expiresAt,peer?.expiresAt??0,deadline+5*minute)
                 if (peer) peer.expiresAt=ride.expiresAt
               }
             }
@@ -1821,9 +1897,11 @@ export function makeDispatch({read, write:commit, accounts, sourceSalt, incident
 
 // The admin gateway uses this same handler. A single choice covers both
 // accounts and dispatch for the lifetime of each incoming request.
-export function productionDispatch(env,connect=databasePool) {
+export function productionDispatch(env,connect=databasePool,handler=makeDispatch) {
   const push=pushService()
-  const build=io=>makeDispatch({
+  const enqueue=env.VERCEL_ENV==='production' ? makeEnqueue(dispatchQueue) : undefined
+  const build=io=>handler({
+    enqueue,
     accounts:makeAccounts({storage:blobAccounts(io),adminEmail:env.ROAM_ADMIN_EMAIL,adminPassword:env.ROAM_ADMIN_PASSWORD_HASH}),
     sourceSalt:env.ROAM_REQUEST_SALT,push,...(io ? makeStore(io) : store),
   })

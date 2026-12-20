@@ -1,0 +1,9 @@
+{
+  "functions": {
+    "api/dispatch-wake.mjs": {
+      "experimentalTriggers": [
+        { "type": "queue/v2beta", "topic": "roam-dispatch" }
+      ]
+    }
+  }
+}

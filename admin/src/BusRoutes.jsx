@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   ArrowDown, ArrowRight, ArrowUp, BusFront, ChevronRight, CircleAlert, Copy, Pencil,
-  Plus, RefreshCw, Search, SquareCheck, Trash2, UserRoundPlus,
+  Plus, RefreshCw, Search, SquareCheck, Trash2, UserRoundPlus, UserRoundCheck,
 } from 'lucide-react'
 import { pickupFields, pickupTimestamp } from '../../shared/pakistan-time.mjs'
 import { fareRange, seatFare } from '../../shared/bus-fares.mjs'
@@ -16,6 +16,8 @@ const statuses={boarding:'Boarding',scheduled:'Scheduled',draft:'Draft',complete
 const ticketStatus={booked:'Booked',boarded:'Boarded',missed:'Missed',completed:'Completed',cancelled:'Cancelled'}
 const colors={boarding:'confirmed',scheduled:'accepted',booked:'accepted',boarded:'confirmed',missed:'pending'}
 const active=t=>t.status==='scheduled'||t.status==='boarding'
+const needsReview=t=>active(t)&&(t.overdue||t.driverUnavailable)
+const boardedCount=t=>t.tickets.filter(ticket=>ticket.paidAt).length
 const editable=t=>t.status==='draft'||(t.status==='scheduled'&&!t.tickets.length)
 const cancellable=t=>(active(t)||t.status==='draft')&&!t.collectedCents
 const stopTime=(t,stop)=>t.departsAt+stop.minutes*60_000
@@ -122,6 +124,18 @@ function initialTrip({now,buses},trip,copy,driverId,busId) {
   }
 }
 
+function DriverOptions({drivers}) {
+  const {busDrivers,rideDrivers}=busDriverGroups(drivers)
+  return <>
+    {busDrivers.length>0&&<optgroup label="Bus drivers">
+      {busDrivers.map(d=><option key={d.id} value={d.id}>{d.name} · Bus driver {busDriverRef(d.id)}</option>)}
+    </optgroup>}
+    {rideDrivers.length>0&&<optgroup label="Ride drivers">
+      {rideDrivers.map(d=><option key={d.id} value={d.id}>{d.name} · {d.plate}</option>)}
+    </optgroup>}
+  </>
+}
+
 function Editor({trip,copy,driverId,busId,feed,submit,busy,close,register}) {
   const [form,setForm]=useState(()=>initialTrip(feed,trip,copy,driverId,busId))
   const [error,setError]=useState('')
@@ -137,7 +151,6 @@ function Editor({trip,copy,driverId,busId,feed,submit,busy,close,register}) {
   const editStop=(i,change)=>update({stops:stops.map((s,k)=>k===i ? {...s,...change} : s)})
   const swap=(a,b)=>update({stops:stops.map((s,i)=>i===a||i===b ? {...stops[i===a?b:a],minutes:s.minutes} : s)})
   const assigned=feed.drivers.some(d=>d.id===form.driverId)
-  const {busDrivers,rideDrivers}=busDriverGroups(feed.drivers)
   const selected=feed.buses.find(b=>b.id===form.busId)
   const changed=form.busId && (!selected || selected.revision!==form.busRevision)
   function chooseBus(bus) {
@@ -209,12 +222,7 @@ function Editor({trip,copy,driverId,busId,feed,submit,busy,close,register}) {
           <label>Assigned driver<select {...field('driverId')}>
             <option value="">Choose a driver</option>
             {!!form.driverId&&!assigned&&<option disabled value={form.driverId}>Driver unavailable</option>}
-            {busDrivers.length>0&&<optgroup label="Bus drivers">
-              {busDrivers.map(d=><option key={d.id} value={d.id}>{d.name} · Bus driver {busDriverRef(d.id)}</option>)}
-            </optgroup>}
-            {rideDrivers.length>0&&<optgroup label="Ride drivers">
-              {rideDrivers.map(d=><option key={d.id} value={d.id}>{d.name} · {d.plate}</option>)}
-            </optgroup>}
+            <DriverOptions drivers={feed.drivers}/>
           </select></label>
           <label>Bus number plate<input readOnly={!!form.busId} {...field('plate')} minLength={2} maxLength={20} placeholder="e.g. ABC-123"/></label>
         </div>
@@ -272,7 +280,7 @@ function Payment({ticket}) {
   </>
 }
 
-function Manifest({trip,now,edit,cancel,advance,close}) {
+function Manifest({trip,now,edit,cancel,advance,reassign,close}) {
   const {name,city,status,stops,departsAt,driverName,plate,capacity,fareCents,tickets,collectedCents,stopIndex}=trip
   const ready=status==='boarding' && now>=stopTime(trip,stops[stopIndex])
   const activeTickets=tickets.filter(t=>t.status!=='cancelled'&&t.status!=='missed')
@@ -282,8 +290,21 @@ function Manifest({trip,now,edit,cancel,advance,close}) {
   return <Dialog title="Departure details" close={close}>
     <div className="bus-detail">
       <div className="bus-between"><h2>{name}</h2><Status value={status}/></div>
-      {trip.driverUnavailable&&<p className="form-error" role="status">Driver unavailable. New bookings are paused. Review this departure and any existing tickets.</p>}
       <p>{city} · {stamp(departsAt)}</p>
+      {trip.autoCancelledAt&&<div className="bus-alert">
+        <strong>Closed automatically · {stamp(trip.autoCancelledAt)}</strong>
+        <p>No passengers boarded. Roam cancelled the remaining tickets and released any wallet payments.</p>
+      </div>}
+      {needsReview(trip)&&<div className="bus-alert" role="status">
+        {trip.overdue&&<><strong>Boarding overdue · {stops[stopIndex].name}</strong>
+          <p>Check the bus location and passenger list. This departure still holds the bus and driver.</p></>}
+        {trip.driverUnavailable&&<><strong>Driver unavailable</strong>
+          <p>Reassign this departure so a replacement driver can check tickets. New bookings are paused.</p></>}
+      </div>}
+      {active(trip)&&Array.isArray(trip.eligibleDriverIds)&&
+        <button type="button" className={'bus-handoff '+(needsReview(trip)?'primary':'secondary')} onClick={reassign} aria-haspopup="dialog">
+          <UserRoundCheck size={17}/>Reassign driver
+        </button>}
       <dl className="facts">
         {seriesLabel(trip)&&<div><dt>Schedule</dt><dd>{seriesLabel(trip)}</dd></div>}
         <div><dt>Driver</dt><dd>{driverName||'Unassigned'}</dd></div>
@@ -295,6 +316,13 @@ function Manifest({trip,now,edit,cancel,advance,close}) {
         {walletBooked>0&&<div><dt>Wallet · awaiting boarding</dt><dd>{money(walletBooked)}</dd></div>}
         {walletRefunded>0&&<div><dt>Wallet refunds</dt><dd>{money(walletRefunded)}</dd></div>}
       </dl>
+      {!!trip.driverChanges?.length&&<details className="bus-recovery">
+        <summary>Driver changes · {trip.driverChanges.length}</summary>
+        {trip.driverChanges.map((change,i)=><p key={i}>
+          <bdi>{change.previousDriverName}</bdi> → <bdi>{change.driverName}</bdi>
+          <br/>{stamp(change.at)} · {stops[change.stopIndex]?.name}
+        </p>)}
+      </details>}
       <h3>Route and times</h3>
       <ol className="bus-stops">
         {stops.map((s,i)=>{
@@ -323,13 +351,66 @@ function Manifest({trip,now,edit,cancel,advance,close}) {
         {editable(trip)&&<button className="primary" onClick={()=>edit(false)}><Pencil size={16}/>Edit departure</button>}
       </div>
       {cancellable(trip)&&<button className="bus-danger" onClick={cancel}>Cancel departure</button>}
-      {status==='boarding'&&<details className="bus-recovery">
-        <summary>Driver unavailable?</summary>
-        <p>Only advance the route here if the driver cannot update it. Check that all passengers at the current stop have boarded.</p>
+      {status==='boarding'&&<details className="bus-recovery" open={trip.overdue||undefined}>
+        <summary>Manage stop manually</summary>
+        <p>If passengers are still waiting, reassign the driver first. Advancing the route marks any unchecked tickets at this stop as missed.</p>
         <button className="secondary" disabled={!ready} onClick={advance}>Advance stop</button>
         {!ready&&<p>Available from {stamp(stopTime(trip,stops[stopIndex]))}.</p>}
       </details>}
     </div>
+  </Dialog>
+}
+
+function ReassignDriver({initial,current,drivers,checking,unavailable,busy,close,submit}) {
+  const [driverId,setDriverId]=useState('')
+  const [error,setError]=useState('')
+  const {id,name,revision,stopIndex,tickets,driverName,stops}=initial
+  const expectedBoardedCount=boardedCount(initial)
+  const changed=!current || current.revision!==revision || current.status!==initial.status ||
+    current.stopIndex!==stopIndex || current.driverId!==initial.driverId ||
+    current.tickets.length!==tickets.length || boardedCount(current)!==expectedBoardedCount
+  const ids=new Set(current?.eligibleDriverIds)
+  const candidates=drivers.filter(d=>ids.has(d.id)&&d.id!==initial.driverId)
+  const selected=candidates.find(d=>d.id===driverId)
+  const ready=selected&&!changed&&!checking&&!unavailable&&!busy
+  async function confirm(event) {
+    event.preventDefault()
+    if(!ready)return
+    try {
+      await submit({action:'reassignBusDriver',id,driverId,revision,stopIndex,expectedBoardedCount,
+        expectedStatus:initial.status,expectedTicketCount:tickets.length},name+' reassigned to '+selected.name+'. Existing tickets are unchanged.')
+    } catch(e){setError(e.message)}
+  }
+  return <Dialog title="Reassign driver" busy={busy} close={close}>
+    <form className="bus-confirm bus-reassign" onSubmit={confirm}>
+      <h3>{name} · {initial.plate}</h3>
+      <p>{stamp(initial.departsAt)}</p>
+      <dl className="facts">
+        <div><dt>Current driver</dt><dd>{driverName}</dd></div>
+        {initial.status==='boarding'&&<div><dt>Current stop</dt><dd>{stops[stopIndex].name}</dd></div>}
+        <div><dt>Boarded tickets</dt><dd>{expectedBoardedCount}</dd></div>
+        <div><dt>Awaiting boarding</dt><dd>{tickets.filter(t=>t.status==='booked').length}</dd></div>
+      </dl>
+      {changed?<p className="form-error" role="alert">This departure changed. Go back and review the latest details.</p>:
+        unavailable?<p className="form-error" role="alert">Couldn’t verify driver availability. Go back and try again.</p>:
+        !candidates.length?<p className="bus-note" role="status">{checking?'Checking availability…':
+          'No replacement driver is available. Check active accounts and other assignments, then try again.'}</p>:<>
+          <label>Replacement driver
+            <select required value={selected?driverId:''} disabled={busy} onChange={e=>{setDriverId(e.target.value);setError('')}}>
+              <option value="">Choose a driver</option>
+              <DriverOptions drivers={candidates}/>
+            </select>
+          </label>
+          {driverId&&!selected&&<p role="alert" className="form-error">This driver is no longer available. Choose another.</p>}
+          <p>This changes one departure. Tickets stay valid. Each driver keeps credit for the fares they collected.</p>
+          {initial.status==='boarding'&&<p className="bus-note">Arrange the handoff at {stops[stopIndex].name}. Ask the new driver to restart location sharing.</p>}
+          {error&&<p role="alert" className="form-error">{error}</p>}
+        </>}
+      <div className="bus-actions">
+        <button type="button" className="secondary" onClick={close} disabled={busy}>Go back</button>
+        <button type="submit" className="primary" disabled={!ready}>{busy?'Saving…':'Confirm reassignment'}</button>
+      </div>
+    </form>
   </Dialog>
 }
 
@@ -345,7 +426,8 @@ function Confirm({initial,current,advance,checking,unavailable,busy,close,submit
     if(changed||busy||checking||unavailable)return
     const expectedTicketCount=initial.tickets.length
     try {
-      if(advance)await submit({action:'advanceBusTrip',id,stopIndex,expectedTicketCount},last?'Bus trip completed.':'Bus advanced to '+stops[stopIndex+1].name+'.')
+      if(advance)await submit({action:'advanceBusTrip',id,revision,stopIndex,expectedTicketCount,
+        expectedBoardedCount:boardedCount(initial)},last?'Bus trip completed.':'Bus advanced to '+stops[stopIndex+1].name+'.')
       else await submit({action:'cancelBusTrip',id,revision,expectedTicketCount},'Departure cancelled.')
     } catch(e){setError(e.message)}
   }
@@ -491,9 +573,11 @@ export function BusRoutes({access,logout,initialDriverId,initialBusId,showDriver
   }
   const inspect=trip=>setModal({kind:'inspect',trip})
   const edit=(trip,copy=false)=>setModal({kind:'edit',trip,copy})
-  const trips=(feed?.trips??[]).filter(t=>(filter==='all'||t.status===filter)&&
+  const reviewCount=feed?.trips.filter(needsReview).length
+  const trips=(feed?.trips??[]).filter(t=>(filter==='review'?needsReview(t):filter==='all'||t.status===filter)&&
     matches(query,t.name,t.city,t.plate,t.driverName,...t.stops.map(s=>s.name)))
-    .sort((a,b)=>Object.keys(statuses).indexOf(a.status)-Object.keys(statuses).indexOf(b.status)||
+    .sort((a,b)=>Number(!!needsReview(b))-Number(!!needsReview(a))||
+      Object.keys(statuses).indexOf(a.status)-Object.keys(statuses).indexOf(b.status)||
       (active(a)?a.departsAt-b.departsAt:b.departsAt-a.departsAt))
   return <div className="bus-admin">
     <header className="heading">
@@ -516,6 +600,7 @@ export function BusRoutes({access,logout,initialDriverId,initialBusId,showDriver
           value={query} onChange={e=>setQuery(e.target.value)} placeholder="Route, city, stop, plate or driver"/></label>
         <select value={filter} aria-label="Departure status" onChange={e=>setFilter(e.target.value)}>
           <option value="all">All departures</option>
+          {(reviewCount>0||filter==='review')&&<option value="review">Needs attention ({reviewCount})</option>}
           {Object.entries(statuses).map(([id,label])=><option key={id} value={id}>{label}</option>)}
         </select>
         <button className="primary" onClick={()=>edit()}><Plus size={17}/>New departure</button>
@@ -535,7 +620,9 @@ export function BusRoutes({access,logout,initialDriverId,initialBusId,showDriver
           {seriesLabel(t)&&<small className="bus-series-tag">{seriesLabel(t)}</small>}</span>
         <span><b>{stamp(t.departsAt)}</b><small>{t.stops[0].name} → {t.stops.at(-1).name}</small></span>
         <span><b>{t.driverName||'Unassigned'}</b><small>{t.plate||'No bus assigned'}</small>
-          {t.driverUnavailable&&<small>Driver unavailable · Bookings paused</small>}</span>
+          {t.driverUnavailable&&<small className="bus-attention">Driver unavailable · Bookings paused</small>}
+          {t.overdue&&<small className="bus-attention">Boarding overdue</small>}
+          {t.autoCancelledAt&&<small>Closed automatically</small>}</span>
         <span><b>{fareLabel(t)} per seat</b><small>{money(t.collectedCents)} collected</small></span>
         <Status value={t.status}/><ChevronRight size={17}/>
       </button>)}
@@ -543,7 +630,9 @@ export function BusRoutes({access,logout,initialDriverId,initialBusId,showDriver
     </>}
     {feed&&modal?.kind==='edit'&&<Editor {...modal} register={register} feed={feed} busy={busy} close={close} submit={submit}/>}
     {modal?.kind==='inspect'&&current&&<Manifest trip={current} now={feed.now} close={close} edit={copy=>edit(current,copy)}
-      cancel={()=>confirm('cancel')} advance={()=>confirm('advance')}/>}
+      cancel={()=>confirm('cancel')} advance={()=>confirm('advance')} reassign={()=>confirm('reassign')}/>}
+    {modal?.kind==='reassign'&&<ReassignDriver initial={modal.trip} current={current} drivers={feed.drivers}
+      checking={loading} unavailable={error} busy={busy} close={()=>current?inspect(current):close()} submit={submit}/>}
     {(modal?.kind==='cancel'||modal?.kind==='advance')&&<Confirm initial={modal.trip} current={current}
       advance={modal.kind==='advance'} checking={loading} unavailable={error} busy={busy} close={()=>current?inspect(current):close()} submit={submit}/>}
     {registering&&<RegisterDriver access={access} logout={logout} dedicatedBus inline={inlineRegistration}

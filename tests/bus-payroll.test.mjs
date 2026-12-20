@@ -136,6 +136,59 @@ test('per-ticket commission applies to new collections once at the rate in force
   assert.doesNotMatch(JSON.stringify(await f.send('adminBusTrips')),/commissionBps|commissionCents/)
 })
 
+test('bus handoffs keep fares, commission and payments with each collecting driver',async()=>{
+  const f=await fixture()
+  await f.save({salaryCents:0})
+  await f.save({driverId:f.other.id,salaryCents:0,commissionBps:500})
+  const id=token().slice(0,24),fareCents=10004
+  await f.send('saveBusTrip',{trip:{id,driverId:f.captain.id,revision:0,name:'Campus Express',city:'Karachi',
+    status:'scheduled',departsAt:start+120000,capacity:12,plate:'ABC-555',fareCents,
+    stops:[{name:'Saddar',minutes:0},{name:'Campus',minutes:30}]}})
+  const seats=f.office().busTrips[0].tickets
+  for(let i=1;i<=3;i++)seats.push({id:token().slice(0,24),profile:token(),status:'booked',name:'Passenger',
+    from:0,to:1,totalCents:fareCents,code:'12345'+i,seats:[i],walletPaidCents:i===2?fareCents:0})
+  f.office().topUps=[{method:'bus',ticketId:seats[1].id,profile:seats[1].profile,amountCents:-fareCents,status:'confirmed'}]
+  await f.drive('startBusTrip',{id,revision:1})
+  // A legacy fare predates per-ticket collection attribution.
+  const [legacy]=f.office().busTrips[0].tickets
+  Object.assign(legacy,{status:'boarded',paidAt:start,commissionBps:1250})
+  delete legacy.code
+  await f.pay({amountCents:501})
+  const check=async(driver,collectedCents,commissionCents,paidCents)=>{
+    const {drivers}=await f.send('adminBusPayroll')
+    const row=drivers.find(d=>d.driverId===driver.id)
+    const {payroll}=await f.drive('driverBusTrips',driver)
+    for(const view of [row,payroll]) {
+      assert.equal(view.collectedCents,collectedCents)
+      assert.equal(view.commissionCents,commissionCents)
+      assert.equal(view.paidCents,paidCents)
+      assert.equal(view.dueCents,commissionCents-paidCents)
+    }
+  }
+  const handoff=async(driver,expectedBoardedCount)=>{
+    const [{revision}]=(await f.send('adminBusTrips')).trips
+    const change={id,revision,driverId:driver.id,expectedStatus:'boarding',stopIndex:0,expectedTicketCount:3,expectedBoardedCount}
+    f.lose(2)
+    const {trips}=await f.send('reassignBusDriver',change)
+    assert.equal(trips[0].collectedCents,expectedBoardedCount*fareCents)
+    assert.doesNotMatch(JSON.stringify(trips),/driverHash|commissionBps|commissionCents/)
+    const ticket=seats[expectedBoardedCount]
+    await f.drive('boardBus',{...driver,id,revision:trips[0].revision,ticketId:ticket.id,
+      code:ticket.code,cashCents:ticket.totalCents-ticket.walletPaidCents})
+  }
+  await check(f.captain,10004,1251,501)
+  await handoff(f.other,1)
+  await check(f.captain,10004,1251,501)
+  await check(f.other,10004,500,0)
+  await handoff(f.captain,2)
+  await check(f.other,10004,500,0)
+  await check(f.captain,20008,2502,501)
+  const [trip]=(await f.send('adminBusTrips')).trips
+  assert.equal(trip.walletCollectedCents,fareCents)
+  assert.equal(trip.collectedCents,3*fareCents)
+  assert.deepEqual((await f.read()).payments.map(p=>p.reference),['Bank-123'])
+})
+
 test('collections before payroll setup survive PKT month changes without retroactive earnings',async()=>{
   const f=await fixture()
   const trip={driverId:f.captain.id,id:token().slice(0,24),revision:0,name:'Campus Express',city:'Karachi',

@@ -5,6 +5,7 @@ import {busDriverGroups,busDriverRef} from '../admin/src/model.js'
 import {adminGateway} from '../admin/api/admin.mjs'
 import {makeDispatch} from '../api/dispatch.mjs'
 import {makeAccounts,memoryAccounts,passwordRecord} from '../shared/accounts.mjs'
+import {expireBuses,nextBusExpiry} from '../shared/bus.mjs'
 
 const token=()=>randomBytes(32).toString('hex')
 const minute=60_000
@@ -1381,4 +1382,158 @@ test('a legacy duplicate plate permits profile corrections and switching to a fr
   await f.drive(driver,'addVehicle',{expectedPlate,driver:{...profile,plate:'ALT-101'}})
   const {driver:changed}=await f.drive(driver,'switchVehicle',{expectedPlate,plate:'ALT-101'})
   assert.equal(changed.plate,'ALT-101')
+})
+
+const handoff=(trip,driver)=>({
+  id:trip.id,revision:trip.revision,expectedStatus:trip.status,stopIndex:trip.stopIndex,
+  expectedTicketCount:trip.tickets.length,expectedBoardedCount:trip.tickets.filter(t=>t.paidAt).length,
+  driverId:driver.id,
+})
+
+test('a forgotten boarding at the first stop refunds once, releases the driver and cannot collect late cash',async()=>{
+  const f=await fixture(),[driver]=f.crew,[first,second]=f.riders
+  const trip=await f.publish()
+  const later=await f.publish({departsAt:trip.departsAt+150*minute})
+  await fund(f,first,12000)
+  await fund(f,second,9000)
+  const ticket=await f.book(first,trip,payWallet(12000))
+  await f.begin(trip)
+  await f.book(second,trip,{...payWallet(9000),from:1,seats:[2]})
+  f.advance(165) // departure + 25 minutes to destination + 120 minutes
+  assert.equal((await f.tickets(first))[0].status,'booked')
+  assert.equal(await balance(f,first),0)
+  f.tick(1)
+  // No bus screen has opened since expiry. Other workflows must see the refund too.
+  assert.equal(await balance(f,first),12000)
+  assert.equal(await balance(f,second),9000)
+  const list=await f.drive(driver,'list',{sessionAvailability:true,expectedPlate:driver.plate})
+  assert.equal(list.busDuty,undefined)
+  const [cancelled]=(await f.admin('adminBusTrips')).trips
+  assert.equal(cancelled.status,'cancelled')
+  assert.equal(cancelled.autoCancelledAt,f.now()-1)
+  assert.equal(cancelled.tickets[0].walletRefundedAt,cancelled.autoCancelledAt)
+  await f.board(ticket,{cashCents:6550},409)
+  await f.begin(later)
+  assert.deepEqual((await busEntries(f,first)).map(t=>t.amountCents),[12000,-12000])
+  assert.deepEqual((await busEntries(f,second)).map(t=>t.amountCents),[9000,-9000])
+})
+
+test('the next expiry includes only idle buses and skips any service with passengers or stop progress',()=>{
+  const base={departsAt:start,stops,status:'boarding',revision:1,stopIndex:0,tickets:[]}
+  const office={busTrips:[{...base,status:'scheduled'},{...base},{...base,stopIndex:1},
+    {...base,tickets:[{status:'boarded',paidAt:start}]}]}
+  assert.equal(expireBuses(undefined,start),false)
+  assert.equal(nextBusExpiry(undefined),undefined)
+  assert.equal(nextBusExpiry(office),start+120*minute+1)
+  assert.equal(expireBuses(office,start+120*minute),false)
+  assert.equal(expireBuses(office,nextBusExpiry(office)),true)
+  assert.equal(nextBusExpiry(office),start+145*minute+1)
+  assert.equal(expireBuses(office,nextBusExpiry(office)),true)
+  assert.equal(nextBusExpiry(office),undefined)
+  assert.equal(expireBuses(office,start+1440*minute),false)
+  assert.deepEqual(office.busTrips.map(t=>t.status),['cancelled','cancelled','boarding','boarding'])
+})
+
+test('an overdue departure with passengers survives suspension and can continue with a new driver',async()=>{
+  const f=await fixture(),[original,replacement]=f.crew,[first,second]=f.riders
+  const trip=await f.publish({stops:pinnedStops})
+  const one=await f.book(first,trip)
+  await fund(f,second,9000)
+  const two=await f.book(second,trip,{...payWallet(9000),from:1,seats:[2]})
+  await f.begin(trip)
+  await f.board(one)
+  f.advance(180)
+  const current=async()=>(await f.admin('adminBusTrips')).trips[0]
+  assert.equal((await current()).overdue,true)
+  assert.equal(await balance(f,second),0)
+  await f.admin('setSuspension',{role:'driver',accountId:original.id,suspended:true,reason:'Temporary review'})
+  const stale=await current()
+  assert.equal(stale.driverUnavailable,true)
+  assert.deepEqual(stale.eligibleDriverIds,[replacement.id])
+  const change=handoff(stale,replacement)
+  await f.admin('reassignBusDriver',{...change,key:f.staffKey},401)
+  for(const fields of [{revision:0},{expectedStatus:'scheduled'},{stopIndex:1},{expectedTicketCount:1},{expectedBoardedCount:0}])
+    await f.admin('reassignBusDriver',{...change,...fields},409)
+  f.lose(2)
+  const [updated]=(await f.admin('reassignBusDriver',change)).trips
+  assert.equal(updated.revision,trip.revision+1)
+  assert.equal(updated.driverName,replacement.name)
+  assert.equal(updated.driverChanges.length,1)
+  assert.equal(updated.driverUnavailable,undefined)
+  assert.deepEqual(updated.tickets,stale.tickets)
+  assert.equal(updated.collectedCents,one.totalCents)
+  const [pending]=await f.tickets(second)
+  assert.equal(pending.code,two.code)
+  assert.equal(pending.trip.driverName,replacement.name)
+  await f.admin('reassignBusDriver',change,409)
+  await f.admin('advanceBusTrip',{id:trip.id,stopIndex:0,revision:trip.revision},409)
+  const fields={id:trip.id,revision:updated.revision}
+  await f.drive(replacement,'nextBusStop',{...fields,stopIndex:0})
+  await f.drive(replacement,'boardBus',{...fields,...boarding(two),cashCents:9550})
+  await f.drive(replacement,'boardBus',{...fields,...boarding(two),cashCents:9550},409)
+  await f.drive(replacement,'nextBusStop',{...fields,stopIndex:1})
+  const finished=await current()
+  assert.equal(finished.status,'completed')
+  assert.equal(finished.collectedCents,one.totalCents+two.totalCents)
+  assert.equal(finished.walletCollectedCents,9000)
+  assert.equal((await f.tickets(first))[0].trip.driverName,original.name)
+  assert.equal((await f.tickets(second))[0].trip.driverName,replacement.name)
+  assert.equal(await balance(f,second),0)
+})
+
+test('handoff clears live location, moves bus duty and invalidates the former driver’s pending actions',async()=>{
+  const f=await fixture(),[first,other]=f.crew,[rider]=f.riders
+  const trip=await f.publish({stops:pinnedStops})
+  const ticket=await f.book(rider,trip)
+  const current=async()=>(await f.admin('adminBusTrips')).trips[0]
+  const before=handoff(await current(),other)
+  await f.begin(trip)
+  await f.admin('reassignBusDriver',before,409)
+  await f.drive(first,'busLocation',tracking(trip,{shareWithFleet:true}))
+  assert.ok((await f.tickets(rider))[0].busPosition)
+  const change=handoff(await current(),other)
+  const result=await Promise.all([200,409].map(()=>f.admin('reassignBusDriver',change,[200,409])))
+  assert.equal(result.filter(r=>r.trips).length,1)
+  assert.equal((await f.tickets(rider))[0].busPosition,undefined)
+  assert.equal((await f.drive(first,'driverBusTrips')).trips.length,0)
+  await f.drive(first,'boardBus',boarding(ticket),404)
+  const list=d=>f.drive(d,'list',{sessionAvailability:true,expectedPlate:d.plate})
+  assert.equal((await list(first)).busDuty,undefined)
+  assert.equal((await list(other)).busDuty,true)
+  const [returned]=(await f.admin('reassignBusDriver',handoff(await current(),first))).trips
+  await f.drive(first,'busLocation',tracking(trip),409)
+  await f.board(ticket,{revision:trip.revision},409)
+  await f.board(ticket,{revision:returned.revision})
+  assert.equal((await current()).driverChanges.length,2)
+})
+
+test('owner cannot assign a suspended, busy, overlapping or passenger-blocked bus replacement',async()=>{
+  const f=await fixture(),[original,other]=f.crew,[rider]=f.riders
+  const trip=await f.publish()
+  await f.book(rider,trip)
+  const current=async()=>(await f.admin('adminBusTrips')).trips.find(t=>t.id===trip.id)
+  const change=handoff(await current(),other)
+  await f.admin('reassignBusDriver',{...change,driverId:original.id},409)
+  const unavailable=async()=>{
+    assert.deepEqual((await current()).eligibleDriverIds,[])
+    await f.admin('reassignBusDriver',change,409)
+  }
+  const conflict=await f.publish({driverId:other.id,plate:'G-888'})
+  await unavailable()
+  await f.admin('cancelBusTrip',{id:conflict.id,revision:conflict.revision})
+  const access={role:'driver',accountId:other.id,suspended:true,reason:'Temporary review'}
+  await f.admin('setSuspension',access)
+  await unavailable()
+  await f.admin('setSuspension',{...access,suspended:false})
+  await f.drive(other,'list',{sessionAvailability:true,expectedPlate:other.plate})
+  const {ride:{id}}=await f.send({...ride(),riderId:rider.auth.riderId,riderKey:rider.auth.riderKey})
+  await f.drive(other,'list',{sessionAvailability:true,expectedPlate:other.plate})
+  await f.drive(other,'accept',{id})
+  await unavailable()
+  await f.rider(rider,'setDriverBlock',{id,driverId:other.id,blocked:true})
+  await f.drive(other,'cancelDriver',{id})
+  await unavailable()
+  await f.rider(rider,'setDriverBlock',{driverId:other.id,blocked:false})
+  const reassigned=await f.admin('reassignBusDriver',change)
+  assert.equal(reassigned.trips.find(t=>t.id===trip.id).driverName,other.name)
 })

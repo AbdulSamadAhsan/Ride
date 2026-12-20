@@ -153,6 +153,45 @@ test('a no-show applies the discounted cancellation fee, removes the upfront tip
   assert.equal((await f.rider('wallet')).walletBalanceCents,total*2-expected)
 })
 
+test('arrival preserves longer assignments and leaves five minutes to report even just before expiry',async()=>{
+  for (const delay of [0,1,5*minute-1000,5*minute,5*minute+1]) {
+    const f=fixture({category:{waitFreeMinutes:355}})
+    const {id}=await f.book()
+    const {ride:accepted}=await f.drive('accept',id)
+    f.advance(delay)
+    const {ride}=await f.drive('arrive',id)
+    assert.equal(ride.noShowAt,f.time()+355*minute)
+    assert.equal(ride.expiresAt,Math.max(accepted.expiresAt,ride.noShowAt+5*minute))
+    f.advance(360*minute-1)
+    assert.equal((await f.rider('status')).ride.status,'arrived')
+    await f.report(id)
+  }
+  const f=fixture({category:{waitFreeMinutes:3}})
+  const {id}=await f.book()
+  const {ride:accepted}=await f.drive('accept',id)
+  f.advance(2*minute)
+  assert.equal((await f.drive('arrive',id)).ride.expiresAt,accepted.expiresAt)
+})
+
+test('a carpool protects the later no-show time on both bookings when free minutes changed between bookings',async()=>{
+  const f=fixture()
+  const first=await f.book({pool:{mode:'public'}})
+  const {catalog}=f.state()
+  catalog.categories[0]={...catalog.categories[0],waitFreeMinutes:358}
+  const second=await f.book({pool:{mode:'public'}},1)
+  const [offer]=(await f.drive('list')).rides
+  await f.arrive(offer.id,{poolRevision:offer.pool.revision,offerRound:offer.offerRound})
+  const a=(await f.rider('status')).ride
+  const b=(await f.rider('status',{},1)).ride
+  assert.equal(a.noShowAt,f.time()+5*minute)
+  assert.equal(b.noShowAt,f.time()+358*minute)
+  assert.equal(a.expiresAt,b.noShowAt+5*minute)
+  assert.equal(b.expiresAt,a.expiresAt)
+  f.advance(363*minute-1)
+  await f.report(second.id,b.noShowFeeCents)
+  assert.equal((await f.drive('start',first.id)).ride.status,'riding')
+})
+
 test('free no-shows still require confirmation, parcels and superseded assignments cannot incur no-show charges',async()=>{
   const f=fixture({category:{cancelPercent:0}})
   const {id}=await f.book()

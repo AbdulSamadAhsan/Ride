@@ -15,7 +15,7 @@ import {pauseOffers} from './live-dispatch.mjs'
 import {reservedNext} from './next-ride.mjs'
 
 const minute=60000
-const admin=[...payrollActions,'adminLiveBuses','adminBusTrips','saveBus','saveBusTrip','cancelBusTrip','advanceBusTrip']
+const admin=[...payrollActions,'adminLiveBuses','adminBusTrips','saveBus','saveBusTrip','cancelBusTrip','advanceBusTrip','reassignBusDriver']
 const driver=['driverBusTrips','busLocation','startBusTrip','boardBus','nextBusStop']
 const rider=['busTickets','bookBus','cancelBusTicket']
 const reads=['adminLiveBuses','adminBusPayroll','busSchedule','busTickets','driverBusTrips','adminBusTrips']
@@ -33,11 +33,27 @@ const sameDuty=(a,b)=>a.driverHash===b.driverHash || plateId(a.plate)===plateId(
 // from taking the driver or bus needed for an earlier departure.
 const earlierDeparture=(trips,trip)=>trips.some(t=>published(t) && t.departsAt<trip.departsAt && sameDuty(t,trip))
 const boardingCutoff=trip=>trip.departsAt+120*minute
-const expired=(trip,time)=>trip.status==='scheduled' && time>boardingCutoff(trip)
+const recoveryCutoff=trip=>end(trip)+120*minute
+const overdue=(trip,time)=>running(trip) && time>recoveryCutoff(trip)
+const boardedCount=trip=>trip.tickets.filter(t=>t.paidAt).length
+function expiryCutoff(trip) {
+  if(trip.status==='scheduled')return boardingCutoff(trip)
+  if(running(trip) && trip.stopIndex===0 && !trip.tickets.some(t=>t.paidAt))return recoveryCutoff(trip)
+  return Infinity
+}
+
+// A departure can still open at the cutoff itself. The first invalid
+// millisecond drives the same policy for scheduled wakes and request reads.
+export function nextBusExpiry(office) {
+  let next=Infinity
+  for(const trip of office?.busTrips??[])next=Math.min(next,expiryCutoff(trip)+1)
+  if(Number.isFinite(next))return next
+}
+
 export function busPlateTaken(office,plate,time) {
   const number=plateId(plate)
   return !!(office?.buses?.some(bus=>plateId(bus.plate)===number) ||
-    office?.busTrips?.some(t=>published(t) && !expired(t,time) && plateId(t.plate)===number))
+    office?.busTrips?.some(t=>published(t) && time<=expiryCutoff(t) && plateId(t.plate)===number))
 }
 const clean=(s,n)=>typeof s==='string' && !/[\x00-\x1f\x7f-\x9f]/.test(s) &&
   between(s.trim().length,2,n) ? s.trim().replace(/\s+/g,' ') : ''
@@ -89,7 +105,7 @@ function myTicket(trip,ticket,identity,time) {
     ? trip.busPosition : undefined
   return {...manifestTicket(ticket),...(position && {busPosition:position}),
     ...(active && ticket.status==='booked' && {pickupEta:pickupEstimate(trip,ticket.from,position)}),...(ticket.status==='booked' && {code:ticket.code}),
-    trip:{...routeView(trip),plate:trip.plate,driverName:trip.driverName}}
+    trip:{...routeView(trip),plate:trip.plate,driverName:!active&&ticket.boardingDriverName||trip.driverName}}
 }
 // The original driver screen treats every ticket total as cash to collect.
 // Keep an already-open tab safe until it refreshes to the wallet-aware UI.
@@ -102,17 +118,54 @@ function manifest(trip,owner,time,session,walletTickets) {
   const tickets=trip.tickets.map(cashOnly?cashTicket:manifestTicket)
   return {...routeView(trip),plate:trip.plate,driverName:trip.driverName,...(owner
     ? {driverId:trip.driverId,busId:trip.busId,busRevision:trip.busRevision,
-      ...(trip.repeat && {repeat:trip.repeat}),...(trip.series && {series:trip.series})}
-    : {locationVersion:trip.locationVersion??0,sharingLocation:freshFix(trip.busPosition,time),
+      ...(trip.repeat && {repeat:trip.repeat}),...(trip.series && {series:trip.series}),
+      ...(trip.driverChanges && {driverChanges:trip.driverChanges}),
+      ...(trip.autoCancelledAt && {autoCancelledAt:trip.autoCancelledAt})}
+    : {...(trip.driverChanges?.length && {reassigned:true}),locationVersion:trip.locationVersion??0,sharingLocation:freshFix(trip.busPosition,time),
       ...(trip.locationSession && trip.locationSession!==session && {locationOnOtherDevice:true})}),
     tickets,
     walletCollectedCents:tickets.reduce((sum,t)=>sum+(t.paidAt?t.walletPaidCents??0:0),0),
     collectedCents:tickets.reduce((sum,t)=>sum+(t.paidAt?t.totalCents:0),0)}
 }
-function overview(trips,buses,role,identity,time,office,walletTickets) {
+// Build the same candidate set for the owner's preview and the conditional
+// handoff write. A new booking, driver block, or regular ride can change it.
+function replacements(snapshot,trips,drivers,time) {
+  const busy=new Set(),plates=new Set(),duties=new Map()
+  function occupy(owner,driver) {
+    busy.add(owner)
+    if(driver?.plate)plates.add(plateId(driver.plate))
+  }
+  for(const ride of snapshot.rides) {
+    if(ride.driverHash && isLiveRide(ride,time))occupy(ride.driverHash,ride.driver)
+    const next=reservedNext(ride,time)
+    if(next)occupy(next.owner,next.driver)
+  }
+  for(const trip of trips) {
+    if(running(trip))busy.add(trip.driverHash)
+    if(trip.status!=='scheduled')continue
+    if(!duties.has(trip.driverHash))duties.set(trip.driverHash,[])
+    duties.get(trip.driverHash).push(trip)
+  }
+  const pool=drivers.filter(d=>!busy.has(d.owner) && !changingDriver(snapshot,d.owner,time))
+  return trip=>{
+    if(!published(trip) || plates.has(plateId(trip.plate)))return []
+    const passengers=trip.tickets.filter(t=>t.status==='booked'||t.status==='boarded')
+    const start=running(trip)?Math.min(trip.departsAt,time):trip.departsAt
+    const finish=Math.max(end(trip),time+1)
+    return pool.filter(d=>d.owner!==trip.driverHash &&
+      !duties.get(d.owner)?.some(t=>(start<end(t) && t.departsAt<finish) || (running(trip) && t.departsAt<start)) &&
+      !passengers.some(t=>isDriverBlocked(snapshot.office,{historyOwner:t.profile},d.owner)))
+  }
+}
+
+function overview(trips,buses,role,identity,time,snapshot,walletTickets) {
+  const {office}=snapshot
   if(role==='admin') {
     const active=new Set(identity.map(driver=>driver.id))
+    const eligible=replacements(snapshot,trips,identity,time)
     return {now:time,scheduleVersion:2,trips:trips.map(t=>({...manifest(t,true),
+      ...(published(t) && {eligibleDriverIds:eligible(t).map(d=>d.id)}),
+      ...(overdue(t,time) && {overdue:true}),
       ...(published(t) && !active.has(t.driverId) && {driverUnavailable:true})})).sort(order),
       buses:buses.map(({id,revision,plate,capacity,driverId,driverName})=>({
         id,revision,plate,capacity,driverId,driverName,
@@ -238,6 +291,7 @@ function saveOne(trips,buses,input,drivers,time) {
   const next={id,status,revision:input.revision+1,name,city,plate:unchangedLegacy?plate:bus?.plate??plate,capacity,fareCents,departsAt,stops,stopIndex:0,tickets:[],
     ...(input.segmentCents && {segmentCents:input.segmentCents}),
     ...(old?.series && {series:old.series}),
+    ...(old?.driverChanges && {driverChanges:old.driverChanges}),
     ...(bus && !unchangedLegacy && {busId:bus.id,busRevision:bus.revision}),
     driverId:assigned?.id??'',driverName:assigned?.name??'',driverHash:assigned?.owner}
   if(status==='scheduled' && trips.some(t=>t!==old && published(t) &&
@@ -263,6 +317,25 @@ function cancel(ticket,time,office) {
   ticket.cancelledAt=time
   delete ticket.code
   delete ticket.attempts
+}
+
+// A scheduled trip expires two hours past departure. A driver may have
+// opened boarding and then abandoned it, so allow two hours past the final
+// scheduled stop before closing an untouched service. Never discard a fare
+// or auto-close after a stop advance. Active delays need owner review.
+export function expireBuses(office,time) {
+  let changed=false
+  for(const trip of office?.busTrips??[]) {
+    const cutoff=expiryCutoff(trip)
+    if(!(time>cutoff))continue
+    trip.autoCancelledAt=cutoff
+    trip.status='cancelled'
+    revokeLocation(trip)
+    trip.revision++
+    for(const ticket of trip.tickets)if(ticket.status==='booked')cancel(ticket,trip.autoCancelledAt,office)
+    changed=true
+  }
+  return changed
 }
 
 function book(trip,body,identity,office,time,available) {
@@ -380,6 +453,33 @@ function change(snapshot,trips,buses,body,role,identity,time,available) {
       return (r.driverHash && isLiveRide(r,time) && occupiesBus(r.driverHash,r.driver)) ||
         (next && occupiesBus(next.owner,next.driver))
     })
+  if(action==='reassignBusDriver') {
+    if(!published(trip) || body.expectedStatus!==trip.status || body.revision!==trip.revision || body.stopIndex!==trip.stopIndex ||
+       body.expectedTicketCount!==trip.tickets.length || body.expectedBoardedCount!==boardedCount(trip))
+      return conflict('The departure changed. Refresh the ticket list before changing drivers.')
+    const driver=replacements(snapshot,trips,identity,time)(trip).find(d=>d.id===body.driverId)
+    if(!driver)return conflict('Choose an eligible replacement driver. Refresh the departure to check availability.')
+    // Older receipts only kept a driver on the departure. Pin each actual
+    // collection before the first change so it can never move between payrolls.
+    for(const ticket of trip.tickets)if(ticket.paidAt) {
+      ticket.collectorHash??=trip.driverHash
+      ticket.boardingDriverName??=trip.driverName
+    }
+    const changes=trip.driverChanges??=[]
+    changes.push({at:time,previousDriverName:trip.driverName,driverName:driver.name,stopIndex:trip.stopIndex})
+    revokeLocation(trip)
+    if(running(trip))pauseOffers(snapshot,driver.owner,trip.id)
+    trip.driverHash=driver.owner
+    trip.driverId=driver.id
+    trip.driverName=driver.name
+    trip.revision++
+    return {changed:true}
+  }
+  if(['advanceBusTrip','boardBus','nextBusStop'].includes(action) &&
+     (body.revision!==undefined || trip.driverChanges?.length) && body.revision!==trip.revision)
+    return conflict('This driver assignment changed. Refresh the departure.')
+  if(action==='advanceBusTrip' && body.expectedBoardedCount!==undefined && body.expectedBoardedCount!==boardedCount(trip))
+    return conflict('The passenger list changed. Refresh before continuing.')
   if(action==='busLocation') {
     const otherShares=trips.filter(t=>t!==trip && sameDuty(t,trip) && t.locationSession)
     const result=updateLocation(trip,body,time,identity,()=>otherDuty() || otherShares.some(t=>freshFix(t.busPosition,time)))
@@ -451,16 +551,8 @@ export async function handleBus({body,request,accounts,read,write,now,fail,reply
     const time=now()
     const trips=snapshot.office?.busTrips??[]
     const buses=snapshot.office?.buses??[]
-    // Unstarted buses have a hard boarding cutoff. Project the same result
-    // on reads, and persist it on the next successful bus write.
-    for(const trip of trips) {
-      if(trip.busPosition && !freshFix(trip.busPosition,time))delete trip.busPosition
-      if(!expired(trip,time))continue
-      trip.status='cancelled'
-      revokeLocation(trip)
-      trip.revision++
-      for(const ticket of trip.tickets)if(ticket.status==='booked')cancel(ticket,boardingCutoff(trip),snapshot.office)
-    }
+    expireBuses(snapshot.office,time)
+    for(const trip of trips)if(trip.busPosition && !freshFix(trip.busPosition,time))delete trip.busPosition
     if(action==='adminLiveBuses')return reply(liveBuses(trips,identity,time))
     if(action==='busSchedule') {
       const visible=trips.filter(t=>published(t) && stamp(t,t.stops.length-2)>time && !changingDriver(snapshot,t.driverHash,time) &&
@@ -476,6 +568,10 @@ export async function handleBus({body,request,accounts,read,write,now,fail,reply
     const unavailable=async owner=>changingDriver(snapshot,owner,time) || !await accounts.busDriverActive(owner)
     if(role==='driver' && writing && await unavailable(identity.owner))
       return fail('Driver access changed. Refresh your departures.',409)
+    if(action==='reassignBusDriver') {
+      const driver=identity.find(d=>d.id===body.driverId)
+      if(!driver || await unavailable(driver.owner))return fail('The replacement driver is unavailable. Refresh the departure.',409)
+    }
     if(action==='saveBus' || action==='saveBusTrip') {
       let driverId=action==='saveBusTrip'?body.trip?.driverId:body.bus?.driverId
       if(action==='saveBus' && driverId===undefined)driverId=buses.find(b=>b.id===body.bus?.id)?.driverId
@@ -493,7 +589,7 @@ export async function handleBus({body,request,accounts,read,write,now,fail,reply
       if(claim && !accounts.protectBusPlate && await accounts.ridePlateTaken?.(plate))
         return fail('This plate belongs to a registered ride vehicle. Choose another bus plate.',409)
     }
-    const view=()=>payroll?payrollView(snapshot.office,identity,time):overview(trips,buses,role,identity,time,snapshot.office,body.walletTickets===true)
+    const view=()=>payroll?payrollView(snapshot.office,identity,time):overview(trips,buses,role,identity,time,snapshot,body.walletTickets===true)
     if(!writing)return reply(view())
     let available=0
     if(action==='bookBus') {

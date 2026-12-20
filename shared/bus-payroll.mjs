@@ -24,11 +24,13 @@ export function applyBusCommission(office,trip,ticket) {
 function collections(office,driverHash) {
   const all=new Map()
   for(const trip of office?.busTrips??[]) {
-    if(driverHash && driverHash!==trip.driverHash)continue
     for(const ticket of trip.tickets) {
       if(!ticket.paidAt)continue
-      if(!all.has(trip.driverHash))all.set(trip.driverHash,new Map())
-      const amounts=all.get(trip.driverHash)
+      // A handoff changes who collects future tickets only.
+      const collector=ticket.collectorHash??trip.driverHash
+      if(driverHash && driverHash!==collector)continue
+      if(!all.has(collector))all.set(collector,new Map())
+      const amounts=all.get(collector)
       const period=month(ticket.paidAt)
       if(!amounts.has(period))amounts.set(period,{collectedCents:0,commissionCents:0})
       const row=amounts.get(period)

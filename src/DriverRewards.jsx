@@ -34,7 +34,7 @@ function Challenge({week,items,busy,submit}) {
     <div className="drv-between"><b>{range(week)}</b><strong>{money(amountCents)}</strong></div>
     <progress aria-label="Paid rides" value={Math.min(count,target)} max={target}/>
     <div className="drv-between">{paidRides(week)}{claimed&&<ClaimStatus item={claim}/>}</div>
-    {minRating>0&&<div>Average rating · {avgRating==null?'No ratings yet':avgRating.toFixed(2)} / 5
+    {minRating>0&&<div>Average rating · {week.ratingDisplay??avgRating??'No ratings yet'} / 5
       <small>Required average · {minRating.toFixed(1)} or higher from at least one rating.
         {!claimed&&avgRating!=null&&avgRating<minRating&&' Your average is below the target.'}</small>
     </div>}

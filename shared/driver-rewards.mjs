@@ -49,6 +49,31 @@ function saveChallenge(book,body,time) {
   book.challengeRevision=revision+1
 }
 
+async function saveTarget(snapshot,read,body,time) {
+  const book=snapshot.office
+  const fleet=body.action==='saveWeeklyChallenge'
+  const error=fleet?saveChallenge(book,body,time):saveCategoryChallenge(book,snapshot,body,time)
+  if (error || !body.enabled)return error
+  const rule=fleet?book.weeklyChallenges[0]:book.categoryChallenges[0]
+  if (fleet && rule.startsAt!==time)return // Next Monday's first payment counts.
+  // Already-completed rides may receive a payment on an archived page. Record
+  // only IDs tied with activation, and never expose them in the public terms.
+  if (!fleet && !snapshot.archives?.length)return // Category save covered the active queue.
+  const history=snapshot.archives?.length?await read(false,{action:'adminOverview'}):snapshot
+  const prior=history.rides.filter(r=>r.fare?.paidAt===time && (fleet || r.plan?.vehicle===rule.vehicle))
+  if (prior.length)rule.paidBefore=prior.map(r=>r.id)
+}
+
+// Show extra precision only when normal rounding would imply qualification.
+function ratingDisplay(average,minimum) {
+  if (average==null)return
+  for (let digits=2;digits<=5;digits++) {
+    const shown=average.toFixed(digits)
+    if (!minimum || average>=minimum || Number(shown)<minimum)return shown
+  }
+  return '< '+minimum.toFixed(2)
+}
+
 function progress(book,rides,items,time) {
   const current=monday(time)
   const groups=new Map([[current,[]]])
@@ -64,9 +89,10 @@ function progress(book,rides,items,time) {
   for (const [start,group] of groups) {
     const plan=terms(book,start)
     if (!plan.enabled)continue
+    const paidBefore=book.weeklyChallenges.find(rule=>rule.weekStart===start)?.paidBefore
     let count=0, stars=0, ratedCount=0
     for (const ride of group) {
-      if (ride.fare.paidAt<plan.startsAt)continue
+      if (ride.fare.paidAt<plan.startsAt || (ride.fare.paidAt===plan.startsAt && paidBefore?.includes(ride.id)))continue
       count++
       if (Number.isInteger(ride.rating) && ride.rating>=1 && ride.rating<=5) {
         stars+=ride.rating
@@ -77,8 +103,9 @@ function progress(book,rides,items,time) {
     // Compare exact totals. Rounding a displayed average cannot qualify a driver.
     const eligible=!claimed && count>=plan.target &&
       (plan.minRating===0 || (ratedCount>0 && 10*stars>=plan.minRating*10*ratedCount))
-    if (start===current || eligible)challenges.push({...plan,count,ratedCount,
-      avgRating:ratedCount?stars/ratedCount:null,claimed,eligible})
+    const avgRating=ratedCount?stars/ratedCount:null
+    if (start===current || eligible)challenges.push({...plan,count,ratedCount,avgRating,
+      ratingDisplay:ratingDisplay(avgRating,plan.minRating),claimed,eligible})
   }
   return challenges.sort((a,b)=>b.weekStart-a.weekStart)
 }
@@ -153,7 +180,8 @@ function receipt(item) {
     ...(challenge(item) && status==='approved' && {remainingCents:remaining(item),reservedCents:item.reservedCents??0}),
     ...(item.offsetCents && {offsetCents:item.offsetCents}),
     vehicle,categoryTitle,period,periodStart,periodEnd,startsAt,
-    reviewNote,reviewedAt,paymentReference,paidAt,weekStart,count,target,minRating,avgRating,ratedCount}
+    reviewNote,reviewedAt,paymentReference,paidAt,weekStart,count,target,minRating,avgRating,ratedCount,
+    ratingDisplay:ratingDisplay(avgRating,minRating)}
 }
 
 // Only challenges credit this wallet. A reservation reduces availability,
@@ -204,8 +232,7 @@ export async function handleDriverRewards({body,identity,read,write,now,reply,fa
       const result=action==='requestRewardWithdrawal'?requestWithdrawal(book,body,identity,visible(),time)
         :action==='saveWithdrawalMinimum'?saveWithdrawalMinimum(book,body)
         :action==='reviewRewardWithdrawal'||action==='payRewardWithdrawal'?await manageWithdrawal(snapshot,read,body,time,validNote,validReference)
-        :action==='saveWeeklyChallenge'?saveChallenge(book,body,time)
-        :action==='saveCategoryChallenge'?saveCategoryChallenge(book,snapshot,body,time)
+        :action==='saveWeeklyChallenge'||action==='saveCategoryChallenge'?await saveTarget(snapshot,read,body,time)
         :admin?review(book,body,time):submit(book,body,identity,rides,visible(),time,snapshot.catalog)
       if (result?.error)return fail(result.error,result.status)
       if (!result?.retry && !await write(snapshot.rides,snapshot.version,snapshot))continue

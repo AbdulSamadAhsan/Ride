@@ -369,6 +369,11 @@ const ur = {
   'Submit report':'شکایت درج کریں','Confirm block':'بلاک کی تصدیق کریں','Confirm unblock':'بلاک ہٹانے کی تصدیق کریں',
   'Favourite drivers, blocks & reports':'پسندیدہ ڈرائیور، بلاک اور شکایات','Favourite drivers':'پسندیدہ ڈرائیور',
   'Blocked drivers':'بلاک شدہ ڈرائیور','Driver reports':'ڈرائیور کی شکایات','Unblock':'بلاک ہٹائیں',
+  'Net spend':'خالص خرچ','Gross payments':'کل ادائیگیاں','Ride refunds':'کرایے کی واپسی',
+  'Refunds count in the month they reach your wallet.':'واپس ملنے والی رقم اسی مہینے میں شمار ہوتی ہے جس میں وہ آپ کے والٹ میں آتی ہے۔',
+  'Refunded for this ride':'اس سفر کے لیے واپس ملنے والی رقم','Include refunds in CSV':'واپس ملنے والی رقم CSV میں شامل کریں',
+  'Fare after refunds, excluding earlier fees':'پچھلی فیس نکال کر رقم کی واپسی کے بعد کا کرایہ',
+  'Roam only prepares the request. Settle each share separately.':'روم صرف درخواست تیار کرتا ہے۔ ہر حصے کا حساب الگ کریں۔',
   'Ride tools':'سفر کے اوزار','Monthly spend':'ماہانہ خرچ','Split fare':'کرایہ تقسیم کریں',
   'Home':'گھر','Back':'واپس','Close':'بند کریں','Go back':'واپس جائیں','Done':'مکمل','Cancel':'منسوخ کریں','Retry':'دوبارہ کوشش کریں',
 }

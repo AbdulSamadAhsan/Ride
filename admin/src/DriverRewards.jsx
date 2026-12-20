@@ -121,7 +121,7 @@ function RewardReview({item,busy,save}) {
       {item.note&&<div><dt>Driver note</dt><dd>{item.note}</dd></div>}
       {reward&&<div><dt>Paid rides at claim</dt><dd>{item.count} of {item.target}</dd></div>}
       {reward&&item.startsAt&&<div><dt>Counting from</dt><dd>{stamp(item.startsAt)}</dd></div>}
-      {item.kind==='weekly'&&item.avgRating!=null&&<div><dt>Average rating</dt><dd>{item.avgRating.toFixed(2)}
+      {item.kind==='weekly'&&item.avgRating!=null&&<div><dt>Average rating</dt><dd>{item.ratingDisplay??item.avgRating}
         {item.minRating>0&&' · '+item.minRating.toFixed(1)+' required'}
         {!!item.ratedCount&&<small>{item.ratedCount} rated {item.ratedCount===1?'ride':'rides'}</small>}</dd></div>}
       {item.reviewedAt&&<div><dt>Reviewed</dt><dd>{stamp(item.reviewedAt)}</dd></div>}

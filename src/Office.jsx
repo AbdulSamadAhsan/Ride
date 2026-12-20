@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { ArrowRight, Banknote, Check, ChevronRight, ClipboardCheck, Eye, EyeOff, Landmark, LockKeyhole, LogOut, MessageSquareText, RefreshCw, Search } from 'lucide-react'
+import { ArrowRight, Banknote, Check, ChevronRight, ClipboardCheck, Eye, EyeOff, Landmark, LockKeyhole, LogOut, MessageSquareText, RefreshCw, Search, Wallet } from 'lucide-react'
 import { dispatch, DispatchError } from './dispatch.js'
 import { Logo, Modal } from './Shared.jsx'
 import { money } from './Earnings.jsx'
@@ -15,20 +15,24 @@ const labels = {
   pending:'Pending',confirmed:'Confirmed',rejected:'Rejected',open:'Open',supported:'Supported',
   false:'False claim',inconclusive:'Inconclusive',returned:'Returned',closed:'Closed',
 }
+const methods = {
+  cash:{name:'Cash',icon:Banknote},
+  transfer:{name:'Bank transfer',icon:Landmark},
+  reward:{name:'Reward wallet',icon:Wallet},
+}
 const pending = (item) => item.status==='pending' || item.status==='open'
-const title = (item) => 'method' in item
-  ? item.method==='cash' ? 'Cash' : 'Bank transfer'
-  : topics[item.topic]
+const title = (item) => 'method' in item ? methods[item.method]?.name ?? 'Company payment' : topics[item.topic]
 const reference = (item) => 'method' in item ? item.reference : item.rideId.slice(0,8).toUpperCase()
 const amount = (item) => money('method' in item ? item.amountCents : item.fareCents)
 const updated = (item) => ('method' in item ? item.reviewedAt : item.resolvedAt) ?? item.createdAt
 
-function ReviewDialog({entry,working,save,close,error}) {
+export function ReviewDialog({entry,working,save,close,error}) {
   const [checked,setChecked]=useState(false)
   const [choice,setChoice]=useState()
   const [decision,setDecision]=useState()
   const [note,setNote]=useState('')
   const payment='method' in entry
+  const reward=entry.method==='reward'
   const active=pending(entry)
   const expectedRefundCents=choice==='supported' ? entry.expectedRefundCents??0 : 0
   const heading=payment ? 'Company payment' : 'Dispute details'
@@ -37,13 +41,14 @@ function ReviewDialog({entry,working,save,close,error}) {
     <div className="office-details">
       <div className="office-intro">
         <div><strong>{title(entry)}</strong><span>{entry.plate}</span></div>
-        <b>{amount(entry)}<small>{payment ? 'Submitted' : 'Ride fare'}</small></b>
+        <b>{amount(entry)}<small>{reward ? 'Applied' : payment ? 'Submitted' : 'Ride fare'}</small></b>
       </div>
       <dl>
         <div><dt>{payment ? 'Payment reference' : 'Ride reference'}</dt><dd dir="auto">{reference(entry)}</dd></div>
-        <div><dt>Submitted</dt><dd>{stamp(entry.createdAt)}</dd></div>
-        {!active && <div><dt>{labels[entry.status]}</dt><dd>{stamp(updated(entry))}</dd></div>}
+        {!reward && <div><dt>Submitted</dt><dd>{stamp(entry.createdAt)}</dd></div>}
+        {!active && <div><dt>{reward ? 'Applied' : labels[entry.status]}</dt><dd>{stamp(updated(entry))}</dd></div>}
       </dl>
+      {reward && <p>Roam deducted this amount from the driver’s rewards to cover outstanding dues when the withdrawal was approved.</p>}
       {!payment && <>
         <div className="office-record"><strong>Rider’s report</strong><p dir="auto">{entry.description}</p></div>
         <div className="office-record">
@@ -298,7 +303,7 @@ export function Office() {
               'Refresh to check for new '+section+'.'}</p>
           </div>}
           {shown.map(item=>{
-            const Icon='method' in item ? item.method==='cash' ? Banknote : Landmark : MessageSquareText
+            const Icon='method' in item ? methods[item.method]?.icon ?? Banknote : MessageSquareText
             return <button key={item.id} className="office-row" aria-haspopup="dialog" disabled={working}
               onClick={()=>{setSelected(item);setError('');setNotice('')}}>
               <span className="office-icon"><Icon size={20} aria-hidden/></span>

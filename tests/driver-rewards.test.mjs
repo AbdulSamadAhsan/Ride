@@ -1029,3 +1029,64 @@ test('withdrawal settings and driver amounts share exact PKR input in English an
   for (const value of ['','-1','1.999','1e2','1,500','90071992547409.92'])
     assert.equal(withdrawalCents(value),undefined)
 })
+
+test('fleet and category targets agree on payments saved within the activation millisecond',async()=>{
+  const f=setup()
+  const at=f.now()
+  const earlier=[f.paid(0),f.paid(0,at,{},f.archive)]
+  await f.save({target:2})
+  await f.saveCategory({period:'week',target:2})
+  async function progress(count,eligible) {
+    const {data}=await f.dispatch()
+    const [fleet]=data.challenges
+    const [category]=data.categoryChallenges
+    for(const row of [fleet,category]) {
+      assert.equal(row.count,count)
+      assert.equal(row.eligible,eligible)
+    }
+    for(const response of [data,(await f.admin()).data]) {
+      for(const terms of [response.current,response.next,...response.challenges??[]])
+        assert.equal(Object.hasOwn(terms,'paidBefore'),false)
+    }
+  }
+  await progress(0,false)
+  assert.equal((await f.claim()).status,409)
+  f.paid(0)
+  await progress(1,false)
+  f.paid(0,at,{},f.archive)
+  await progress(2,true)
+  assert.deepEqual(new Set(f.office().weeklyChallenges[0].paidBefore),new Set(earlier.map(r=>r.id)))
+  // Both rules continue into the next calendar week. Payments exactly at
+  // midnight belong to the new week, even when the launch had tied receipts.
+  f.time(monday+week)
+  f.paid(0)
+  await progress(1,false)
+  assert.equal((await f.claim(monday)).status,200)
+  assert.equal((await f.claimCategory({period:'week'})).status,200)
+})
+
+test('weekly ratings just below a target are displayed below it and cannot qualify by rounding',async()=>{
+  const f=setup()
+  await f.save({target:1,minRating:4.5})
+  for(let i=0;i<201;i++)f.receipt(f.now(),i%2?5:4)
+  const [below]=(await f.dispatch()).data.challenges
+  assert.equal(below.avgRating,904/201)
+  assert.equal(below.avgRating.toFixed(2),'4.50')
+  assert.equal(below.ratingDisplay,'4.498')
+  assert.equal(below.eligible,false)
+  assert.equal((await f.claim()).status,409)
+  f.receipt(f.now(),5)
+  const [exact]=(await f.dispatch()).data.challenges
+  assert.equal(exact.eligible,true)
+  assert.equal(exact.ratingDisplay,'4.50')
+  const {data:{items:[item]}}=await f.claim()
+  assert.equal(item.ratingDisplay,'4.50')
+  // A legacy receipt carries only its original average. Render it consistently
+  // for the driver and the reviewer without changing the stored award.
+  const claim=f.office().driverRewardItems[0]
+  Object.assign(claim,{avgRating:below.avgRating,ratedCount:below.ratedCount})
+  const stored=structuredClone(claim)
+  assert.equal((await f.admin()).data.items[0].ratingDisplay,below.ratingDisplay)
+  assert.equal((await f.dispatch()).data.items[0].ratingDisplay,below.ratingDisplay)
+  assert.deepEqual(claim,stored)
+})
