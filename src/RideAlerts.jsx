@@ -14,7 +14,7 @@ function notifyBell(enabled) {
   window.dispatchEvent(new CustomEvent('roam-ride-alerts',{detail:enabled}))
 }
 
-export function RideAlerts({auth,offline}) {
+export function RideAlerts({auth,offline,paused}) {
   const [muted,setMuted]=useState(readMute)
   const currentMute=useRef(muted)
   const [state,setState]=useState({busy:true})
@@ -106,7 +106,7 @@ export function RideAlerts({auth,offline}) {
     <div>
       <strong><BellRing size={17} aria-hidden/>Background ride alerts</strong>
       <p role="status">{error || issue || <>
-        {offline ? 'Alerts pause while you’re offline. ' : 'Get requests even when Roam is closed. '}
+        {offline ? 'Alerts pause while you’re offline. ' : paused ? 'Ride alerts are paused. ' : 'Get requests even when Roam is closed. '}
         {muted ? 'Ride sounds are muted.' : 'Your device may silence or delay alerts.'}
       </>}</p>
       {retry && enabled && !issue && <button type="button" className="text-link" disabled={busy}

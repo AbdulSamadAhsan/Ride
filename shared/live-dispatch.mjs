@@ -1,7 +1,8 @@
+import {duesPaused} from './dues.mjs'
 import {changingDriver} from './fleet-guard.mjs'
 import {returnSchedule} from './round-trip.mjs'
 import {revokeLocation,trackingSession} from './bus-tracking.mjs'
-import {reservedNext,releaseInvalidNext} from './next-ride.mjs'
+import {reservedNext,releaseInvalidNext,releaseNext} from './next-ride.mjs'
 import {poolEligible,poolLock} from './pool.mjs'
 import {createHash,randomBytes} from 'node:crypto'
 import {fleetDriverId,label} from './driver-safety.mjs'
@@ -105,6 +106,29 @@ function withdrawProposals(snapshot,owner) {
   for(const ride of snapshot.rides) {
     if(ride.manualOffer?.owner===owner)delete ride.manualOffer
     if(ride.counters)ride.counters=ride.counters.filter(c=>c.owner!==owner)
+  }
+}
+
+// A dues hold pauses new work without signing out or taking the driver's
+// shift offline. The same conditional write invalidates pending decisions.
+// A pending replacement offer never changes the current assignment.
+export function withdrawDuesOffers(snapshot,owner,time) {
+  const sessions=new Set(shifts(snapshot,time).filter(s=>s.owner===owner).map(s=>s.session))
+  for(const ride of snapshot.rides) {
+    if(!allowed(ride.status))continue
+    if(ride.offerDeadlines)delete ride.offerDeadlines[owner]
+    if(ride.counters)ride.counters=ride.counters.filter(c=>c.owner!==owner)
+    if(ride.manualOffer?.owner===owner) {
+      delete ride.manualOffer
+      ride.assignmentRevision=(ride.assignmentRevision??0)+1
+      if(ride.status==='searching')ride.deferredAlert={at:time}
+    } else if(reservedNext(ride,time)?.owner===owner) {
+      releaseNext(ride,time,{rejected:false})
+      ride.deferredAlert={at:time}
+    } else if(ride.deferredAlert?.skip?.some(s=>sessions.has(s))) {
+      // Wake priority matching now, retaining the list of earlier recipients.
+      ride.deferredAlert.at=time
+    }
   }
 }
 
@@ -219,7 +243,7 @@ export function driverInventory(snapshot,accounts,time) {
   }
   const drivers=[]
   for(const {owner,driverId,driver,sessions} of accounts) {
-    if(busy.has(owner) || onBusDuty(snapshot,owner,driver.plate))continue
+    if(busy.has(owner) || duesPaused(snapshot.office,owner) || onBusDuty(snapshot,owner,driver.plate))continue
     const valid=new Set(sessions.map(sessionId))
     const matches=leases.filter(row=>row.owner===owner && valid.has(row.session) &&
       row.plate===driver.plate && row.vehicle===driver.vehicle)

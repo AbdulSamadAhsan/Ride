@@ -23,6 +23,7 @@ import { BusRoutes } from './BusRoutes.jsx'
 import { Leaderboard } from './Leaderboard.jsx'
 import { Insights } from './Insights.jsx'
 import { Records, Details } from './Records.jsx'
+import { DuesLimit, DuesLimitEditor } from './DuesLimit.jsx'
 import { RideRefund } from './RideRefund.jsx'
 import { Review } from './Review.jsx'
 import { Payouts, PayoutReview } from './Payouts.jsx'
@@ -34,7 +35,7 @@ import { DriverDocuments, DriverReview } from './DriverReview.jsx'
 const icons=[LayoutDashboard,ChartColumn,Radio,Route,BusFront,MapPinned,Bus,ContactRound,BadgeDollarSign,CarFront,Trophy,Award,Users,ShieldCheck,Tags,CreditCard,Wallet,IdCard,Flag,UserRoundX,Siren,FileQuestion,PackageSearch]
 const usesOwnFeed=page=>['Live rides','Bus routes','Live buses','Buses','Bus payroll','Driver rewards','Accident reports'].includes(page)
 const pageLinks={'#passenger-reports':'Passenger reports','#bus-payroll':'Bus payroll','#driver-rewards':'Driver rewards','#accident-reports':'Accident reports',
-  '#live-buses':'Live buses','#buses':'Buses','#bus-drivers':'Bus drivers','#bus-routes':'Bus routes'}
+  '#live-buses':'Live buses','#buses':'Buses','#bus-drivers':'Bus drivers','#bus-routes':'Bus routes','#drivers':'Drivers'}
 const info={
   'Bus drivers':'Register dedicated drivers, manage account access and schedule a departure.',
   Overview:'Monitor bookings, collected fares and outstanding reviews.',
@@ -148,6 +149,9 @@ export function Dashboard({access,initial,logout}) {
         if(catalog) setData(previous=>({...previous,catalog}))
         setSuccess(decision.action==='saveRules'?'Fleet rules saved.':decision.category.title+' saved for new bookings.')
         window.scrollTo(0,0)
+      } else if(decision.action==='saveDuesLimit') {
+        setSuccess(decision.limitCents===null?'Driver dues limit turned off.':'Driver dues limit set to '+money(decision.limitCents)+'.')
+        window.scrollTo(0,0)
       } else if(decision.action==='saveTopUpAccounts') {
         if(accounts) setData(previous=>({...previous,topUpAccounts:accounts}))
         setSuccess('Receiving accounts saved.')
@@ -248,6 +252,8 @@ export function Dashboard({access,initial,logout}) {
       </header>}
       {success&&<div className="flash" role="status"><SquareCheck size={17}/>{success}</div>}
       {error&&!separateFeed&&!accountPage&&<div className="flash warn" role="alert"><CircleAlert size={17}/>{error} <button onClick={()=>void refresh()}>Retry</button></div>}
+      {page==='Drivers'&&<DuesLimit policy={data.duesPolicy} drivers={data.drivers} busy={loading||saving||!!error}
+        open={disable=>setSelected({kind:'duesLimit',disable})}/>}
       {page==='Payments'&&<>
         <DriverPasses items={data.driverPasses} now={data.now} select={setSelected} busy={saving || loading}/>
         <Payouts items={data.payouts} drivers={driverMap} select={setSelected} busy={saving || loading}/>
@@ -304,6 +310,10 @@ export function Dashboard({access,initial,logout}) {
       <Team access={access} logout={logout} close={()=>setSelected(undefined)}/>:
       selected.kind==='security'?
       <Security access={access} logout={logout} close={()=>setSelected(undefined)}/>:
+      selected.kind==='duesLimit'?
+      <DuesLimitEditor policy={data.duesPolicy} drivers={data.drivers} disable={selected.disable}
+        busy={saving} save={save} close={()=>setSelected(undefined)}
+        refresh={()=>{setSelected(undefined);void refresh()}}/>:
       selected.kind==='accounts'?
       <TopUpAccountEditor current={selected.accounts} save={save} close={()=>setSelected(undefined)}/>:
       selected.kind==='programs'?

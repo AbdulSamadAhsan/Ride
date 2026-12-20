@@ -4,6 +4,7 @@ import {adminPasses} from './passes.mjs'
 import {filterAvailability} from './matching.mjs'
 import {cashEligible,refundableFare,transferView} from './top-ups.mjs'
 import {cashCollector,withTips} from './totals.mjs'
+import {duesPaused,duesPolicy} from './dues.mjs'
 import {driverFunds} from './funds.mjs'
 import {expiredRideTime,isLiveRide} from './customer.mjs'
 import {driverReportView,fleetDriverId,label} from './driver-safety.mjs'
@@ -100,7 +101,7 @@ export function adminOverview({rides,office,catalog=defaultCatalog},now) {
     const {driverHash} = ride
     if (driverHash && !accounts.has(driverHash)) {
       const id = fleetDriverId(driverHash)
-      accounts.set(driverHash,{id,rides:[],payments:[],payouts:[]})
+      accounts.set(driverHash,{id,driverHash,rides:[],payments:[],payouts:[]})
     }
     const account = accounts.get(driverHash)
     if (account) {
@@ -147,9 +148,10 @@ export function adminOverview({rides,office,catalog=defaultCatalog},now) {
       id,name:label(profile?.name,'Driver'),car:label(profile?.car,'Unknown'),
       plate:label(profile?.plate,'Unknown'),vehicle:profile?.vehicle ?? last?.plan?.vehicle ?? 0,
       dueCents:balanceCents,pendingCents,netCents,
+      ...(office?.duesPolicy?.limitCents!=null && {duesPaused:duesPaused(office,account.driverHash)}),
     }
   })
   const availableDrivers=filterAvailability(office,now).filter(d=>Number.isFinite(d.lat))
     .map(d=>({driverId:fleetDriverId(d.driverHash),name:label(d.name,'Driver'),plate:label(d.plate,'Unknown'),at:d.at,lat:d.lat,lon:d.lon}))
-  return {now,...wallet,...adminPasses(office),...(availableDrivers.length && {availableDrivers}),...(payouts.length && {payouts}),...(reports.length && {driverReports:reports}),catalog:normalizeCatalog(catalog),rides:trips.sort((a,b)=>b.createdAt-a.createdAt),drivers,payments:payments.map(payment),cases:cases.map(report)}
+  return {now,...(office?.duesPolicy && {duesPolicy:duesPolicy(office)}),...wallet,...adminPasses(office),...(availableDrivers.length && {availableDrivers}),...(payouts.length && {payouts}),...(reports.length && {driverReports:reports}),catalog:normalizeCatalog(catalog),rides:trips.sort((a,b)=>b.createdAt-a.createdAt),drivers,payments:payments.map(payment),cases:cases.map(report)}
 }

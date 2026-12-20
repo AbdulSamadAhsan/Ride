@@ -1,5 +1,13 @@
 // Translate only known interface labels. Never transmit trip or user text.
 const ur = {
+  'Dues limit':'بقایا جات کی حد',
+  'Requests paused':'درخواستیں روک دی گئی ہیں',
+  'New ride requests paused':'نئی سواریوں کی درخواستیں روک دی گئی ہیں',
+  'Due to Roam':'روم کو واجب الادا رقم',
+  'Pay company':'کمپنی کو ادائیگی کریں',
+  'Review company balance':'کمپنی کا حساب دیکھیں',
+  'Requests resume when your full balance clears. Payments under review still count as due.':'تمام بقایا جات ادا ہونے پر درخواستیں دوبارہ ملنے لگیں گی۔ زیر تصدیق ادائیگیاں اب بھی واجب الادا رقم میں شامل ہیں۔',
+  'Going over this limit pauses new ride requests until you clear all dues.':'یہ حد عبور کرنے پر تمام بقایا جات کی ادائیگی تک نئی سواریوں کی درخواستیں روک دی جائیں گی۔',
   'Nearby drivers':'قریبی ڈرائیور',
   'Pickup':'روانگی کا مقام',
   'View map':'نقشہ دیکھیں',

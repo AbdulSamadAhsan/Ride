@@ -4,6 +4,7 @@ import {randomBytes} from 'node:crypto'
 import {recordContradicts,reviewCase} from './case-review.mjs'
 import {walletState,withTips,maxCashCents} from './totals.mjs'
 import {tripFareCents} from './customer.mjs'
+import {duesStatus,saveDuesLimit} from './dues.mjs'
 import {driverFunds} from './funds.mjs'
 import {rewardWallet} from './driver-rewards.mjs'
 import {asciiDigits} from './phone.mjs'
@@ -17,7 +18,7 @@ import {addDriverReport,fleetDriverId,safetyView,setDriverPreference} from './dr
 
 export {isDriverBlocked,isDriverFavourite} from './driver-safety.mjs'
 
-export const companyActions=['reviewPassengerReport','setGuestBlock','staffQueue','office','reviewCase','adminRefundRide','reviewDriverReport','reviewPayment','reviewDriverPass','reviewPayout','adminOverview','reviewTopUp','reviewCashTopUp','saveTopUpAccounts','publishBulletin','clearBulletin']
+export const companyActions=['saveDuesLimit','reviewPassengerReport','setGuestBlock','staffQueue','office','reviewCase','adminRefundRide','reviewDriverReport','reviewPayment','reviewDriverPass','reviewPayout','adminOverview','reviewTopUp','reviewCashTopUp','saveTopUpAccounts','publishBulletin','clearBulletin']
 export const driverOfficeActions=['passengerReports','reportPassenger','driverCases','driverFunds','payCompany','requestDriverPass','requestPayout','caseReply']
 const safetyActions=['driverSafety','reportDriver','setDriverBlock','setDriverFavourite']
 export const riderOfficeActions=['reportRide','resolveItem','requestTopUp','tipDriver','buyRiderPass',...safetyActions,...groupActions]
@@ -164,10 +165,19 @@ export async function handleOffice({body,owner,profile,driver,staffRole,read,wri
     }
     const fundsFor=(rides,driverHash)=>({
       ...driverFunds(rides,payments.filter(p=>p.driverHash===driverHash),time,book.payouts?.filter(p=>p.driverHash===driverHash)),
+      duesStatus:duesStatus(book,driverHash),
       rewardWallet:rewardWallet(book,driverHash),
       ...driverPassView(book,driverHash,snapshot.catalog?.rules,time),
     })
     let result
+    if (action==='saveDuesLimit') {
+      if(staffRole)return fail('Fleet owner access required.',403)
+      const error=saveDuesLimit(book,body,fail)
+      if(error)return error
+      snapshot.office=book
+      if(await write(snapshot.rides,snapshot.version,snapshot))return reply({ok:true})
+      continue
+    }
     if (action==='office') return reply(await officeView(book,snapshot,read))
     if (action==='driverCases') return reply({cases:cases.filter(c=>c.driverHash===owner).map(c=>publicCase(c,true))})
     if (action==='passengerReports') {

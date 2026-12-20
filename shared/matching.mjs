@@ -1,3 +1,4 @@
+import {duesPaused} from './dues.mjs'
 import {isDriverBlocked,isDriverFavourite} from './driver-safety.mjs'
 import {isPakistanPoint} from './region.mjs'
 import {pickupOpensAt} from './arrival.mjs'
@@ -19,7 +20,9 @@ export function updatePresence(book,owner,driver,body,now,session) {
   return true
 }
 export function filterAvailability(book,now) {
-  return (book?.available??[]).filter(d=>now>=d.at && now-d.at<90000)
+  // Preserve GPS consent while paused, but never let a paused driver
+  // appear on an availability map or win the first nearby invitation.
+  return (book?.available??[]).filter(d=>now>=d.at && now-d.at<90000 && !duesPaused(book,d.driverHash))
 }
 export function mountMatch(ride,body,time) {
   if(body.autoDispatch===true && pickupOpensAt(ride.plan)>time) {
@@ -31,7 +34,7 @@ export function mountMatch(ride,body,time) {
 }
 export function canMatch(snapshot,ride,owner,time) {
   const book=snapshot.office
-  if(ride.dispatchAt>time || isDriverBlocked(book,ride,owner))return false
+  if(ride.dispatchAt>time || duesPaused(book,owner) || isDriverBlocked(book,ride,owner))return false
   if(!ride.priority && !ride.womenOnly)return true
   const pool=filterAvailability(book,time)
   if(ride.womenOnly&&!pool.some(d=>d.driverHash===owner&&d.women))return false

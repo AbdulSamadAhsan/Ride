@@ -19,8 +19,8 @@ function describe(path, rides) {
   }
 }
 
-// Only the root can move rides into a page. Once published, page membership
-// never changes. Payment and rating updates then CAS just that page.
+// Membership stays fixed after archiving. Ordinary updates use the page
+// version. Collections must also serialize with the fleet's dues policy.
 export function makeStore({ get, head, put, setTtl, now = Date.now }) {
   async function load(path, mutating) {
     // Fetch the storage version first. An intervening write invalidates our
@@ -43,7 +43,7 @@ export function makeStore({ get, head, put, setTtl, now = Date.now }) {
     if (!Array.isArray(rides) || (path === root && !Array.isArray(archives))) {
       throw new Error('Invalid dispatch data')
     }
-    return {rides, archives, office:data.office, catalog:data.catalog, version:metadata?.etag ?? null, expiresAt:metadata?.expiresAt}
+    return {rides, archives, ...(data.rootBound && {rootBound:true}),office:data.office, catalog:data.catalog, version:metadata?.etag ?? null, expiresAt:metadata?.expiresAt}
   }
 
   async function read(mutating, { action, id, owner, profile } = {}) {
@@ -69,7 +69,11 @@ export function makeStore({ get, head, put, setTtl, now = Date.now }) {
     }
     const page = action !== 'list' && id && queue.archives.find(p => p.ids.includes(id))
     const snapshot = page ? await load(page.path, mutating) : queue
-    return {...snapshot,...(page && {archived:true}),...(page && queue.office?.tips?.length && {office:{tips:queue.office.tips}}), path:page?.path ?? root, writable:mutating, ids:ids(snapshot.rides)}
+    // After activation, a receipt and its effect on driver access must
+    // publish together. Keep the same ordering if the rule is later disabled.
+    const duesRoot=page && mutating && (queue.office?.duesPolicy || snapshot.rootBound)
+      ? {...queue,path:root,writable:true,ids:ids(queue.rides)} : undefined
+    return {...snapshot,...(duesRoot && {duesRoot}),...(page && {archived:true}),...(page && queue.office?.tips?.length && {office:{tips:queue.office.tips}}), path:page?.path ?? root, writable:mutating, ids:ids(snapshot.rides)}
   }
 
   async function commit(path, body, version) {
@@ -93,6 +97,19 @@ export function makeStore({ get, head, put, setTtl, now = Date.now }) {
     if (snapshot.path !== root) {
       if (!version || JSON.stringify(ids(rides)) !== JSON.stringify(snapshot.ids) || !rides.every(closed)) {
         throw new Error('Cannot change archived ride membership')
+      }
+      if(snapshot.duesRoot) {
+        // Never mutate a page reachable from a different root revision.
+        // Publish a replacement, then atomically swap its pointer and the
+        // driver pause. A lost root CAS leaves the original receipt intact.
+        const queue=snapshot.duesRoot
+        const page=queue.archives.findIndex(p=>p.path===snapshot.path)
+        if(page<0)throw new Error('Missing archive page')
+        const body=JSON.stringify({rides,revision,rootBound:true})
+        const path='dispatch/pk/archive-v1/'+createHash('sha256').update(body).digest('hex')+'.json'
+        if(!await commit(path,body,null))return false
+        queue.archives[page]=describe(path,rides)
+        return write(queue.rides,queue.version,queue)
       }
       return commit(snapshot.path, JSON.stringify({rides, revision}), version)
     }
@@ -122,7 +139,22 @@ export function makeStore({ get, head, put, setTtl, now = Date.now }) {
     const hot = rides.filter(r => !moved.has(r))
     return commit(root, JSON.stringify({rides:hot, archives, revision, office:snapshot.office, catalog:snapshot.catalog}), version)
   }
-  return {read, write}
+  // Fence older in-place writes before the first balance scan. A competing
+  // collection either commits before this CAS (and is counted) or retries
+  // against the versioned root. Each marker is idempotent, including if a
+  // partial attempt is interrupted. Ride membership and values never change.
+  async function bindDues(archives) {
+    for(let i=0;i<archives.length;i+=6) {
+      const results=await Promise.all(archives.slice(i,i+6).map(async({path})=>{
+        const page=await load(path,true)
+        if(page.rootBound)return true
+        return commit(path,JSON.stringify({rides:page.rides,rootBound:true,revision:randomUUID()}),page.version)
+      }))
+      if(!results.every(Boolean))return false
+    }
+    return true
+  }
+  return {read,write,bindDues}
 }
 
 export const store = makeStore({ get, head, put, setTtl })

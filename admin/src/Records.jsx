@@ -49,7 +49,8 @@ function DriverList({rows,data,select}) {
     {rows.map(d=><button key={d.id} className="row" onClick={()=>select({kind:'driver',item:d})}>
       <Identity driver={d}/><span>{d.car}<small>{data.catalog.categories[d.vehicle]?.title}</small></span><span>{completed.get(d.id)||0}<small>rides</small></span>
       <span>{money(d.netCents)}<small>Net earnings</small></span>
-      <span><b>{money(Math.abs(d.dueCents))}</b><small>{balance(d)}</small></span><ChevronRight size={16}/>
+      <span><b>{money(Math.abs(d.dueCents))}</b><small>{balance(d)}</small>
+        {d.duesPaused&&<small className="dues-paused">Rides paused</small>}</span><ChevronRight size={16}/>
     </button>)}
   </Rows>
 }
@@ -108,7 +109,7 @@ function DriverReviews({rows,select,documents,passenger}) {
 
 const filters={
   Rides:['active','searching','accepted','arrived','riding','completed','cancelled','noShow','expired','unpaid'],
-  Drivers:['due','pending','settled','owed'],
+  Drivers:['due','duesPaused','pending','settled','owed'],
   Riders:['active','completed'],
   Payments:['pending','confirmed','rejected'],
   'Wallet top-ups':['pending','confirmed','rejected'],
@@ -118,7 +119,7 @@ const filters={
   Disputes:['open','supported','inconclusive','false'],
   'Lost items':['open','returned','closed'],
 }
-const extra={active:'All active',unpaid:'Awaiting collection',due:'Due to Roam',owed:'Owed to driver',settled:'Settled'}
+const extra={active:'All active',unpaid:'Awaiting collection',due:'Due to Roam',duesPaused:'Dues paused',owed:'Owed to driver',settled:'Settled'}
 const hints={Rides:'Search by ride, place, rider or driver',Drivers:'Search drivers, plates or vehicles',Riders:'Search by name or rider ID',
   'Passenger reports':'Search ride, rider, driver or plate',
   'Driver documents':'Search driver, email or plate','Driver reports':'Search ride, driver, plate or rider',
@@ -150,7 +151,7 @@ export function Records({page,data,drivers,select,filter,day,rider,navigate,docu
       (date===undefined||dayStart(r.createdAt)===date) && (!riderId||r.riderId===riderId) && vehicle(r.vehicle) &&
       matches(query,r.id,ref(r.id),r.rider,r.pickup,r.dropoff,...r.stops,d?.name,d?.plate,r.categoryTitle,categories[r.vehicle]?.title)
   })
-  else if(isDriver) rows=data.drivers.filter(d=>(!status||driverState(d)===status||(status==='pending'&&d.pendingCents>0)) &&
+  else if(isDriver) rows=data.drivers.filter(d=>(!status||driverState(d)===status||(status==='pending'&&d.pendingCents>0)||(status==='duesPaused'&&d.duesPaused)) &&
     vehicle(d.vehicle)&&matches(query,d.plate,d.name,d.car,categories[d.vehicle]?.title))
   else if(page==='Riders') rows=riders.filter(r=>(!status||(status==='active'?r.active:r.completed>0))&&matches(query,r.name,r.id,ref(r.id)))
   else if(isPayment) rows=data.payments.filter(p=>(!status||status===p.status)&&matches(query,p.plate,p.reference,labels[p.method]))
@@ -229,7 +230,9 @@ export function Details({selection,data,drivers,close,select,track}) {
         ['Driver rating',ratings.length?<><Star fill="var(--yellow)" stroke="none" size={17}/> {(sum(ratings,r=>r.rating)/ratings.length).toFixed(1)} ({ratings.length})</>:'No ratings yet'],
         ['Net earnings',money(d.netCents)],['Pending verification',money(d.pendingCents)],
         [balance(d),money(Math.abs(d.dueCents))],
+        ...(data.duesPolicy?.limitCents!=null ? [['Driver dues limit',money(data.duesPolicy.limitCents)]] : []),
       ]}/>
+      {d.duesPaused&&<p className="dues-message">New rides paused. Once Roam confirms the full balance is cleared, this driver can receive new rides again.</p>}
       <p className="footnote">Balances include pending payments until the fleet confirms receipt.</p>
       <h3 className="recent-title">Latest assignments</h3>
       {rides.slice(0,6).map(r=><button key={r.id} className="assignment" onClick={()=>select({kind:'ride',item:r})}>

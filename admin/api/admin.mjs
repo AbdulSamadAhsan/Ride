@@ -15,6 +15,7 @@ const operations={
   payDriverReward:['id','amountCents','reference'],
   rewardWithdrawalDetails:['id'],
   saveWithdrawalMinimum:['minimumCents','revision'],
+  saveDuesLimit:['limitCents','revision'],
   reviewRewardWithdrawal:['id','decision','amountCents','note','expectedStatus','expectedOffsetCents'],
   payRewardWithdrawal:['id','amountCents','reference','verified'],
   adminIncidents:[],viewIncidentPhoto:['id','index'],reviewIncident:['id','decision','note'],

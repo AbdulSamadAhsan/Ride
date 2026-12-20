@@ -1,3 +1,4 @@
+import {duesPaused} from './dues.mjs'
 import {changingDriver} from './fleet-guard.mjs'
 import {isLiveRide,graceMs} from './customer.mjs'
 import {earningsWithBonus} from './rewards.mjs'
@@ -27,9 +28,9 @@ export function queuedView(ride,offer) {
   return offer({...ride,category,earnings})
 }
 
-function release(ride,time) {
+export function releaseNext(ride,time,{rejected=true}={}) {
   const {owner}=ride.nextRide
-  ride.rejectedBy=[...(ride.rejectedBy??[]),owner]
+  if(rejected)ride.rejectedBy=[...(ride.rejectedBy??[]),owner]
   delete ride.nextRide
   delete ride.deferredAlert
   delete ride.offerDeadlines
@@ -48,10 +49,10 @@ export function releaseInvalidNext(snapshot,directory,time) {
     const next=reservedNext(ride,time)
     if(!next)continue
     const driver=drivers.get(next.owner)
-    if(driver && driver.plate===next.driver.plate && driver.vehicle===next.driver.vehicle &&
+    if(driver && !duesPaused(snapshot.office,next.owner) && driver.plate===next.driver.plate && driver.vehicle===next.driver.vehicle &&
         !isDriverBlocked(snapshot.office,ride,next.owner) && snapshot.rides.some(r=>
           r.id===next.afterId && r.driverHash===next.owner && r.status==='riding' && isLiveRide(r,time)))continue
-    release(ride,time)
+    releaseNext(ride,time,{rejected:!duesPaused(snapshot.office,next.owner)})
     released.push(ride)
   }
   return released
@@ -64,9 +65,10 @@ export async function nextAction({snapshot,current,ride,driver,owner,body,time,c
   if(body.action==='releaseNext') {
     if(reserved?.owner!==owner || reserved.afterId!==current.id)
       return fail('This next ride is no longer reserved for you.',409)
-    release(ride,time)
+    releaseNext(ride,time)
     return
   }
+  if(duesPaused(snapshot.office,owner))return fail('Clear your full Due to Roam balance to accept new rides.',403)
   if(reserved?.owner===owner && reserved.afterId===current.id)return
   if(!driver || driver.plate!==body.expectedPlate || driver.plate!==current.driver?.plate ||
       driver.vehicle!==ride.plan.vehicle || driver.vehicle!==current.plan.vehicle ||
@@ -105,10 +107,10 @@ export async function resolveNext(snapshot,completed,time,accounts) {
     // A failed directory lookup must never strand a rider at drop-off.
     try { active=await accounts.activeDriver(owner) } catch { active=undefined }
   }
-  if(owner!==completed.driverHash || changingDriver(snapshot,owner,time) || !active || active.plate!==driver.plate || active.vehicle!==driver.vehicle ||
+  if(owner!==completed.driverHash || duesPaused(snapshot.office,owner) || changingDriver(snapshot,owner,time) || !active || active.plate!==driver.plate || active.vehicle!==driver.vehicle ||
       isDriverBlocked(snapshot.office,ride,owner) || snapshot.rides.some(r=>r.driverHash===owner &&
         ['accepted','arrived','riding'].includes(r.status) && isLiveRide(r,time))) {
-    release(ride,time)
+    releaseNext(ride,time,{rejected:!duesPaused(snapshot.office,owner)})
     return ride
   }
   delete ride.nextRide

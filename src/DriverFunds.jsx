@@ -14,7 +14,7 @@ const month = pakistanFormat({month:'long',year:'numeric'})
 const week = pakistanFormat({month:'short',day:'numeric',year:'numeric'})
 const methodName = {cash:'Cash',transfer:'Bank transfer',reward:'Reward wallet'}
 const statusName = {confirmed:'Confirmed',pending:'In review',rejected:'Rejected'}
-const balanceName = (value)=>value<0 ? 'Roam owes you' : 'Due to Roam'
+const balanceName = (value)=>value<0 ? 'Roam owes you' : tr('Due to Roam')
 const periodLabel = (period,weekly)=>weekly
   ? week.formatRange(period.start,period.start + 6 * 86_400_000) : month.format(period.start)
 const minus = (cents)=> (cents ? '−' : '')+money(cents)
@@ -191,6 +191,17 @@ function PayoutForm({limit,busy,submit}) {
   </form>
 }
 
+function DuesLimit({status}) {
+  if(!status)return null
+  return <div className={'funds-limit'+(status.paused?' paused':'')}>
+    <div>{tr('Dues limit')} <bdi dir="ltr">{money(status.limitCents)}</bdi></div>
+    {status.paused ? <>
+      <strong>{tr('New ride requests paused')}</strong>
+      <span>{tr('Requests resume when your full balance clears. Payments under review still count as due.')}</span>
+    </> : <span>{tr('Going over this limit pauses new ride requests until you clear all dues.')}</span>}
+  </div>
+}
+
 function Company({funds,busy,submit,payout}) {
   const [submitted,setSubmitted] = useState('')
   const [commissionOnly,setCommissionOnly]=useState(false)
@@ -203,6 +214,7 @@ function Company({funds,busy,submit,payout}) {
       <strong>{money(Math.abs(balanceCents))}</strong>
       {!!pendingCents && <small>{money(pendingCents)} awaiting confirmation</small>}
     </div>
+    <DuesLimit status={funds.duesStatus}/>
     <dl className="funds-list">
       <div><dt>Cash and transfers received</dt><dd>{money(funds.heldCents)}</dd></div>
       <div><dt>Your net earnings</dt><dd>{minus(funds.netCents)}</dd></div>
@@ -266,7 +278,7 @@ function Dashboard({auth:{key,token},refreshKey,fundsRef}) {
   const pending = !!(funds?.pendingCents || funds?.pendingPayoutCents || pass?.status==='pending' ||
     wallet?.pendingCents || wallet?.balanceCents)
   useImperativeHandle(fundsRef,()=>({
-    openWallet:()=>setView('wallet'),refresh:()=>retry(n=>n+1),
+    openWallet:()=>setView('wallet'),openCompany:()=>setView('company'),refresh:()=>retry(n=>n+1),
   }),[])
   useEffect(()=>{
     if (!pass?.expiresAt) return
@@ -332,8 +344,9 @@ function Dashboard({auth:{key,token},refreshKey,fundsRef}) {
       </button>
       <button className="funds-company" aria-haspopup="dialog" onClick={()=>setView('company')}>
         <span>{balanceName(funds.balanceCents)}<strong>{money(Math.abs(funds.balanceCents))}</strong></span>
-        <b>{funds.availableCents>0 ? 'Pay company' : funds.payoutAvailableCents>0 ? 'Request payout' : funds.pendingPayoutCents ? 'View payout' : 'View balance'}</b>
+        <b>{funds.availableCents>0 ? tr('Pay company') : funds.payoutAvailableCents>0 ? 'Request payout' : funds.pendingPayoutCents ? 'View payout' : 'View balance'}</b>
       </button>
+      <DuesLimit status={funds.duesStatus}/>
       {funds.driverPass&&<button className="funds-company" aria-haspopup="dialog" onClick={()=>setView('pass')}>
         <span>Driver pass<strong>{pass?.status==='pending'?'In review':pass?'Active · '+pass.percent+'% cap':
           funds.driverPass.plan?money(funds.driverPass.plan.feeCents)+' · 30 days':'Pass history'}</strong></span>

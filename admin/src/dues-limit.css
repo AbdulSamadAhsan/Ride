@@ -1,0 +1,23 @@
+.dues-limit,.dues-limit h2,.dues-actions{display:flex;align-items:center;gap:10px}
+.dues-limit{margin-bottom:var(--gap);padding:20px 23px;justify-content:space-between;gap:18px;flex-wrap:wrap}
+.dues-limit>div:first-child{flex:1 1 340px;min-width:0}
+.dues-limit h2{margin-bottom:8px}
+.dues-limit strong{font:800 22px/1.4 var(--heading);letter-spacing:-.035em;overflow-wrap:anywhere}
+.dues-limit span{display:inline-block;margin-left:12px;font-size:14px;color:var(--muted)}
+.dues-limit p{margin-top:5px;color:var(--muted);font-size:14px}
+.dues-actions{justify-content:flex-end;flex-wrap:wrap}
+.dues-actions button{padding-block:9px}
+.dues-form{display:grid;gap:14px}
+.dues-form label{font-weight:700}
+.dues-form input{display:block;width:100%;padding:11px 13px;border:1px solid #cdd4d0;border-radius:11px;font-size:16px;font-weight:550;margin-top:7px}
+.dues-form input[aria-invalid=true]{border-color:#b33425}
+.dues-form small{margin:-6px 0 0;font-size:13px}
+.dues-form .dues-actions{margin-top:4px}
+.dues-message{padding:13px 15px;border-radius:12px;color:#704904;background:#fff5d9;font-size:14px}
+.dues-message p{margin-top:5px}
+.drivers .row .dues-paused{font-weight:700;color:#9b4300;white-space:normal}
+@media(max-width:640px){
+  .dues-limit{padding:16px;gap:14px}
+  .dues-limit .dues-actions{width:100%}
+  .dues-actions button{flex:1 1 auto;padding-inline:10px}
+}

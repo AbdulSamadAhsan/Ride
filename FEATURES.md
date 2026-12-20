@@ -72,6 +72,10 @@ Choose the service under **Where to?** or change it when reviewing a fare. Each 
 
 ## Drivers
 
+### Due to Roam
+
+If you owe more than the fleet limit, new requests and assignments pause. You can finish your current ride and use **Pay company**. Pending payments need confirmation. Once paused, you must clear the full balance to receive new rides again. Your online setting stays the same.
+
 ### Shifts and trip updates
 
 - **My shifts** on the regular or bus driver dashboard saves a private schedule in Pakistan time. Plan a shift under 24 hours, including overnight, and repeat weekly for up to 12 weeks. Each start must fall in the next 90 days. Edit or cancel individual dates or end an active plan early. The open dashboard reminds you 15 minutes before the start and end. Use the existing availability controls to go online or offline.
@@ -105,6 +109,8 @@ Choose the service under **Where to?** or change it when reviewing a fare. Each 
 
 ## Admins
 
+- Open [**Drivers**](https://roam-fleet-admin.vercel.app/#drivers) → **Driver dues limit** → **Set limit**. The fleet owner can enter Rs 0.01 to Rs 10,000,000, select **Review limit** to see how many drivers would pause, then **Save limit**. The rule starts off and applies to all ride drivers, including existing balances. Drivers exactly at the limit can receive rides unless already paused.
+- Filter by **Dues paused** to find affected drivers. Raising the limit keeps existing pauses until the full balance is settled. **Turn off** removes the restriction for everyone and preserves amounts owed. Bus assignments are unaffected.
 - In **Driver rewards → Reward withdrawals**, choose **Set minimum** or **Edit minimum**. Enter the amount in rupees with up to two decimal places and select **Save minimum**. Enter **0** to turn the minimum off. It applies to new requests across all three methods before company dues are deducted. Existing requests keep their original terms.
 - Open **Driver rewards → Reward withdrawals**. Review the account and current split before approving. For a Rs 1,000 request with Rs 300 due to Roam, approval settles Rs 300 and reserves Rs 700 for the driver. Pay the remaining Rs 700 externally, then record the transfer reference. If the whole amount goes to dues, no transfer is needed. Rejecting a pending request returns the full amount. If the transfer fails after approval, reject with a reason to release the unpaid portion. The settled amount stays credited to the company.
 

@@ -14,7 +14,8 @@ import {driverRewardActions,adminRewardActions,handleDriverRewards} from '../sha
 import {dispatchQueue,makeEnqueue,nextDispatchAt} from '../shared/dispatch-wake.mjs'
 import {busActions,busPlateTaken,handleBus,expireBuses} from '../shared/bus.mjs'
 import {nearbyDrivers} from '../shared/nearby-drivers.mjs'
-import {sessionId,onBusDuty,liveActions,manageDispatch,updateOnline,driverShift,setAvailability,pendingOffer,canReceiveOffer,releaseInvalidOffers,startAssignment,proposedRide,refreshPresence} from '../shared/live-dispatch.mjs'
+import {duesPaused,duesStatus,refreshDues} from '../shared/dues.mjs'
+import {withdrawDuesOffers,sessionId,onBusDuty,liveActions,manageDispatch,updateOnline,driverShift,setAvailability,pendingOffer,canReceiveOffer,releaseInvalidOffers,startAssignment,proposedRide,refreshPresence} from '../shared/live-dispatch.mjs'
 import {schedulePickup,repeatView,cancelRepeat,dueRepeats,advanceRepeats} from '../shared/repeat-bookings.mjs'
 import { editRoute, clearRouteRequest, routeView, riderRouteActions } from '../shared/route-change.mjs'
 import { audit } from '../shared/audit.mjs'
@@ -782,7 +783,7 @@ export function makeDispatchWorker({read,write,accounts,push,background,now=Date
 
 // One small, private queue with compare-and-swap. A stale write has to re-read and
 // re-check all transitions, so two drivers cannot successfully claim the same trip.
-export function makeDispatch({read:load, write:save, enqueue, accounts, sourceSalt, incidentArchive, reviewEnv, reviewFetch, now = Date.now, push, background = waitUntil}) {
+export function makeDispatch({read:load, write:save, bindDues, enqueue, accounts, sourceSalt, incidentArchive, reviewEnv, reviewFetch, now = Date.now, push, background = waitUntil}) {
   const notify=makeRideNotifier({accounts,push,background,now})
   async function schedule(snapshot) {
     if(!enqueue || !snapshot || snapshot.archived)return
@@ -804,7 +805,7 @@ export function makeDispatch({read:load, write:save, enqueue, accounts, sourceSa
   }
   async function commit(rides,version,snapshot) {
     const ok=await save(rides,version,snapshot)
-    if(ok)await schedule(snapshot)
+    if(ok)await schedule(snapshot?.duesRoot??snapshot)
     return ok
   }
   const protect=protectDriver(read,commit,now)
@@ -929,11 +930,19 @@ export function makeDispatch({read:load, write:save, enqueue, accounts, sourceSa
     if (!accountAction && !officeAction && !isDriver && !alerts && !fromAlert && ![...splitRiderActions,'nearbyDrivers','findPools','takeCounter','declineCounter','repeatBookings','cancelRepeat',...riderRouteActions,'create','status','cancel','cancelQuote','wallet','riderHistory','cashTopUpStatus','requestCashTopUp','rate','messageRider','callRider','contactRider','shareTrip','followTrip','endOtp'].includes(action)) return fail('Unknown action.')
     if (action === 'create' && body.historyToken !== undefined && !validToken(body.historyToken)) return fail('Invalid history session.',401)
     let identity
-    const write=company ? (rides,version,snapshot)=>{
-      const book=snapshot.office??={cases:[],payments:[]}
-      audit(book,body,now(),identity)
+    const write=async(rides,version,snapshot)=>{
+      if(company) {
+        const book=(snapshot.duesRoot??snapshot).office??={cases:[],payments:[]}
+        audit(book,body,now(),identity)
+      }
+      // A newly triggered pause and the payment that caused it must win
+      // the same conditional write as any simultaneous ride acceptance.
+      if(action==='saveDuesLimit' && body.revision===0 && snapshot.archives?.length &&
+        bindDues && !await bindDues(snapshot.archives))return false
+      if((snapshot.duesRoot??snapshot).office?.duesPolicy?.limitCents!=null)
+        await refreshDues(snapshot,body,read,now(),withdrawDuesOffers)
       return commit(rides,version,snapshot)
-    } : commit
+    }
     try {
       // Custom categories come from the live fleet. For admin registrations
       // the directory calls this only after verifying the owner's session.
@@ -1046,6 +1055,8 @@ export function makeDispatch({read:load, write:save, enqueue, accounts, sourceSa
         // The queue version must predate the account check. Vehicle edits
         // and suspensions reserve this driver in that same queue before
         // writing the directory. Every lost queue write repeats both checks.
+        if(['accept','acceptNext','counterFare'].includes(action) && duesPaused(snapshot.office,owner))
+          return fail('New rides are paused. Clear your full Due to Roam balance to resume.',403)
         if(['accept','acceptNext','counterFare'].includes(action) && identity?.driver) {
           if(changingDriver(snapshot,owner,now()))return fail('Driver details are changing. Refresh the offer.',409)
           const latest=await accounts.authorize('driver',body,request)
@@ -1297,7 +1308,8 @@ export function makeDispatch({read:load, write:save, enqueue, accounts, sourceSa
           const peer=current && poolMate(snapshot,current)
           const browseNext=body.includeNext===true && !identity.suspended && current?.status==='riding' &&
             body.previousId===current.id && !queued && !body.countOnly && !body.tripOnly
-          const eligible = busDuty || (current && !browseNext) || body.tripOnly===true || offline ? [] : rides.filter(r=>{
+          const dues=duesStatus(snapshot.office,owner)
+          const eligible = dues?.paused || busDuty || (current && !browseNext) || body.tripOnly===true || offline ? [] : rides.filter(r=>{
             if(reservedNext(r,time) || (browseNext && !nextEligible(current,r,time)))return false
             if(pendingOffer(r,time))return canReceiveOffer(snapshot,r,owner,driver,time)
             return r.status === 'searching' && r.plan.vehicle === vehicle && !r.rejectedBy?.includes(owner)
@@ -1323,6 +1335,7 @@ export function makeDispatch({read:load, write:save, enqueue, accounts, sourceSa
           }
           const sentAt = now()
           return reply({
+            ...(dues && {duesStatus:dues}),
             rides: inbox.flatMap(r=>{
               const targeted=pendingOffer(r,time)
               if(targeted) {

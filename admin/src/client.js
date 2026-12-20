@@ -149,6 +149,9 @@ export async function overview(key) {
 }
 export async function decide(key,decision) {
   const result=await request({...decision,key})
+  if(decision.action==='saveDuesLimit' && result?.ok!==true) {
+    throw new Error('Couldn’t confirm the dues limit. Refresh Drivers before trying again.')
+  }
   if(decision.action==='publishBulletin' || decision.action==='clearBulletin') {
     const cleared=decision.action==='clearBulletin'
     if(result?.ok!==true || (cleared?result.bulletin!==null:!result.bulletin?.id || result.bulletin.audience!==decision.audience)) {
