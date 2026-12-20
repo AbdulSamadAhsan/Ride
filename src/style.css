@@ -143,7 +143,10 @@ footer button:hover{color:#72611e}
 .safety-link:hover{background:#e8eeee}
 .safety-link svg:last-child{margin-left:auto}
 footer{background:var(--ink);color:white}
-footer .wrap{gap:30px;padding-block:34px}
+footer .wrap{gap:30px;padding-block:34px;flex-wrap:wrap}
+.admin-panel-link{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+footer .admin-panel-link{font-size:14px;font-weight:600}
+footer .admin-panel-link:hover{text-decoration:underline;text-underline-offset:4px}
 footer .logo{font-size:26px}
 footer .logo img{width:28px}
 footer button{font-weight:600;font-size:14px}
@@ -286,16 +289,18 @@ dialog::backdrop{background:#0d181d70;backdrop-filter:blur(3px)}
   .add-stop{font-size:13px;padding-inline:9px}
   .booking>p:not(.error){font-size:15px}
 }
-@media(max-width:880px){
-  .header-row{height:66px}
+@media(max-width:1199px){
   .header-row .menu-button{display:grid;margin-right:-6px;place-items:center;width:44px;height:44px}
-  .account{gap:12px}
   nav{display:none}
-  .my-rides{font-size:14px;padding:10px 15px}
-  .my-rides svg{width:17px}
-  nav.open{position:absolute;top:100%;left:0;right:0;display:block;background:white;box-shadow:0 16px 20px #13212820;padding:6px 5% 18px;border-top:1px solid var(--line)}
+  nav.open{height:auto;position:absolute;top:100%;left:0;right:0;display:block;background:white;box-shadow:0 16px 20px #13212820;padding:6px 5% 18px;border-top:1px solid var(--line)}
   nav.open a,nav.open button{display:flex;height:46px;width:100%;font-size:16px}
   nav a:after,nav button:after{display:none}
+}
+@media(max-width:880px){
+  .header-row{height:66px}
+  .account{gap:12px}
+  .my-rides{font-size:14px;padding:10px 15px}
+  .my-rides svg{width:17px}
   .hero{background:white}
   .landscape{position:relative;height:clamp(212px,52vw,340px);background-position:91% center}
   .hero-content{display:block;min-height:auto;padding:0;width:100%}

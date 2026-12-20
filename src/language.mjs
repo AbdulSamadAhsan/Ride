@@ -350,6 +350,7 @@ const ur = {
   'See prices':'کرائے دیکھیں','Choose a ride':'سواری منتخب کریں','Choose another ride':'دوسری سواری منتخب کریں',
   'Rider':'مسافر','Driver':'ڈرائیور','My rides':'میرے سفر','Help':'مدد','Help & privacy':'مدد اور رازداری',
   'Frequently asked questions':'اکثر پوچھے گئے سوالات','Driver help':'ڈرائیور کی مدد','How it works':'طریقہ کار',
+  'Admin panel':'ایڈمن پینل',
   'Sign in':'لاگ اِن','Register':'رجسٹر کریں','Sign out':'لاگ آؤٹ','Rider account':'مسافر کا اکاؤنٹ',
   'Email address':'ای میل پتہ','Password':'پاس ورڈ','First name':'نام','Create account':'اکاؤنٹ بنائیں',
   'CNIC number':'شناختی کارڈ نمبر',

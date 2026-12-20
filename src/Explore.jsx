@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, ArrowUpRight, CarFront, CheckCircle2, ChevronRight, MapPin, ShieldCheck, UserRound } from 'lucide-react'
+import {tr} from './language.mjs'
 import { vehicles } from './rides.js'
 import { canServeAirport } from '../shared/airport.mjs'
 import { Car, Logo } from './Shared.jsx'
@@ -9,6 +10,12 @@ const steps = [
   { Icon: CarFront, title: 'Compare rides', text: 'Check the fare estimate or meter rates. Pick a vehicle with enough room for everyone.' },
   { Icon: CheckCircle2, title: 'Find a driver', text: 'Confirm your ride to send a request. When a driver accepts, check their name, vehicle and number plate.' },
 ]
+
+export function AdminPanelLink({onClick}) {
+  return <a className="admin-panel-link" href="https://roam-fleet-admin.vercel.app/" target="_blank" rel="noopener noreferrer" onClick={onClick}>
+    {tr('Admin panel')}<ArrowUpRight size={16} aria-hidden="true"/>
+  </a>
+}
 
 export function Explore({ choose, help, safety, airport, browsing }) {
   const strip = useRef(null)
@@ -77,6 +84,7 @@ export function Explore({ choose, help, safety, airport, browsing }) {
         <Logo/>
         <span className="credits">Search by <a href="https://photon.komoot.io" target="_blank" rel="noreferrer">Photon</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a></span>
         {!browsing && <a href="#driver" className="driver-link">Driver dashboard</a>}
+        <AdminPanelLink/>
         <button onClick={help}>Help &amp; privacy</button>
       </div>
     </footer>

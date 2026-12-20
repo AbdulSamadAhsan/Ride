@@ -39,8 +39,11 @@
 .ra-identity>div{min-width:0}
 .ra-identity>div span{display:block;margin-top:3px;font-size:14px;color:var(--muted)}
 .ra-identity .roam-avatar{background:var(--yellow)}
-@media(max-width:1220px){
-  #ride .header-row{width:94%;gap:20px}
+@media(min-width:1400px){
+  #ride .header-row{gap:22px}
+}
+@media(max-width:1399px){
+  #ride .header-row{width:min(94%,1248px);gap:13px}
   #ride .account{gap:10px}
   #ride .header-row nav{gap:18px}
   #ride .ra-register{padding-inline:14px}
