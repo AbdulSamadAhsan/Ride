@@ -1,3 +1,4 @@
+import {marketKinds,serviceNames} from '../../shared/market-kinds.mjs'
 import {ServiceDesk} from './ServiceDesk.jsx'
 import LiveBuses from './LiveBuses.jsx'
 import BusPayroll from './BusPayroll.jsx'
@@ -5,7 +6,7 @@ import DriverRewards from './DriverRewards.jsx'
 import Incidents from './Incidents.jsx'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Utensils,Cross,Hotel,Plane,Wrench,Ambulance, ShoppingBasket, ArrowUpRight, UserRoundX, MapPinned, BadgeDollarSign, Award, Siren, Bus, BusFront, CircleAlert, ContactRound, CreditCard, FileQuestion, Flag, IdCard, LayoutDashboard, LogOut, Menu, PackageSearch,
+  Stethoscope,House,Scissors,Car,Utensils,Cross,Hotel,Plane,Wrench,Ambulance, ShoppingBasket, ArrowUpRight, UserRoundX, MapPinned, BadgeDollarSign, Award, Siren, Bus, BusFront, CircleAlert, ContactRound, CreditCard, FileQuestion, Flag, IdCard, LayoutDashboard, LogOut, Menu, PackageSearch,
   RefreshCw, Route, ShieldCheck, SquareCheck, Tags, Users, CarFront, Wallet, X, ChartColumn, Radio, Trophy,
 } from 'lucide-react'
 import { Brand } from './Brand.jsx'
@@ -33,10 +34,10 @@ import { TopUpAccountEditor, TopUpDestinations } from './TopUpAccounts.jsx'
 import { Accounts } from './Accounts.jsx'
 import { DriverDocuments, DriverReview } from './DriverReview.jsx'
 
-const markets={'Food delivery':'food','Medicine delivery':'medicine',Hotels:'hotel',Flights:'flight','Home maintenance':'home'}
-const icons=[LayoutDashboard,ChartColumn,Radio,Route,ShoppingBasket,Ambulance,Utensils,Cross,Hotel,Plane,Wrench,BusFront,MapPinned,Bus,ContactRound,BadgeDollarSign,CarFront,Trophy,Award,Users,ShieldCheck,Tags,CreditCard,Wallet,IdCard,Flag,UserRoundX,Siren,FileQuestion,PackageSearch]
+const markets=Object.fromEntries(marketKinds.map(k=>[serviceNames[k],k]))
+const icons=[LayoutDashboard,ChartColumn,Radio,Route,ShoppingBasket,Ambulance,Utensils,Cross,Hotel,Plane,Wrench,Stethoscope,House,Scissors,Car,BusFront,MapPinned,Bus,ContactRound,BadgeDollarSign,CarFront,Trophy,Award,Users,ShieldCheck,Tags,CreditCard,Wallet,IdCard,Flag,UserRoundX,Siren,FileQuestion,PackageSearch]
 const usesOwnFeed=page=>!!markets[page]||['Groceries','Ambulance','Live rides','Bus routes','Live buses','Buses','Bus payroll','Driver rewards','Accident reports'].includes(page)
-const pageLinks={'#food':'Food delivery','#medicine':'Medicine delivery','#hotel':'Hotels','#flight':'Flights','#home':'Home maintenance','#ride-categories':'Ride categories','#groceries':'Groceries','#ambulance':'Ambulance','#passenger-reports':'Passenger reports','#bus-payroll':'Bus payroll','#driver-rewards':'Driver rewards','#accident-reports':'Accident reports',
+const pageLinks={...Object.fromEntries(marketKinds.map(k=>['#'+k,serviceNames[k]])),'#ride-categories':'Ride categories','#groceries':'Groceries','#ambulance':'Ambulance','#passenger-reports':'Passenger reports','#bus-payroll':'Bus payroll','#driver-rewards':'Driver rewards','#accident-reports':'Accident reports',
   '#live-buses':'Live buses','#buses':'Buses','#bus-drivers':'Bus drivers','#bus-routes':'Bus routes','#drivers':'Drivers'}
 const info={
   'Bus drivers':'Register dedicated drivers, manage account access and schedule a departure.',

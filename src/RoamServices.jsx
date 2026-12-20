@@ -1,5 +1,5 @@
 import {useRef,useState} from 'react'
-import {Ambulance,ArrowRight,Utensils,Cross,Hotel,Plane,Wrench,Store,Minus,Phone,Plus,ShoppingBasket,Truck} from 'lucide-react'
+import {House,Scissors,Car,Stethoscope,Ambulance,ArrowRight,Utensils,Cross,Hotel,Plane,Wrench,Store,Minus,Phone,Plus,ShoppingBasket,Truck} from 'lucide-react'
 import {pickupFields,pickupTimestamp} from '../shared/pakistan-time.mjs'
 import {newToken,dispatch} from './dispatch.js'
 import {Modal} from './Shared.jsx'
@@ -18,6 +18,10 @@ export function ServiceLinks({open}) {
     <button type="button" onClick={()=>open('flight')} aria-haspopup="dialog"><Plane size={19}/>Flights</button>
     <button type="button" onClick={()=>open('home')} aria-haspopup="dialog"><Wrench size={19}/>Home repair</button>
     <button type="button" onClick={()=>open('merchant')} aria-haspopup="dialog"><Store size={19}/>Merchants</button>
+    <button type="button" onClick={()=>open('doctor')} aria-haspopup="dialog"><Stethoscope size={19}/>Doctors</button>
+    <button type="button" onClick={()=>open('property')} aria-haspopup="dialog"><House size={19}/>Properties</button>
+    <button type="button" onClick={()=>open('salon')} aria-haspopup="dialog"><Scissors size={19}/>Salons</button>
+    <button type="button" onClick={()=>open('rental')} aria-haspopup="dialog"><Car size={19}/>Car & bike hire</button>
   </div>
 }
 

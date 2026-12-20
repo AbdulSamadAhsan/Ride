@@ -1,6 +1,6 @@
 // Service requests share the conditional dispatch write with ride and bus
 // assignments. Only owner-controlled prices and stock are authoritative.
-import {deliveryKind,marketKinds,reservationKind} from './market-kinds.mjs'
+import {completeAfter,deliveryKind,marketKinds,reservationKind} from './market-kinds.mjs'
 import {approveMerchant,businesses,businessFor,businessView,managedBy,marketOrder,saveBusiness,saveListing,releaseMarketStock,confirmBooking} from './market.mjs'
 import {audit} from './audit.mjs'
 import {phoneInput} from './phone.mjs'
@@ -51,7 +51,7 @@ function view(snapshot,role,identity,time,kind,drivers) {
        role==='driver' ? !deliveryKind(o.kind) : o.kind!==kind)continue
     if((role==='rider' && o.profile!==identity.profile) ||
       (role==='driver' && o.driverHash!==identity.owner))continue
-    const {driverHash,profile,driverId,...data}=o
+    const {driverHash,profile,driverId,resourceKey,...data}=o
     if(role==='admin' && deliveryKind(kind) && ['ready','assigned'].includes(o.status))
       data.drivers=drivers.filter(d=>!d.busOnly && !onBusDuty(snapshot,d.owner,d.plate) && !blocks(office,o,d.owner) && available(snapshot,d.owner,time,o))
         .map(({id,name,plate,owner})=>({id,name,plate,...(riding.has(owner)&&{onRide:true})}))
@@ -66,7 +66,7 @@ function view(snapshot,role,identity,time,kind,drivers) {
     if(role==='driver' && o.kind==='medicine'){
       for(const field of ['items','list','pharmacist','reviewedAt','prescription','details','reason'])delete data[field]
     }
-    if(role==='rider')delete data.store
+    if(role==='rider'){delete data.store;delete data.vehicleRef}
     if(role==='merchant' && deliveryKind(o.kind)){
       delete data.address
       if(!o.prescription || terminal(o))delete data.phone
@@ -200,7 +200,7 @@ function update(snapshot,role,identity,drivers,b,time) {
     o.reason=clean(b.reason,180)
     o.status='confirmed'
   } else if(booking && operator && old==='confirmed' && step==='complete') {
-    if(time<o.at)return reject('Wait until the scheduled service time.',409)
+    if(time<completeAfter(o))return reject('Wait until the scheduled completion time.',409)
     o.status='completed'
   } else if(booking && o.at<=time) {
     return reject('This date has passed. Close the request and choose another date.',409)

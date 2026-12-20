@@ -1,4 +1,5 @@
-import {deliveryKind,marketKinds,trades} from './market-kinds.mjs'
+import {calendarView,reserveCalendar,saveCalendarListing} from './calendar-bookings.mjs'
+import {calendarKinds,deliveryKind,marketKinds,trades} from './market-kinds.mjs'
 import {phoneInput} from './phone.mjs'
 import {pickupTimestamp} from './pakistan-time.mjs'
 
@@ -36,7 +37,7 @@ export function businessView(office,role,kind,identity,time) {
   return businesses(office).filter(s=>role==='merchant'?managedBy(s,identity):s.kind===kind && (!customer||s.enabled))
     .map(({manager,email,licence,products,...s})=>({...s,
       ...(role==='admin' && {email,licence,...(email&&!manager&&pendingManager(identity,email))}),
-      products:customer?products.filter(p=>p.enabled && (!p.at||p.at>time)).map(p=>({...p,revision:p.listing})):products}))
+      products:customer?products.filter(p=>p.enabled && (!p.at||p.at>time)).map(p=>calendarKinds.includes(kind)?calendarView(office,s,p,time):({...p,revision:p.listing})):products}))
 }
 
 export function saveBusiness(office,b,identity) {
@@ -70,6 +71,7 @@ export function saveListing(office,b,identity,merchant,time) {
   if(!store||store.kind!==b.kind||(merchant&&!managedBy(store,identity)))return invalid('Business unavailable.',403)
   const old=store.products.find(p=>p.id===b.id)
   if(!validId(b.id)||(old?.revision??0)!==b.revision)return stale()
+  if(calendarKinds.includes(store.kind))return saveCalendarListing(office,store,b,old,time)
   const name=text(b.name,80),unit=text(b.unit,100,1),category=text(b.category,48)
   if(!name||!category||!unit||!integer(b.price)||!integer(b.stock,0,1000000)||typeof b.enabled!=='boolean')
     return invalid('Check the name, category, description, price and availability.')
@@ -137,6 +139,7 @@ function delivery(store,o,b) {
 }
 
 function reservation(office,store,o,b,time) {
+  if(calendarKinds.includes(store.kind))return reserveCalendar(office,store,o,b,time)
   const fixed=b.productId!==undefined
   const item=fixed?store.products.find(p=>p.id===b.productId):null
   if(fixed&&(!item?.enabled||item.listing!==b.listing||!item.stock))return stale()

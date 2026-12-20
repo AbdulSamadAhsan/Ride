@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react'
 import {Clock3,Phone,RefreshCw,MapPin,Navigation} from 'lucide-react'
-import {serviceNames,reservationKind,bookingDate} from '../shared/market-kinds.mjs'
+import {calendarKinds,rentalModes,serviceNames,reservationKind,bookingDate} from '../shared/market-kinds.mjs'
 import './order-cards.css'
 
 export const amount=cents=>'Rs '+(cents/100).toLocaleString('en-PK',{minimumFractionDigits:cents%100?2:0})
@@ -88,7 +88,14 @@ export function OrderCard({o,children,courier=false}) {
     {!pickup&&o.businessPhone && !o.provider && !finished(o) && <a href={'tel:'+o.businessPhone}><Phone size={15}/>{o.businessPhone}</a>}
     {o.option&&<strong>{o.option} · {o.description}</strong>}
     {o.at&&<p>{bookingDate[o.kind]} · {stamp(o.at)}</p>}
-    {o.end&&<p>Check-out · {stamp(o.end)}<br/>{o.rooms} room(s) · {o.guests} guest(s) · {o.businessAddress}</p>}
+    {calendarKinds.includes(o.kind)&&<>
+      <p>{o.category}{o.resource&&(o.kind==='doctor'?' · PM&DC ':' · ')+o.resource}</p>
+      {o.kind==='property'?<p>{o.area} · {amount(o.monthlyRent)}/month<br/>Free viewing. Arrange the lease with the owner.</p>:<p>{o.businessAddress}</p>}
+      {o.vehicleRef&&<p>Vehicle ID · {o.vehicleRef}</p>}
+      {o.mode&&<p>{rentalModes[o.mode]} · {o.days} × {amount(o.dailyRate)}</p>}
+      <p>{o.mode?'Return':'Ends'} · {stamp(o.end)}</p>
+    </>}
+    {o.kind==='hotel'&&o.end&&<p>Check-out · {stamp(o.end)}<br/>{o.rooms} room(s) · {o.guests} guest(s) · {o.businessAddress}</p>}
     {o.origin&&<p>{o.origin} → {o.destination} · {o.passengers} passenger(s)</p>}
     {o.trade&&<p>{o.trade}</p>}
     {o.notes&&<p className="svc-copy">{o.notes}</p>}
@@ -104,7 +111,7 @@ export function OrderCard({o,children,courier=false}) {
     {o.details&&<p className="svc-copy"><b>Quote</b> · {o.details}</p>}
     {o.subtotal!=null&&!medical&&!booking&&<div className="svc-row"><span>{o.business?'Items':'Groceries'}</span><b>{amount(o.subtotal)}</b></div>}
     {o.fee!=null&&<div className="svc-row"><span>Delivery fee</span><b>{amount(o.fee)}</b></div>}
-    {o.total!=null&&<div className="svc-row svc-total"><strong>{booking?'Pay provider directly':medical?'Provider quote':o.cash?'Cash collected':finished(o)?'Order total':'Cash on delivery'}</strong><strong>{amount(o.total)}</strong></div>}
+    {o.kind!=='property'&&o.total!=null&&<div className="svc-row svc-total"><strong>{booking?'Pay provider directly':medical?'Provider quote':o.cash?'Cash collected':finished(o)?'Order total':'Cash on delivery'}</strong><strong>{amount(o.total)}</strong></div>}
     {o.courier&&<p>Driver · {o.courier} · {o.plate}</p>}
     {o.provider&&<p><b>{o.provider}</b> · {o.vehicle} <a href={'tel:'+o.contact}><Phone size={15}/> {o.contact}</a></p>}
     {o.reason&&<p>{o.reason}</p>}

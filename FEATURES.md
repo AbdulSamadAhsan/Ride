@@ -25,6 +25,21 @@ Managers sign in at [Merchants](https://roam-city-rides.vercel.app/#merchant) wi
 - **Deliveries** use the existing dispatch controls. The assigned driver accepts, collects the order and records the exact cash amount on delivery. A returned meal or medicine does not go back on sale automatically. Cash settlement is separate.
 - **Hotels, flights and home maintenance** accept fixed-price requests and custom quotes. Fixed prices apply per room per night, per passenger or per visit. Dates use Pakistan time. Customers accept custom quotes under **My bookings**. Verify availability directly with the provider before recording their confirmation reference. A confirmed booking requires provider cancellation before its reserved inventory is released. The customer pays the provider directly. Roam has no live airline or hotel ticketing connection.
 
+## Scheduled appointments, viewings and rentals
+
+Open a service in Roam Admin and select **Add business**. Set the address and contact details, then manage the business directly or link a merchant as described above. In **Listings**, add a listing and enable **Show to customers**. Open the business for new requests. Each directory starts empty.
+
+| Service | What to publish | How customers book |
+| --- | --- | --- |
+| [Doctors](https://roam-city-rides.vercel.app/#doctor) · [Admin](https://roam-fleet-admin.vercel.app/#doctor) | Clinic, doctor, specialty, consultation fee and PM&DC registration number. The listing manager must check registration manually. | Choose an in-person consultation slot. Use the clinic directly for private medical information. Roam does not handle medical records or emergencies. |
+| [Property rentals](https://roam-city-rides.vercel.app/#property) · [Admin](https://roam-fleet-admin.vercel.app/#property) | Property type, area, bedrooms, details, monthly rent and viewing agent. Use a public business address. | Request a free viewing. The owner coordinates access, lease and deposit directly. Monthly rent is excluded from booking revenue. |
+| [Beauty and salon](https://roam-city-rides.vercel.app/#salon) · [Admin](https://roam-fleet-admin.vercel.app/#salon) | Salon, treatment, category, stylist, price and duration. | Select a treatment and available appointment time. |
+| [Car and bike rentals](https://roam-city-rides.vercel.app/#rental) · [Admin](https://roam-fleet-admin.vercel.app/#rental) | One listing per vehicle, with a unique internal ID and self-drive or chauffeur-driven daily rates. A blank rate disables that mode. | Pick a mode, pickup date and time, and return date. Rent for 1–90 days, returning at the same time of day. Confirm insurance, licence, chauffeur and deposit terms with the provider. |
+
+Appointment calendars use weekly opening hours, weekdays and durations in Pakistan time. Use the same doctor registration, agent or stylist identifier across listings at the same business to prevent overlapping requests. Each rental vehicle has one calendar across both modes. Availability applies within each business. External schedules and chauffeur rosters require manual checks.
+
+A new request holds the selected time pending provider confirmation. Use **Active** to confirm availability, contact and reference or decline with a reason. Customers check **My bookings** for the reference. Unconfirmed requests can be cancelled immediately and stop holding availability at their start. A confirmed cancellation requires provider confirmation. Completion opens at the scheduled end. Payments for consultations, salon services and rentals go directly to the provider.
+
 ## Driver verification
 
 New drivers must enter a 13-digit Pakistani CNIC number, with or without the two standard hyphens. The public form and both admin registration forms accept English, Urdu and Arabic digits. The account stores a salted hash of this entry. It checks the number’s format only. Returning drivers keep their existing credentials and document status. Submit identity documents separately for manual review.

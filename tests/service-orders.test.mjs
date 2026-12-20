@@ -15,11 +15,11 @@ async function post(fn,body,expected=200) {
   if(json.orders)assert.doesNotMatch(JSON.stringify(json),/"(profile|owner|driverHash|riderKey|token|password)":/)
   return json
 }
-async function fixture(kind='grocery') {
+async function fixture(kind='grocery',clock=now) {
   const password=id(),email='admin@example.test'
-  const accounts=makeAccounts({now,storage:memoryAccounts(),adminEmail:email,adminPassword:await passwordRecord(password)})
+  const accounts=makeAccounts({now:clock,storage:memoryAccounts(),adminEmail:email,adminPassword:await passwordRecord(password)})
   let state={version:0,rides:[],archives:[]}
-  const api=makeDispatch({accounts,now,read:async()=>structuredClone(state),write:async(rides,version,snapshot)=>{
+  const api=makeDispatch({accounts,now:clock,read:async()=>structuredClone(state),write:async(rides,version,snapshot)=>{
     if(version!==state.version)return false
     state=structuredClone({...snapshot,rides,version:version+1})
     return true
@@ -398,4 +398,82 @@ test('changing or cancelling a pending registration invalidates an earlier appro
   const {stores,pendingApproval}=await person('merchantServices',{kind:'merchant'})
   assert.equal(stores.length,0)
   assert.equal(pendingApproval,undefined)
+})
+
+async function calendarSetup(kind) {
+  let time=now()
+  const f=await fixture(kind,()=>time)
+  const merchant=await f.rider('Manager')
+  const businessId=id()
+  await f.admin('saveBusiness',{...contact,id:businessId,name:'Provider',enabled:true,revision:0,email:'manager@example.test'})
+  const item={businessId,id:id(),name:'Test service',unit:'Test details',resource:'Team 1',category:'Standard',enabled:true,
+    revision:0,price:150000,days:[5],opens:'09:00',closes:'17:00',duration:30,area:'Clifton, Karachi',bedrooms:2,checked:true}
+  const request={businessId,shopRevision:1,id:id(),phone:contact.phone,productId:item.id,listing:1,
+    at:now()+3600000,total:kind==='property'?0:item.price}
+  return {...f,item,request,merchant,advance:ms=>{time+=ms}}
+}
+const confirmFields={step:'confirm',provider:'Business',reference:'BH-111',verified:true,contact:contact.phone}
+for(const kind of ['doctor','property','salon'])test(kind+' uses PKT hours, holds a shared calendar, then releases on verified cancellation',async()=>{
+  const {admin,merchant,item,request,customer,api}=await calendarSetup(kind)
+  if(kind==='doctor')await merchant('merchantItem',{...item,checked:false},400)
+  await merchant('merchantItem',{...item,days:[]},400)
+  await merchant('merchantItem',{...item,duration:0},400)
+  await merchant('merchantItem',item)
+  const sibling={...item,id:id(),duration:15}
+  await admin('saveMarketItem',sibling)
+  await customer('orderService',{...request,at:request.at+60000},409)
+  await customer('orderService',{...request,at:request.at+86400000},409)
+  await customer('orderService',{...request,total:request.total+1},409)
+  const {orders:[saved]}=await customer('orderService',{...request,notes:'unrequested information'})
+  assert.equal(saved.notes,undefined)
+  assert.equal(saved.total,request.total)
+  assert.equal(saved.end,saved.at+1800000)
+  if(kind==='property')assert.equal(saved.monthlyRent,item.price)
+  const catalog=await post(api,{action:'serviceCatalog',kind})
+  assert.equal(catalog.orders,undefined)
+  assert.deepEqual(catalog.stores[0].products[0].unavailable,[[saved.at,saved.end]])
+  const clash={...request,id:id(),productId:sibling.id,at:saved.at+900000}
+  await customer('orderService',clash,409)
+  await merchant('merchantStep',{id:request.id,revision:1,...confirmFields})
+  await customer('riderServiceStep',{id:request.id,revision:2,step:'cancel'})
+  await customer('orderService',clash,409)
+  await admin('manageService',{id:request.id,revision:3,step:'decline',reason:'Confirmed',verified:true})
+  await customer('orderService',clash)
+})
+test('salon completion requires the appointment end and adjacent times are reusable',async()=>{
+  const {admin,item,request,customer,advance}=await calendarSetup('salon')
+  await admin('saveMarketItem',item)
+  await customer('orderService',request)
+  await admin('manageService',{id:request.id,revision:1,...confirmFields})
+  await customer('orderService',{...request,id:id(),at:request.at+1800000})
+  advance(3600000)
+  const done={id:request.id,revision:2,step:'complete'}
+  await admin('manageService',done,409)
+  advance(1800000)
+  await admin('manageService',done)
+})
+for(const category of ['Car','Bike'])test(category+' rental modes share one vehicle, freeze daily pricing and protect overlapping days',async()=>{
+  const {api,admin,item,request,customer,merchant,rider}=await calendarSetup('rental')
+  const vehicle={...item,category,resource:'TEST-123',selfPrice:250000,chauffeurPrice:450000}
+  await merchant('merchantItem',{...vehicle,selfPrice:null,chauffeurPrice:null},400)
+  await merchant('merchantItem',vehicle)
+  await admin('saveMarketItem',{...vehicle,id:id(),resource:'Test 123'},409)
+  const second=await rider('Another')
+  const first={...request,mode:'self',days:3,total:750000}
+  const next={...request,id:id(),at:first.at+86400000,mode:'chauffeur',days:2,total:900000}
+  await customer('orderService',{...first,total:1},409)
+  await customer('orderService',{...first,days:0},400)
+  const results=await Promise.all([customer('orderService',first,[200,409]),second('orderService',next,[200,409])])
+  assert.equal(results.filter(r=>r.orders).length,1)
+  const catalog=await post(api,{action:'serviceCatalog',kind:'rental'})
+  assert.doesNotMatch(JSON.stringify([catalog,results]),/TEST-123|resourceKey/i)
+  const {orders:[order]}=await admin('adminServices')
+  assert.equal(order.vehicleRef,vehicle.resource)
+  assert.equal(order.end,first.at+3*86400000)
+  await admin('manageService',{id:order.id,revision:1,...confirmFields})
+  await admin('saveMarketItem',{...vehicle,revision:1,selfPrice:null,chauffeurPrice:500000})
+  const after={...next,at:order.end,id:id(),listing:2,total:1000000}
+  await customer('orderService',{...after,mode:'self'},400)
+  await customer('orderService',after)
+  assert.equal((await admin('adminServices')).orders.find(o=>o.id===order.id).total,order.total)
 })

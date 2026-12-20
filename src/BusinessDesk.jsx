@@ -1,12 +1,13 @@
 import {useState} from 'react'
 import {Plus,Store} from 'lucide-react'
-import {businessNames,trades,deliveryKind,reservationKind,serviceNames} from '../shared/market-kinds.mjs'
+import {CalendarFields,calendarFields,ListingDetails} from './CalendarListings.jsx'
+import {calendarKinds,completeAfter,businessNames,trades,deliveryKind,reservationKind,serviceNames} from '../shared/market-kinds.mjs'
 import {pickupFields,pickupTimestamp} from '../shared/pakistan-time.mjs'
 import {OrderCard,FeedStatus,RefreshOrders,amount,finished,stamp} from './OrderCards.jsx'
 
 const fresh=()=>({id:crypto.randomUUID().replaceAll('-',''),revision:0,enabled:true})
 const cents=value=>Math.round(Number(value)*100)
-const listingName={food:'menu item',medicine:'medicine',hotel:'room type',flight:'flight',home:'service'}
+const listingName={food:'menu item',medicine:'medicine',hotel:'room type',flight:'flight',home:'service',doctor:'doctor',property:'property',salon:'treatment',rental:'vehicle'}
 const stockName={food:'Portions available',medicine:'Packs in stock',hotel:'Rooms per night',flight:'Seats available',home:'Visits available'}
 const rateName={food:'Price',medicine:'Pack price',hotel:'Room per night',flight:'Fare per passenger',home:'Per visit'}
 function EditorActions({feed,close,label}) {
@@ -95,17 +96,19 @@ function BusinessEditor({kind,record,feed,close}) {
 
 function ListingEditor({store,record,feed,merchant,close}) {
   const {kind}=store
+  const calendar=calendarKinds.includes(kind)
   async function submit(e) {
     e.preventDefault()
     const f=new FormData(e.currentTarget)
     const body={...Object.fromEntries(f),action:merchant?'merchantItem':'saveMarketItem',kind,
       businessId:store.id,id:record.id,revision:record.revision,enabled:f.has('enabled'),
-      price:cents(f.get('price')),stock:Number(f.get('stock')),prescription:f.get('dispense')==='rx',
+      ...(calendar?calendarFields(f,kind):{price:cents(f.get('price')),stock:Number(f.get('stock')),prescription:f.get('dispense')==='rx'}),
       ...(kind==='flight'&&{at:pickupTimestamp(...f.get('departure').split('T'))})}
     if(await feed.run(body,'Listing saved.'))close()
   }
   return <form className="svc-form" onSubmit={submit}>
     <h3>{record.revision?'Edit':'Add'} {listingName[kind]}</h3>
+    {calendar?<CalendarFields kind={kind} record={record}/>:<>
     <div className="svc-split">
       <label>{kind==='flight'?'Airline and flight number':'Listing name'}<input name="name" defaultValue={record.name} maxLength={80} required/></label>
       {kind==='home'?<label>Service<select name="category" defaultValue={record.category??''} required><option value="" disabled>Choose service</option>{trades.map(t=><option key={t}>{t}</option>)}</select></label>:
@@ -125,7 +128,7 @@ function ListingEditor({store,record,feed,merchant,close}) {
     <div className="svc-split">
       <label>{rateName[kind]} (Rs)<input name="price" min=".01" max="1000000" type="number" step=".01" required defaultValue={record.price?record.price/100:''}/></label>
       <label>{stockName[kind]}<input name="stock" type="number" min="0" max="1000000" required defaultValue={record.stock}/></label>
-    </div>
+    </div></>}
     <label className="svc-check"><input name="enabled" type="checkbox" defaultChecked={record.enabled}/>Show to customers</label>
     <EditorActions feed={feed} close={close} label="Save listing"/>
   </form>
@@ -166,7 +169,7 @@ function Work({o,feed,merchant}) {
           <label>Provider confirmation reference<input name="reference" minLength={3} maxLength={80} required/></label>
           <label className="svc-check"><input type="checkbox" name="verified" required/>I verified the price, availability and reference with the provider.</label>
           {send('Confirm booking')}
-        </form>:booking&&o.status==='confirmed'?o.at<=feed.data.now?button('complete','Mark completed'):<p>Completion opens at the scheduled time.</p>:
+        </form>:booking&&o.status==='confirmed'?completeAfter(o)<=feed.data.now?button('complete','Mark completed'):<p>Completion opens at {stamp(completeAfter(o))}.</p>:
         o.drivers?.length?<form className="svc" onSubmit={submit('assign')}>
           <label>Delivery driver<select required name="driverId" defaultValue=""><option value="">Choose driver</option>
             {o.drivers.map(d=><option value={d.id} key={d.id}>{d.name} · {d.plate}{d.onRide?' · On a ride':''}</option>)}
@@ -219,7 +222,7 @@ export function BusinessDesk({kind,feed,merchant=false}) {
         <strong>{store.name} · {store.enabled?'Open':'Closed'}</strong>
         <span>{store.address} · {store.phone}</span>
         {!merchant&&<small>{store.pendingManager?'Merchant access pending':store.email?'Manager · '+store.email:'Managed by admin'}</small>}
-        <div className="svc-row"><span>{current.length} active · {history.length} past</span><b>{amount(history.filter(o=>['delivered','completed'].includes(o.status)).reduce((a,o)=>a+o.total,0))} fulfilled</b></div>
+        <div className="svc-row"><span>{current.length} active · {history.length} past</span>{store.kind!=='property'&&<b>{amount(history.filter(o=>['delivered','completed'].includes(o.status)).reduce((a,o)=>a+o.total,0))} fulfilled</b>}</div>
       </div>
       {!merchant&&store.pendingManager&&tab==='Active'&&<PendingManager key={store.id+':'+store.revision+':'+store.pendingManager.id} store={store} feed={feed}/>}
       <div className="svc-tabs">{['Active','History',menu,...(!merchant?['Business']:[])].map(t=>
@@ -232,7 +235,7 @@ export function BusinessDesk({kind,feed,merchant=false}) {
             <small>{p.category} · {p.enabled?'Listed':'Hidden'}{p.prescription?' · Prescription required':''}</small>
             <h3>{p.name}</h3><span>{p.unit}</span>
             {p.at&&<p>{p.origin} → {p.destination} · {stamp(p.at)}</p>}
-            <div className="svc-row"><b>{amount(p.price)}</b>{stockName[store.kind]} · {p.stock}</div>
+            {calendarKinds.includes(store.kind)?<ListingDetails kind={store.kind} p={p}/>:<div className="svc-row"><b>{amount(p.price)}</b>{stockName[store.kind]} · {p.stock}</div>}
             <button className="svc-alt" onClick={()=>{feed.clear();edit(p)}}>Edit listing</button>
           </article>)}</div>
         </>:<>

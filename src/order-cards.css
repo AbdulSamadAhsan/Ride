@@ -43,3 +43,7 @@
 .svc .svc-split{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 @media(max-width:440px){.svc .svc-card,.svc .svc-form{padding:12px}.svc .svc-split{grid-template-columns:1fr}}
 .svc-time{display:flex;gap:8px;align-items:center}
+.calendar-week{display:flex;gap:5px;flex-wrap:wrap}
+.svc .calendar-week label{display:flex;gap:4px;align-items:center;padding:9px;background:#f2f5f4;border-radius:10px;cursor:pointer}
+.calendar-week label:has(:checked){background:#ddf5ec;color:#105541}
+.calendar-week input{width:17px;height:17px;margin:0;accent-color:#006e58}

@@ -1,7 +1,8 @@
 import {useState,useRef} from 'react'
 import {ArrowRight,Store,Phone} from 'lucide-react'
 import {pickupFields,pickupTimestamp} from '../shared/pakistan-time.mjs'
-import {serviceNames,deliveryKind,businessNames,trades} from '../shared/market-kinds.mjs'
+import {CalendarBrowse} from './CalendarListings.jsx'
+import {calendarKinds,serviceNames,deliveryKind,businessNames,trades} from '../shared/market-kinds.mjs'
 import {dispatch,newToken} from './dispatch.js'
 import {Modal} from './Shared.jsx'
 import {History,Shop} from './RoamServices.jsx'
@@ -122,23 +123,23 @@ function Browse({kind,feed,guest,signIn,sent}) {
   const store=stores.find(s=>s.id===selected)
   async function submit(fields){
     if(await feed.run({action:'orderService',id,businessId:store.id,shopRevision:store.revision,...fields},
-      deliveryKind(kind)?'Request sent. Pay in cash on delivery.':'Request sent. Wait for provider confirmation.'))sent()
+      kind==='property'?'Viewing requested. Wait for confirmation.':deliveryKind(kind)?'Request sent. Pay in cash on delivery.':'Request sent. Wait for provider confirmation.'))sent()
   }
   if(!stores.length)return <div className="svc-info"><Store size={22}/><strong>No providers available yet</strong><p>Businesses will appear here when the fleet opens bookings.</p></div>
   if(!store) {
-    const shown=stores.filter(s=>[s.name,s.address,...s.products.map(p=>[p.name,p.category,p.origin,p.destination].join(' '))].join(' ').toLowerCase().includes(query.toLowerCase().trim()))
+    const shown=stores.filter(s=>[s.name,s.address,...s.products.map(p=>[p.name,p.category,p.origin,p.destination,p.area,p.resource,p.unit].join(' '))].join(' ').toLowerCase().includes(query.toLowerCase().trim()))
     return <>
       <input type="search" placeholder="Search by name, service or city" aria-label="Search businesses" value={query} onChange={e=>search(e.target.value)}/>
       <div className="market-options">
         {shown.map(s=><button key={s.id} onClick={()=>{choose(s.id);renew(freshId());feed.clear()}}>
           <small>{businessNames[s.kind]}</small><strong>{s.name}</strong><span>{s.address}</span>
-          <div className="svc-row"><b>{deliveryKind(kind)?amount(s.fee)+' delivery':s.products.length+' fixed options · Quotes available'}</b><ArrowRight size={18}/></div>
+          <div className="svc-row"><b>{deliveryKind(kind)?amount(s.fee)+' delivery':calendarKinds.includes(kind)?s.products.length+' listings':s.products.length+' fixed options · Quotes available'}</b><ArrowRight size={18}/></div>
         </button>)}
         {!shown.length&&<p>No matching businesses.</p>}
       </div>
     </>
   }
-  const Form=deliveryKind(kind)?Basket:Reservation
+  const Form=deliveryKind(kind)?Basket:calendarKinds.includes(kind)?CalendarBrowse:Reservation
   return <>
     <div className="svc-row"><h3>{store.name}</h3><button className="svc-alt" onClick={()=>choose('')}>Change</button></div>
     <small>{store.address} · <a href={'tel:'+store.phone}><Phone size={14}/>{store.phone}</a></small>
