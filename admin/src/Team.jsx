@@ -103,7 +103,11 @@ export function Team({access,close,logout,busesOnly=false}) {
         {notice&&<p role="status">{notice}</p>}
         {!members.length&&<p>{busesOnly?'No bus drivers have panel access yet.':'No team members yet.'}</p>}
         {members.map(member=><div className="team-row" key={member.id}>
-          <div><strong dir="auto">{member.name}</strong><p>{member.email}</p><small>{roles[member.role].name}</small></div>
+          <div><strong dir="auto">{member.name}</strong><p>{member.email}</p><small>{roles[member.role].name}</small>
+            {data.bookingAccess?.[member.id]==='active'&&<p>Booking access active · Use the driver's password.</p>}
+            {data.bookingAccess?.[member.id]==='suspended'&&<p>Sign-in paused. Review this account under Bus drivers.</p>}
+            {data.bookingAccess?.[member.id]==='unlinked'&&<p>Account link needs review. Revoke this role, then grant it to the current driver account.</p>}
+          </div>
           <button className="secondary" aria-label={'Revoke access for '+member.email} onClick={()=>choose(member)}>Revoke</button>
         </div>)}
       </> : <form onSubmit={submit} aria-busy={busy}>

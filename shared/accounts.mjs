@@ -556,8 +556,18 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
   // fleet owner and booked passengers. A revoked session or suspension
   // removes GPS visibility even before the latest fix expires.
   function linkedDriver(data,member,time) {
-    const driver=data.users.find(u=>u.id===member.driverAccount && u.email===member.email)
+    const driver=data.users.find(u=>u.id===member.driverAccount && normalizeEmail(u.email)===normalizeEmail(member.email))
     if(driver && !isSuspended(driver,time))return driver
+  }
+  function teamView(data,security,time) {
+    const bookingAccess={}
+    for(const member of security.staff??[]) {
+      if(member.role!=='busDriver')continue
+      const account=data.users.find(u=>u.id===member.driverAccount)
+      bookingAccess[member.id]=isSuspended(account,time)?'suspended':
+        linkedDriver(data,member,time) && validRecord(account.passwordHash)?'active':'unlinked'
+    }
+    return {staff:staffDirectory(security),...(Object.keys(bookingAccess).length && {bookingAccess})}
   }
   function busVisibility(data) {
     return (owner,session)=>{
@@ -566,7 +576,7 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
       if(!driver || isSuspended(driver,time))return false
       if(driverSessions(data,driver,time).some(s=>trackingSession(s.hash)===session))return true
       if(data.adminSecurity?.scope!==adminId)return false
-      const member=data.adminSecurity.staff?.find(m=>m.role==='busDriver' && m.driverAccount===driver.id && m.email===driver.email)
+      const member=data.adminSecurity.staff?.find(m=>m.role==='busDriver' && m.driverAccount===driver.id && normalizeEmail(m.email)===normalizeEmail(driver.email))
       return !!member && data.sessions.some(s=>s.role==='admin' && s.id===member.id &&
         s.until>time && trackingSession(s.hash)===session)
     }
@@ -649,12 +659,17 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
       // the environment verifier provisions a new administrator identity.
       const security=data.adminSecurity?.scope===adminId ? data.adminSecurity : {scope:adminId}
       const enabled=!!security.totp
-      if(action==='adminTeam')return respond({enabled,staff:staffDirectory(security)})
+      if(action==='adminTeam')return respond({enabled,...teamView(data,security,time)})
       if(readOnly)return respond({enabled})
       const email=normalizeEmail(body.email)
-      const member=login && email!==admin ? security.staff?.find(m=>m.email===email) : undefined
-      const linked=member?.role==='busDriver' ? linkedDriver(data,member,time) : undefined
-      const subject=member?.id??adminId
+      const member=login && email && email!==admin ? security.staff?.find(m=>normalizeEmail(m.email)===email) : undefined
+      // Verify the same account used by the driver app, including its failed-attempt limit.
+      // The booking grant is a separate authorization check after password verification.
+      const busLogin=login && body.busDriver===true
+      const driver=login && email && email!==admin && (busLogin || !member || member.role==='busDriver')
+        ? data.users.find(u=>u.email===email) : undefined
+      const driverLogin=busLogin || member?.role==='busDriver' || !!driver
+      const subject=driver?.id??member?.id??adminId
       data.sessions=data.sessions.filter(s=>s.until>time)
       data.failures=data.failures.filter(f=>f.until>time)
       const failure=data.failures.find(f=>f.id===subject)
@@ -667,15 +682,20 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
         }
         accepted=authenticator.check(pending,code,time)
       } else {
-        const record=login && email!==admin
-          ? (member?.role==='busDriver' ? linked?.passwordHash : member?.passwordHash)
-          : security.passwordHash ?? adminPassword
+        const record=driverLogin ? driver?.passwordHash : login && email!==admin
+          ? member?.passwordHash : security.passwordHash ?? adminPassword
         if(!validPassword(password))return fail('Enter your current password.')
         if(matched===undefined || record!==checked) {
           checked=record
           matched=await verify(password,record)
         }
         if(!record)return invalid()
+        if(matched && driverLogin) {
+          // Do not reveal account status to anyone without valid credentials.
+          if(isSuspended(driver,time))return respond({reason:'driverSuspended',error:'Driver account suspended.'},401)
+          if(member?.role!=='busDriver' || linkedDriver(data,member,time)!==driver)
+            return respond({reason:'bookingAccess',error:'Bus booking access is required.'},401)
+        }
         accepted=matched
         if(accepted && enabled && !member) {
           if(login && code===undefined)return respond({requiresCode:true})
@@ -723,7 +743,7 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
         }
         data.adminSecurity=security
         data.failures=data.failures.filter(f=>f.id!==adminId)
-        result=respond({ok:true,enabled,staff:staffDirectory(security)})
+        result=respond({ok:true,enabled,...teamView(data,security,time)})
       } else if(action==='startAdminTotp') {
         const {pending,secret}=authenticator.start(auth.hash,time)
         security.pending=pending

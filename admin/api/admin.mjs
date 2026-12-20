@@ -53,7 +53,7 @@ export function adminGateway(send) {
     if (action==='loginAdmin') {
       if (typeof email!=='string'||!email.trim()||email.length>254||
           typeof password!=='string'||!password||password.length>128) return fail('Enter your admin email and password.',400)
-      payload={action,email:email.trim(),password,code:body.code}
+      payload={action,email:email.trim(),password,code:body.code,...(body.busDriver===true && {busDriver:true})}
     } else {
       if (typeof key!=='string'||!key.trim()||key.length>256) return fail('Sign in to Roam Admin.',401)
       payload={action,key}

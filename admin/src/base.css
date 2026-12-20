@@ -98,3 +98,8 @@ svg{flex-shrink:0;vertical-align:middle}
   .map-side .brand span{font-size:10px;padding:5px 6px;margin-left:7px}
 }
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.login-role{display:flex;padding:4px;margin:18px 0 12px;border-radius:13px;background:var(--paper);gap:4px}
+.login-role button{flex:1;min-height:44px;border-radius:10px;font-weight:750;color:var(--muted)}
+.login-role button[aria-pressed=true]{background:white;color:var(--ink);box-shadow:0 1px 5px #18222021}
+.driver-login-link{display:inline-flex;align-items:center;gap:4px;color:var(--green);font-weight:700;min-height:42px}
+@media(max-width:420px){.login-box h1{font-size:clamp(26px,8vw,33px)}.login-role{margin-top:14px}}

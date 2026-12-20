@@ -14,7 +14,18 @@ async function request(body) {
     throw new Error(['adminOverview','adminLiveRides','adminLiveBuses','adminBusTrips','adminAccounts','adminWallet','loginAdmin','adminDocuments','viewDocument'].includes(body.action)?'Couldn’t reach Roam. Check your connection and try again.':'Couldn’t confirm the update. Refresh before trying again.')
   }
   if (response.status===403||response.status===401) {
-    if (body.action==='loginAdmin') throw new Error(body.code ? 'Check your credentials and use a fresh authenticator code.' : 'Check your admin email and password and try again.')
+    if (body.action==='loginAdmin') {
+      if(data?.reason==='bookingAccess'||data?.reason==='driverSuspended') {
+        const error=new Error(data.reason==='bookingAccess'
+          ? 'Your driver password is correct. Ask the fleet owner to check your account under Bus drivers → Manage booking access.'
+          : 'Your driver account is suspended. Contact the fleet owner to restore access.')
+        error.reason=data.reason
+        throw error
+      }
+      throw new Error(body.code ? 'Check your credentials and use a fresh authenticator code.' :
+        body.busDriver ? 'Check your driver email and password. Use the same details as the Roam driver app.' :
+        'Check your email and password and try again.')
+    }
     throw new AccessError('Your session ended. Sign in again.')
   }
   if (!response.ok) {
@@ -99,9 +110,9 @@ export async function securitySettings(key,action='adminSecurity',fields={}) {
   return {enabled:result.enabled}
 }
 
-export async function loginAdmin(email,password,code) {
+export async function loginAdmin(email,password,code,busDriver=false) {
   const started=Date.now()
-  const auth=await request({action:'loginAdmin',email,password,code})
+  const auth=await request({action:'loginAdmin',email,password,code,...(busDriver&&{busDriver:true})})
   if(auth?.requiresCode===true)return {requiresCode:true}
   if(typeof auth?.key!=='string'||!/^as_[a-f0-9]{64}$/.test(auth.key)||
      !Number.isSafeInteger(auth.now)||!Number.isSafeInteger(auth.expiresAt)||auth.expiresAt<=auth.now) {

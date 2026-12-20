@@ -98,7 +98,7 @@ async function fixture({flat=false}={}) {
       stopIndex:current.stopIndex,expectedTicketCount:current.tickets.length,
       expectedBoardedCount:current.tickets.filter(t=>t.paidAt).length})).trips[0]
   }
-  return {password,gateway,dispatch,drive,admin,open,next,sale,sell,cancel,book,wallet,entries,tickets,roster,schedule,pay,handoff,first,other,trip,
+  return {storage,password,gateway,dispatch,drive,admin,open,next,sale,sell,cancel,book,wallet,entries,tickets,roster,schedule,pay,handoff,first,other,trip,
     advance:minutes=>{time+=minutes*minute},race:fn=>{intercept=fn}}
 }
 
@@ -363,4 +363,47 @@ test('suspending a driver invalidates the admin booking session even after reins
   await change(false)
   await captain.access('driverBusTrips',{},401)
   await post(f.gateway,{action:'loginAdmin',...f.first.credentials})
+})
+
+test('bus driver sign-in verifies the current driver password and checks the separate booking grant',async()=>{
+  const f=await fixture()
+  const {email,password}=f.first.credentials
+  const login={action:'loginAdmin',busDriver:true,email:'  '+email.toUpperCase()+'  ',password}
+  const before=await post(f.gateway,login,401)
+  assert.equal(before.reason,'bookingAccess')
+  assert.equal(before.key,undefined)
+  assert.deepEqual(await post(f.gateway,{...login,password:'invalid password'},401),
+    await post(f.gateway,{...login,email:'unknown@example.test'},401))
+  const member=await grant(f)
+  assert.equal((await f.admin('adminTeam')).bookingAccess[member.id],'active')
+  const auth=await post(f.gateway,login)
+  assert.equal(auth.staffRole,'busDriver')
+  const {trips}=await post(f.gateway,{action:'driverBusTrips',key:auth.key})
+  assert.equal(trips[0].id,f.trip.id)
+  await post(f.gateway,{action:'adminOverview',key:auth.key},401)
+  await post(f.gateway,{...login,email:'fleet@example.test',password:f.password},401)
+  await f.admin('setSuspension',{role:'driver',accountId:f.first.id,suspended:true,reason:'Test pause'})
+  assert.equal((await f.admin('adminTeam')).bookingAccess[member.id],'suspended')
+  assert.equal((await post(f.gateway,login,401)).reason,'driverSuspended')
+  assert.equal((await post(f.gateway,{...login,password:'invalid password'},401)).reason,undefined)
+  await post(f.gateway,{action:'driverBusTrips',key:auth.key},401)
+})
+
+test('a listed grant tolerates email formatting but never follows a different account ID',async()=>{
+  const f=await fixture()
+  const member=await grant(f)
+  const login={action:'loginAdmin',...f.first.credentials,busDriver:true}
+  const update=async change=>{
+    const {data,version}=await f.storage.read(true)
+    change(data.adminSecurity.staff.find(m=>m.id===member.id))
+    assert.ok(await f.storage.write(data,version))
+  }
+  await update(m=>{m.email=' '+m.email.toUpperCase()+' '})
+  const auth=await post(f.gateway,login)
+  assert.equal(auth.staffRole,'busDriver')
+  assert.equal((await f.admin('adminTeam')).bookingAccess[member.id],'active')
+  await update(m=>{m.driverAccount=secret()})
+  assert.equal((await f.admin('adminTeam')).bookingAccess[member.id],'unlinked')
+  assert.equal((await post(f.gateway,login,401)).reason,'bookingAccess')
+  await post(f.gateway,{action:'driverBusTrips',key:auth.key},401)
 })

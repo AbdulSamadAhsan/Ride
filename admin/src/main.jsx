@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
-import { ArrowRight, ArrowUpRight, ChevronDown, Eye, EyeOff, LoaderCircle, LockKeyhole, Mail, MapPin, ShieldCheck } from 'lucide-react'
+import { ArrowRight, ArrowUpRight, BusFront, ChevronDown, Eye, EyeOff, LoaderCircle, LockKeyhole, Mail, MapPin, ShieldCheck } from 'lucide-react'
 import { MapArt } from './MapArt.jsx'
 import { StaffDashboard } from './Team.jsx'
 import { Dashboard } from './Dashboard.jsx'
@@ -13,6 +13,8 @@ import './dashboard.css'
 const BusWorkspace=lazy(()=>import('./BusWorkspace.jsx'))
 
 function SignIn({start,message}) {
+  const [busDriver,setBusDriver]=useState(()=>location.hash==='#bus-driver')
+  const [denied,setDenied]=useState('')
   const [busy,setBusy]=useState(false)
   const [visible,setVisible]=useState(false)
   const [needsCode,setNeedsCode]=useState(false)
@@ -32,14 +34,25 @@ function SignIn({start,message}) {
     window.addEventListener('pagehide',clear)
     return ()=>{sequence.current++;window.removeEventListener('pagehide',clear)}
   },[])
+  function switchRole(bus) {
+    if(busy || bus===busDriver)return
+    setBusDriver(bus)
+    setNeedsCode(false)
+    setDenied('')
+    setError('')
+    setVisible(false)
+    password.current.value=''
+    history.replaceState(null,'',bus?'#bus-driver':location.pathname+location.search)
+  }
   async function submit(event) {
     event.preventDefault()
     if(busy) return
     const version=++sequence.current
     setError('')
+    setDenied('')
     setBusy(true)
     setVisible(false)
-    const attempt=loginAdmin(email.current.value.trim(),password.current.value,code.current?.value)
+    const attempt=loginAdmin(email.current.value.trim(),password.current.value,code.current?.value,busDriver)
     if(code.current)code.current.value=''
     let auth
     try {
@@ -60,9 +73,10 @@ function SignIn({start,message}) {
       if(auth) logoutAdmin(auth.key)
       if(version!==sequence.current) return
       if(password.current)password.current.value=''
-      setError((e).message)
+      setDenied(e.reason||'')
+      setError(e.message)
       setBusy(false)
-      password.current?.focus()
+      if(!e.reason)password.current?.focus()
     }
   }
   return <main className="signin">
@@ -74,18 +88,22 @@ function SignIn({start,message}) {
     <div className="login-pane">
       <a className="roam-link" href="https://roam-city-rides.vercel.app/" target="_blank" rel="noopener noreferrer">Open Roam <ArrowUpRight size={17}/></a>
       <section className="login-box">
-        <div className="shield"><ShieldCheck size={30} strokeWidth={1.9}/></div>
-        <h1>Admin sign in</h1>
-        <p>Fleet staff and authorized bus drivers can sign in here.</p>
-        <form onSubmit={submit} onChange={()=>setError('')} aria-busy={busy}>
+        <div className="shield">{busDriver?<BusFront size={30}/>:<ShieldCheck size={30} strokeWidth={1.9}/>}</div>
+        <h1>{busDriver?'Bus driver sign in':'Admin sign in'}</h1>
+        <div className="login-role" role="group" aria-label="Sign in as">
+          <button type="button" disabled={busy} aria-pressed={!busDriver} onClick={()=>switchRole(false)}>Fleet staff</button>
+          <button type="button" disabled={busy} aria-pressed={busDriver} onClick={()=>switchRole(true)}>Bus driver</button>
+        </div>
+        <p>{busDriver?'Use your Roam driver email and password to manage assigned bookings.':'Sign in with your fleet owner or team credentials.'}</p>
+        <form onSubmit={submit} onChange={()=>{setError('');setDenied('')}} aria-busy={busy}>
           <label htmlFor="email">Email address</label>
-          <div className={'login-input'+(error?' invalid':'')}>
+          <div className={'login-input'+(error&&!denied?' invalid':'')}>
             <Mail size={19} aria-hidden/>
             <input type="email" id="email" name="email" ref={email} placeholder="Enter your email address" required readOnly={busy} onChange={()=>setNeedsCode(false)}
               maxLength={254} autoComplete="username" autoCapitalize="none" spellCheck={false} aria-describedby={error?'signin-error':undefined}/>
           </div>
           <label htmlFor="password">Password</label>
-          <div className={'login-input'+(error?' invalid':'')}>
+          <div className={'login-input'+(error&&!denied?' invalid':'')}>
             <LockKeyhole size={19} aria-hidden/>
             <input type={visible?'text':'password'} id="password" name="password" ref={password} placeholder="Enter your password" required readOnly={busy}
               minLength={6} maxLength={128} autoCapitalize="none" autoComplete="current-password" spellCheck={false} aria-describedby={error?'signin-error':undefined}/>
@@ -101,6 +119,9 @@ function SignIn({start,message}) {
             </div>
           </>}
           {error?<p id="signin-error" className="form-error" role="alert">{error}</p>:message&&<p className="timeout" role="status">{message}</p>}
+          {denied==='bookingAccess'&&<a className="driver-login-link" href="https://roam-city-rides.vercel.app/#bus-driver">
+            Open the regular driver panel <ArrowUpRight size={16}/>
+          </a>}
           <button className="primary login-btn" type="submit" disabled={busy}>
             {busy?<><LoaderCircle className="spin" size={19}/> Signing in…</>:<>Sign in <ArrowRight size={20}/></>}
           </button>
