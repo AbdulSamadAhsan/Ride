@@ -1,3 +1,4 @@
+import { usePasswordVisibility } from './PasswordField.jsx'
 import {currentLanguage,tr} from './language.mjs'
 import { useEffect, useState } from 'react'
 import { ArrowLeft, ArrowRight, BusFront, ChevronRight, Eye, EyeOff, History, LockKeyhole, Mail, RefreshCw } from 'lucide-react'
@@ -13,7 +14,7 @@ export function DriverSignIn({onConnect,suggested,initialError,busPanel=false}) 
   const ur=currentLanguage()==='ur'
   const [signUp,setRegister]=useState(false)
   const register=!busPanel && signUp
-  const [showPassword,setShowPassword]=useState(false)
+  const [showPassword,setShowPassword]=usePasswordVisibility()
   const [pending,setPending]=useState()
   const [error,setError]=useState(initialError)
   const [plate,setPlate]=useState('')

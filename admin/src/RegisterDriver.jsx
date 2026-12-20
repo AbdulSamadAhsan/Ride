@@ -1,3 +1,4 @@
+import { PasswordField } from '../../src/PasswordField.jsx'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { AccessError, adminRegisterDriver } from './client.js'
 import { X } from 'lucide-react'
@@ -87,8 +88,8 @@ export function RegisterDriver({access,categories,logout,close,registered,dedica
           onInput={e=>e.currentTarget.setCustomValidity('')}/></label>
         <small id="registration-cnic-hint">Enter 13 digits with or without hyphens. Use the driver’s CNIC only with their permission.</small>
         <label>Email address<input name="email" type="email" required maxLength={254} spellCheck={false} autoCapitalize="none"/></label>
-        <label>New password<input name="password" type="password" autoComplete="new-password" required
-          minLength={6} maxLength={128} aria-describedby="registration-password-hint"/></label>
+        <PasswordField label="New password" name="password" autoComplete="new-password" required
+          minLength={6} maxLength={128} aria-describedby="registration-password-hint" disabled={busy}/>
         <small id="registration-password-hint">Use 6–128 characters. Share the sign-in details privately with the driver.</small>
       </fieldset>
       {!busOnly&&<fieldset disabled={busy}>

@@ -1,3 +1,4 @@
+import { PasswordField } from '../../src/PasswordField.jsx'
 import { useEffect, useRef, useState } from 'react'
 import { LogOut, Plus, RefreshCw } from 'lucide-react'
 import { BusDriverPassword } from './BusDriverPassword.jsx'
@@ -80,7 +81,7 @@ export function Team({access,close,logout,busesOnly=false,refreshAccounts}) {
     submitting.current=true
     setBusy(true)
     setError('')
-    form.querySelectorAll('input[type=password],input[name=code]').forEach(field=>{field.value=''})
+    form.querySelectorAll('input[data-password-field],input[name=code]').forEach(field=>{field.value=''})
     try {
       const next=await manageTeam(access,edit.id?'revokeStaff':'createStaff',{...fields,id:edit.id})
       setData(next)
@@ -138,12 +139,12 @@ export function Team({access,close,logout,busesOnly=false,refreshAccounts}) {
           {role==='busDriver'?<DriverChoice access={access} staff={data.staff} logout={logout}/>:<>
           <label>Full name<input name="name" autoComplete="off" maxLength={40} required/></label>
           <label>Staff email<input name="email" autoComplete="off" type="email" maxLength={254} required/></label>
-          <label>Staff password<input name="newPassword" type="password" autoComplete="new-password" minLength={6} maxLength={128}
-            placeholder="At least 6 characters" required/></label>
+          <PasswordField label="Staff password" name="newPassword" autoComplete="new-password" minLength={6} maxLength={128}
+            placeholder="At least 6 characters" required disabled={busy}/>
           <p>This member signs in with their own email and password. Keep your owner credentials private.</p>
           </>}
         </>}
-        <label>Your owner password<input type="password" name="password" required autoComplete="current-password" minLength={6} maxLength={128}/></label>
+        <PasswordField label="Your owner password" name="password" required autoComplete="current-password" minLength={6} maxLength={128} disabled={busy}/>
         {data.enabled&&<label>Authenticator code<input name="code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6}
           autoComplete="one-time-code" required placeholder="Fresh 6-digit code"/></label>}
         <div className="security-buttons">

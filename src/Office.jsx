@@ -1,3 +1,4 @@
+import { usePasswordVisibility } from './PasswordField.jsx'
 import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { ArrowRight, Banknote, Check, ChevronRight, ClipboardCheck, Eye, EyeOff, Landmark, LockKeyhole, LogOut, MessageSquareText, RefreshCw, Search, Wallet } from 'lucide-react'
@@ -121,7 +122,7 @@ export function Office() {
   const code=useRef(null)
   const [needsCode,setNeedsCode]=useState(false)
   const sequence=useRef(0)
-  const [visible,setVisible]=useState(false)
+  const [visible,setVisible]=usePasswordVisibility()
   const [until,setUntil]=useState(0)
   const [data,setData]=useState()
   const [section,setSection]=useState('payments')

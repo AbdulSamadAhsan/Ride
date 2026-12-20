@@ -1,3 +1,4 @@
+import { usePasswordVisibility } from './PasswordField.jsx'
 import {tr} from './language.mjs'
 import { useState } from 'react'
 import { ArrowRight, Eye, EyeOff, LockKeyhole, LogOut, Mail, Pencil, UserRound } from 'lucide-react'
@@ -13,7 +14,7 @@ export function RiderAccount({initialMode,profile,active,close,edit,viewRide}) {
   const [hasHistory]=useState(()=>!account && hasGuestHistory())
   const [link,setLink]=useState(false)
   const [name,setName]=useState()
-  const [visible,setVisible]=useState(false)
+  const [visible,setVisible]=usePasswordVisibility()
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState('')
   const displayName=name ?? (link?profile.name:'')

@@ -1,3 +1,4 @@
+import { PasswordField } from '../../src/PasswordField.jsx'
 import { useEffect, useRef, useState } from 'react'
 import { ChevronRight, Copy, KeyRound, ShieldCheck } from 'lucide-react'
 import { AccessError, securitySettings } from './client.js'
@@ -107,16 +108,10 @@ export function Security({access,logout,close}) {
             {copy&&<p role="status">{copy}</p>}
           </div>
           <p>Finish within 10 minutes. Keep a private backup of the key to restore access if you lose your device.</p>
-        </> : <label>Current password
-          <input type="password" name="password" autoComplete="current-password" minLength={6} maxLength={128} required disabled={busy}/>
-        </label>}
+        </> : <PasswordField label="Current password" name="password" autoComplete="current-password" minLength={6} maxLength={128} required disabled={busy}/>}
         {mode==='password'&&<>
-          <label>New password
-            <input type="password" name="newPassword" autoComplete="new-password" minLength={6} maxLength={128} placeholder="At least 6 characters" required disabled={busy}/>
-          </label>
-          <label>Confirm new password
-            <input type="password" name="repeat" autoComplete="new-password" minLength={6} maxLength={128} required disabled={busy}/>
-          </label>
+          <PasswordField label="New password" name="newPassword" autoComplete="new-password" minLength={6} maxLength={128} placeholder="At least 6 characters" required disabled={busy}/>
+          <PasswordField label="Confirm new password" name="repeat" autoComplete="new-password" minLength={6} maxLength={128} required disabled={busy}/>
         </>}
         {(mode==='confirm'||enabled)&&<label>Authenticator code
           <input name="code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" placeholder="Enter a fresh 6-digit code" required disabled={busy}/>

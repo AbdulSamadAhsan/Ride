@@ -1,3 +1,4 @@
+import { PasswordField } from './PasswordField.jsx'
 import { useRef, useState } from 'react'
 import { ChevronDown, Download, LockKeyhole, UnlockKeyhole } from 'lucide-react'
 import './history-access.css'
@@ -146,13 +147,9 @@ function AccessForm({ role, token, onOpen }) {
       {!saving && <label>History key file
         <input type="file" name="file" accept=".roam" required disabled={busy}/>
       </label>}
-      <label>File password
-        <input type="password" name="password" required disabled={busy} autoComplete="new-password"
+      <PasswordField label="File password" name="password" required disabled={busy} autoComplete="new-password"
           minLength={saving ? 12 : 1} maxLength={256} placeholder={saving ? 'At least 12 characters' : 'Enter your file password'}/>
-      </label>
-      {saving && <label>Confirm password
-        <input type="password" name="confirm" required disabled={busy} autoComplete="new-password" maxLength={256}/>
-      </label>}
+      {saving && <PasswordField label="Confirm password" name="confirm" required disabled={busy} autoComplete="new-password" maxLength={256}/>}
       {error && <p className="error" role="alert">{error}</p>}
       <button className="primary" disabled={busy}>
         {saving ? <Download size={17} aria-hidden/> : <UnlockKeyhole size={17} aria-hidden/>}
@@ -207,8 +204,8 @@ export function LegacyDriverKey({onChange}) {
       </>:<>
         <p>Only for drivers moving to another device with a previously saved .roam file. Your file password stays on this device.</p>
         <label>Driver history file<input type="file" ref={file} accept=".roam" disabled={busy}/></label>
-        <label>File password<input ref={password} type="password" autoComplete="off" maxLength={256} disabled={busy}
-          onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();void open()}}}/></label>
+        <PasswordField label="File password" ref={password} autoComplete="off" maxLength={256} disabled={busy}
+          onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();void open()}}}/>
         <button type="button" className="secondary" disabled={busy} onClick={open}>{busy?'Opening…':'Open history file'}</button>
         {error&&<p className="error" role="alert">{error}</p>}
       </>}

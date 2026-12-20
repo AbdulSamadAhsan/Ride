@@ -1,3 +1,4 @@
+import { PasswordField } from '../../src/PasswordField.jsx'
 import { useEffect, useRef, useState } from 'react'
 import { BusFront, KeyRound } from 'lucide-react'
 import { AccessError, securitySettings } from './client.js'
@@ -59,18 +60,12 @@ export function BusDriverPassword({account,access,logout,close,changed}) {
         <button className="secondary" onClick={()=>{setError('');setRetry(n=>n+1)}}>Retry</button>:
         <p role="status">Checking security settings…</p>:
         <form autoComplete="off" onSubmit={submit} aria-busy={busy} onChange={()=>setError('')}>
-          <label>New driver password
-            <input type="password" name="newPassword" minLength={6} maxLength={128} required
+          <PasswordField label="New driver password" name="newPassword" minLength={6} maxLength={128} required
               readOnly={busy} autoComplete="new-password" placeholder="At least 6 characters"/>
-          </label>
-          <label>Confirm driver password
-            <input type="password" name="confirm" minLength={6} maxLength={128} required
+          <PasswordField label="Confirm driver password" name="confirm" minLength={6} maxLength={128} required
               readOnly={busy} autoComplete="new-password"/>
-          </label>
-          <label>Your owner password
-            <input type="password" name="password" minLength={6} maxLength={128} required
+          <PasswordField label="Your owner password" name="password" minLength={6} maxLength={128} required
               readOnly={busy} autoComplete="current-password"/>
-          </label>
           {enabled&&<label>Authenticator code
             <input name="code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code"
               required readOnly={busy} placeholder="Fresh 6-digit code"/>

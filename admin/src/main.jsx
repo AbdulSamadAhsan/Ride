@@ -1,3 +1,4 @@
+import { usePasswordVisibility } from '../../src/PasswordField.jsx'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
@@ -16,7 +17,7 @@ function SignIn({start,message}) {
   const [busDriver,setBusDriver]=useState(()=>location.hash==='#bus-driver')
   const [denied,setDenied]=useState('')
   const [busy,setBusy]=useState(false)
-  const [visible,setVisible]=useState(false)
+  const [visible,setVisible]=usePasswordVisibility()
   const [needsCode,setNeedsCode]=useState(false)
   const code=useRef(null)
   const [error,setError]=useState('')
