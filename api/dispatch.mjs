@@ -1273,8 +1273,6 @@ export function makeDispatch({read:load, write:save, bindDues, enqueue, accounts
           rides.find(assignedToMe)
         const shift=isDriver && driverShift(snapshot,identity,time)
         const deliveryDuty=isDriver && onDelivery(snapshot,owner)
-        if(deliveryDuty && ['accept','counterFare','acceptNext'].includes(action))
-          return fail('Finish your grocery delivery before accepting another ride.',409)
         const busDuty=isDriver && onBusDuty(snapshot,owner,driver?.plate)
         const busVehicleBusy=busDuty && !onBusDuty(snapshot,owner)
         if(busDuty && ['accept','counterFare','acceptNext'].includes(action))
@@ -1298,7 +1296,7 @@ export function makeDispatch({read:load, write:save, bindDues, enqueue, accounts
           continue
         }
         if (action==='presence') {
-          if(busDuty || deliveryDuty)return reply({ok:true})
+          if(busDuty)return reply({ok:true})
           const book=snapshot.office??={payments:[],cases:[]}
           // A delayed GPS check-in from before assignment must not restore
           // customer visibility after the trip without a fresh opt-in.
@@ -1328,7 +1326,7 @@ export function makeDispatch({read:load, write:save, bindDues, enqueue, accounts
           const browseNext=body.includeNext===true && !identity.suspended && current?.status==='riding' &&
             body.previousId===current.id && !queued && !body.countOnly && !body.tripOnly
           const dues=duesStatus(snapshot.office,owner)
-          const eligible = dues?.paused || deliveryDuty || busDuty || (current && !browseNext) || body.tripOnly===true || offline ? [] : rides.filter(r=>{
+          const eligible = dues?.paused || busDuty || (current && !browseNext) || body.tripOnly===true || offline ? [] : rides.filter(r=>{
             if(reservedNext(r,time) || (browseNext && !nextEligible(current,r,time)))return false
             if(pendingOffer(r,time))return canReceiveOffer(snapshot,r,owner,driver,time)
             return r.status === 'searching' && r.plan.vehicle === vehicle && !r.rejectedBy?.includes(owner)

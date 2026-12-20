@@ -262,7 +262,7 @@ export function useDriver(driverMode, riderRide, onChange) {
   const busOnly=session?.driver.busOnly===true
   const [progress,setProgress]=useState(()=>readProgress(session?.token))
   const [syncing,setSyncing]=useState(false)
-  const [deliveryCount,setDeliveryCount]=useState(0)
+  const [deliveryStatus,setDeliveryStatus]=useState(null)
   const [busDuty,setBusDuty]=useState(false)
   const [duesStatus,setDuesStatus]=useState()
   const [offline,setOffline]=useState(()=>!!session && !busOnly && isOffline(session.token))
@@ -345,7 +345,7 @@ export function useDriver(driverMode, riderRide, onChange) {
     try {signOut(session?.key)} catch { /* A private browser may disable storage. */ }
     setOffers([])
     setBusDuty(false)
-    setDeliveryCount(0)
+    setDeliveryStatus(null)
     setDuesStatus(undefined)
     setSession(null)
     setNextFor(undefined)
@@ -449,8 +449,8 @@ export function useDriver(driverMode, riderRide, onChange) {
         // for a confirmed settlement, even while no new offers are allowed.
         setDuesStatus(result.duesStatus)
         if(result.duesStatus?.paused && !result.queuedRide)setNextFor(undefined)
-        setDeliveryCount(result.deliveryCount??0)
-        setBusDuty(result.deliveryDuty?'delivery':result.busVehicleBusy ? 'vehicle' : result.busDuty===true)
+        setDeliveryStatus(result.deliveryDuty?'Active':result.deliveryCount?'Assigned':null)
+        setBusDuty(result.busVehicleBusy ? 'vehicle' : result.busDuty===true)
         const serverOffline=result.online===false
         if (!result.ride && !tripId && result.online!=null && offline!==serverOffline) {
           // Another device can stop the shift while this browser is asleep.
@@ -785,7 +785,7 @@ export function useDriver(driverMode, riderRide, onChange) {
     if(kind!=='review')onChange(ride)
     if(duesStatus && ride.fare?.paidAt && kind!=='review')refresh()
   }
-  return {profile,trip,deliveryCount,duesStatus,progress,syncing,saveProgress,discardProgress,busDuty,otherBooking,selectCompanion,queuedRide,nextOpen,toggleNext,tools,offers:sortedOffers(offers,tools.data.destination),badgeCount:session && !offline ? badgeCount : 0,rideBell,loading,pending,notice,connectionError,signInError,email:session?.email,act,offline,toggleAvailability,logout,signingOut,connect,changeCategory,updateProfile,refresh,signal,share,chat:{send,onOpenChange:setChatOpen},
+  return {profile,trip,deliveryStatus,duesStatus,progress,syncing,saveProgress,discardProgress,busDuty,otherBooking,selectCompanion,queuedRide,nextOpen,toggleNext,tools,offers:sortedOffers(offers,tools.data.destination),badgeCount:session && !offline ? badgeCount : 0,rideBell,loading,pending,notice,connectionError,signInError,email:session?.email,act,offline,toggleAvailability,logout,signingOut,connect,changeCategory,updateProfile,refresh,signal,share,chat:{send,onOpenChange:setChatOpen},
     auth:session && {token:session.token,key:session.key},availabilityError,checkout,dismiss:()=>setCheckout(undefined),onPaid,vehicleRequest}
 }
 
@@ -862,7 +862,7 @@ export function Driver({account, riding, suggested, busPanel=false}) {
             <div>{profile.plate} · {vehicle.title}</div>
             <AccountRating driver={auth} paused={history || !!checkout}/>
             <span className={'dr-connection' + (offline || (paused && !trip) ? ' dr-paused' : loading || connectionError ? ' dr-waiting' : '')}>
-              {busDuty==='delivery' ? 'On delivery' : busDuty==='vehicle' ? 'Vehicle in use' : busDuty ? 'On bus duty' : offline ? 'Offline' : loading ? 'Connecting' : connectionError ? 'Reconnecting' : trip ? 'On a ride' : paused ? tr('Requests paused') : 'Online'}
+              {busDuty==='vehicle' ? 'Vehicle in use' : busDuty ? 'On bus duty' : offline ? 'Offline' : loading ? 'Connecting' : connectionError ? 'Reconnecting' : trip ? 'On a ride' : paused ? tr('Requests paused') : 'Online'}
             </span>
           </div>
           <VehicleButton disabled={!!trip || loading || pending} open={()=>setShowVehicles(true)}/>
@@ -878,7 +878,7 @@ export function Driver({account, riding, suggested, busPanel=false}) {
           </div>
           {trip && <p className="dr-profile-locked">Finish this ride before switching vehicles, editing your profile, going offline or signing out.</p>}
           {auth && <DriverFunds key={'funds-'+auth.token} auth={auth} fundsRef={fundsRef} refreshKey={[trip?.id,checkout?.id,checkout?.fare?.paidAt,history,duesStatus?.limitCents,duesStatus?.balanceCents,paused].join('/')}/>}
-          {auth && <Deliveries key={'deliveries-'+auth.token} auth={auth} refresh={refresh} count={account.deliveryCount}/>}
+          {auth && <Deliveries key={'deliveries-'+auth.token} auth={auth} refresh={refresh} status={account.deliveryStatus} riding={!!trip}/>}
           {auth && <BusDriver key={'bus-'+auth.token} auth={auth} active={busDuty===true} onChange={refresh}/>}
           {auth && <DriverShifts key={'shifts-'+auth.token} auth={auth}/>}
           {auth && <DriverRewards key={'rewards-'+auth.token} auth={auth} onOpenWallet={()=>fundsRef.current?.openWallet()}
@@ -928,8 +928,8 @@ export function Driver({account, riding, suggested, busPanel=false}) {
             {trip ? <RequestCard key={offerKey(trip)} ride={trip} savedUpdates={savedUpdates} pending={pending || !!account.progress} act={act} chat={account.chat} auth={auth ?? undefined} refresh={refresh}/>
             : busDuty ? <div className="dr-empty">
               <span><MapPinned size={30}/></span>
-              <h3>{busDuty==='delivery'?'On grocery delivery':busDuty==='vehicle'?'Vehicle in use':'On bus duty'}</h3>
-              <p>{busDuty==='delivery'?'Open Grocery deliveries to update this order. Ride requests resume after the delivery.':busDuty==='vehicle'
+              <h3>{busDuty==='vehicle'?'Vehicle in use':'On bus duty'}</h3>
+              <p>{busDuty==='vehicle'
                 ? 'Your plate is in use on a bus trip. Switch vehicles or wait until that trip ends to receive requests.'
                 : 'Open Bus departures to check tickets and update stops. Regular ride requests are paused until the bus journey ends.'}</p>
             </div>

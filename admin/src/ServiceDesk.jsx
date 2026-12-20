@@ -81,7 +81,7 @@ function Operations({o,feed}) {
       o.status==='transporting'?<button className="svc-btn" disabled={feed.busy} onClick={()=>move('complete')}>Complete transport</button>:
       o.drivers?.length?<form className="svc" onSubmit={submit('assign')}>
         <label>Delivery driver<select name="driverId" required defaultValue=""><option value="">Choose driver</option>
-          {o.drivers.map(d=><option key={d.id} value={d.id}>{d.name} · {d.plate}</option>)}
+          {o.drivers.map(d=><option key={d.id} value={d.id}>{d.name} · {d.plate}{d.onRide?' · On a ride':''}</option>)}
         </select></label>
         <button className="svc-btn" disabled={feed.busy}>{o.status==='assigned'?'Reassign driver':'Assign driver'}</button>
       </form>:o.drivers?<p>No eligible ride drivers. Refresh after a driver is available.</p>:null}

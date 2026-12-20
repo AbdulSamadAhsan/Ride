@@ -137,3 +137,86 @@ test('stock changes leave other carts valid, price edits require review and a re
   assert.equal(state().office.groceryProducts[0].stock,3)
   await post(api,{...auth,action:'startBusTrip',id:trip.id,revision:1})
 })
+
+async function combinedJobs() {
+  const {api,admin,customer}=await fixture()
+  const driver={name:'Amir',car:'White sedan',plate:'TEST-490',vehicle:0}
+  const {key,token}=await post(api,{action:'registerDriver',driver,email:'amir@example.test',password:id(),cnic:'12345-1234567-1'})
+  const drive=(action,fields={},expected)=>post(api,{action,key,token,...fields},expected)
+  const list=()=>drive('list',{sessionAvailability:true,expectedPlate:driver.plate,vehicle:0})
+  const ref=id(),item=id()
+  await admin('saveGroceryShop',{address:'Saddar store',enabled:true,fee:5000,revision:0})
+  await admin('saveGroceryProduct',{id:item,category:'Fruit',name:'Apples',unit:'1 kg',price:25000,stock:5,enabled:true,revision:0})
+  await customer('orderService',{id:ref,...contact,items:[{id:item,quantity:1,revision:1}],total:30000,shopRevision:1})
+  const order=async()=> (await customer('riderServices')).orders[0]
+  const assignDelivery=async riding=>{
+    const {orders:[{drivers}]}=await admin('adminServices')
+    assert.equal(!!drivers[0].onRide,riding)
+    await admin('manageService',{id:ref,step:'assign',revision:1,driverId:drivers[0].id})
+  }
+  const delivery=(step,revision,extra={})=>drive('deliveryStep',{kind:'grocery',id:ref,revision,step,...extra})
+  const rider=id()+id()
+  await list()
+  const {ride}=await post(api,{action:'create',token:rider,plan:{pickup:{name:'Park',lat:31.77,lon:74.41},
+    dropoff:{name:'Library',lat:31.80,lon:74.40},when:null,riders:1,vehicle:0}})
+  const rideStep=action=>drive(action,{id:ride.id})
+  const start=async()=>{
+    assert.ok((await list()).rides.some(r=>r.id===ride.id))
+    await rideStep('accept')
+    await rideStep('arrive')
+    await rideStep('start')
+  }
+  const finish=async()=>{
+    const {otp}=await post(api,{action:'endOtp',token:rider,id:ride.id})
+    await drive('finish',{id:ride.id,otp})
+    const {ride:receipt}=await drive('collect',{id:ride.id,method:'cash'})
+    assert.ok(receipt.fare.paidAt)
+    assert.equal(receipt.fare.totalCents,ride.quoteCents)
+  }
+  return {start,finish,delivery,assignDelivery,order,list,admin,ride,rideStep}
+}
+
+test('a driver can accept a grocery order mid-ride and collect its cash without changing the ride',async()=>{
+  const f=await combinedJobs()
+  await f.start()
+  await f.assignDelivery(true)
+  await f.delivery('accept',2)
+  const active=await f.list()
+  assert.equal(active.deliveryDuty,true)
+  assert.equal(active.ride.status,'riding')
+  assert.equal(active.ride.id,f.ride.id)
+  assert.equal(active.busDuty,undefined)
+  await f.delivery('pickup',3)
+  await f.delivery('deliver',4,{cash:30000})
+  assert.equal((await f.list()).ride.status,'riding')
+  await f.finish()
+  assert.equal((await f.order()).cash,30000)
+})
+
+test('a driver delivering groceries still receives ride requests and can finish the ride first',async()=>{
+  const f=await combinedJobs()
+  await f.assignDelivery(false)
+  await f.delivery('accept',2)
+  await f.delivery('pickup',3)
+  const {rides}=await f.admin('adminLiveRides')
+  assert.equal(rides.find(r=>r.id===f.ride.id).eligible.length,1)
+  await f.start()
+  await f.finish()
+  assert.equal((await f.list()).deliveryDuty,true)
+  assert.equal((await f.order()).status,'delivering')
+  await f.delivery('deliver',4,{cash:30000})
+  assert.equal((await f.order()).status,'delivered')
+  assert.equal((await f.list()).deliveryDuty,undefined)
+})
+
+test('concurrent acceptances keep both jobs and returning a delivery leaves the ride assigned',async()=>{
+  const f=await combinedJobs()
+  await f.assignDelivery(false)
+  await f.list()
+  await Promise.all([f.rideStep('accept'),f.delivery('accept',2)])
+  assert.equal((await f.order()).status,'collecting')
+  assert.equal((await f.list()).ride.id,f.ride.id)
+  await f.delivery('pass',3)
+  assert.equal((await f.order()).status,'ready')
+  assert.equal((await f.list()).ride.status,'accepted')
+})

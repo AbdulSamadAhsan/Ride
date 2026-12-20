@@ -6,8 +6,7 @@ import {riderBookingError,changingDriver} from './fleet-guard.mjs'
 import {isLiveRide} from './customer.mjs'
 import {duesPaused} from './dues.mjs'
 import {isDriverBlocked} from './driver-safety.mjs'
-import {onBusDuty,pauseOffers} from './live-dispatch.mjs'
-import {reservedNext} from './next-ride.mjs'
+import {onBusDuty} from './live-dispatch.mjs'
 
 const admin=['adminServices','saveGroceryShop','saveGroceryProduct','manageService']
 const driver=['driverDeliveries','deliveryStep']
@@ -26,10 +25,10 @@ const items=office=>office.groceryProducts??[]
 const requests=office=>office.serviceOrders??[]
 const shop=office=>office.groceryShop??{revision:0,enabled:false,fee:0,address:''}
 const blocks=(office,o,owner)=>isDriverBlocked(office,{historyOwner:o.profile},owner)
+// A delivery can overlap a ride, but never another delivery or bus duty.
 function available(snapshot,owner,time,except) {
   return !changingDriver(snapshot,owner,time) && !duesPaused(snapshot.office,owner) && !onBusDuty(snapshot,owner) &&
-    !requests(snapshot.office).some(o=>o!==except && o.driverHash===owner && !terminal(o)) &&
-    !snapshot.rides.some(r=>(r.driverHash===owner && isLiveRide(r,time)) || reservedNext(r,time)?.owner===owner)
+    !requests(snapshot.office).some(o=>o!==except && o.driverHash===owner && !terminal(o))
 }
 
 function catalog(office) {
@@ -40,13 +39,15 @@ function view(snapshot,role,identity,time,kind,drivers) {
   const office=snapshot.office??{}
   if(role==='public')return catalog(office)
   const orders=[]
+  const riding=role==='admin' && kind==='grocery'
+    ? new Set(snapshot.rides.filter(r=>r.driverHash && isLiveRide(r,time)).map(r=>r.driverHash)) : null
   for(const o of requests(office)) {
     if(o.kind!==kind || (role==='rider' && o.profile!==identity.profile) ||
       (role==='driver' && o.driverHash!==identity.owner))continue
     const {driverHash,profile,driverId,...data}=o
     if(role==='admin' && kind==='grocery' && ['ready','assigned'].includes(o.status))
       data.drivers=drivers.filter(d=>!d.busOnly && !onBusDuty(snapshot,d.owner,d.plate) && !blocks(office,o,d.owner) && available(snapshot,d.owner,time,o))
-        .map(({id,name,plate})=>({id,name,plate}))
+        .map(({id,name,plate,owner})=>({id,name,plate,...(riding.has(owner)&&{onRide:true})}))
     if(role==='driver' && (o.status==='assigned'||terminal(o))) {
       delete data.phone
       delete data.name
@@ -199,8 +200,7 @@ function update(snapshot,role,identity,drivers,b,time) {
     o.status='ready'
   } else if(grocery && role==='driver' && step==='accept' && old==='assigned') {
     if(!available(snapshot,identity.owner,time,o) || onBusDuty(snapshot,identity.owner,identity.driver.plate) ||
-      blocks(office,o,identity.owner))return reject('Delivery unavailable. Check active trips and account status.',409)
-    pauseOffers(snapshot,identity.owner)
+      blocks(office,o,identity.owner))return reject('Delivery unavailable. Check other deliveries, bus duty and account status.',409)
     Object.assign(o,{status:'collecting',plate:identity.driver.plate,courier:identity.driver.name})
   } else if(grocery && role==='driver' && step==='pickup' && old==='collecting') {
     o.status='delivering'

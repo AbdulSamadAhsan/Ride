@@ -147,7 +147,7 @@ export function RiderServices({kind,account,signIn,close,history}) {
   </Modal>
 }
 
-function DeliveryList({auth,refresh,close}) {
+function DeliveryList({auth,refresh,close,riding}) {
   const feed=useOrders(body=>dispatch({...body,...auth,kind:'grocery'}),'driverDeliveries')
   const [confirm,setConfirm]=useState('')
   async function step(o,step) {
@@ -160,6 +160,7 @@ function DeliveryList({auth,refresh,close}) {
   return <Modal title="Grocery deliveries" close={close}>
     <div className="svc">
       <div className="svc-row"><strong>Assigned to you</strong><RefreshOrders feed={feed}/></div>
+      {riding&&<p className="svc-info">Your ride stays active. Close this panel to return to the ride. Collect each payment separately.</p>}
       <FeedStatus feed={feed}/>
       {feed.data?.orders.length===0&&<p className="svc-info">No deliveries assigned. New assignments will appear here.</p>}
       {feed.data?.orders.map(o=><OrderCard key={o.id} o={o}>
@@ -175,10 +176,10 @@ function DeliveryList({auth,refresh,close}) {
     </div>
   </Modal>
 }
-export function Deliveries({auth,refresh,count}) {
+export function Deliveries({auth,refresh,status,riding}) {
   const [open,setOpen]=useState(false)
   return <>
-    <button className="svc-delivery" onClick={()=>setOpen(true)} aria-haspopup="dialog"><Truck size={19}/> Grocery deliveries {!!count&&<b>{count}</b>}<ArrowRight size={16}/></button>
-    {open&&<DeliveryList auth={auth} refresh={refresh} close={()=>setOpen(false)}/>}
+    <button className="svc-delivery" onClick={()=>setOpen(true)} aria-haspopup="dialog"><Truck size={19}/> Grocery deliveries {status&&<b>{status}</b>}<ArrowRight size={16}/></button>
+    {open&&<DeliveryList auth={auth} riding={riding} refresh={refresh} close={()=>setOpen(false)}/>}
   </>
 }
