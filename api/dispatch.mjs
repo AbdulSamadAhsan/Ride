@@ -13,10 +13,11 @@ import {driverIncidentActions,adminIncidentActions,handleIncidents} from '../sha
 import {shiftActions,handleShifts} from '../shared/shifts.mjs'
 import {driverRewardActions,adminRewardActions,handleDriverRewards} from '../shared/driver-rewards.mjs'
 import {dispatchQueue,makeEnqueue,nextDispatchAt} from '../shared/dispatch-wake.mjs'
+import {handleServices,serviceActions} from '../shared/service-orders.mjs'
 import {busActions,busPlateTaken,handleBus,expireBuses} from '../shared/bus.mjs'
 import {nearbyDrivers} from '../shared/nearby-drivers.mjs'
 import {duesPaused,duesStatus,refreshDues} from '../shared/dues.mjs'
-import {withdrawDuesOffers,sessionId,onBusDuty,liveActions,manageDispatch,updateOnline,driverShift,setAvailability,pendingOffer,canReceiveOffer,releaseInvalidOffers,startAssignment,proposedRide,refreshPresence} from '../shared/live-dispatch.mjs'
+import {withdrawDuesOffers,sessionId,onBusDuty,onDelivery,liveActions,manageDispatch,updateOnline,driverShift,setAvailability,pendingOffer,canReceiveOffer,releaseInvalidOffers,startAssignment,proposedRide,refreshPresence} from '../shared/live-dispatch.mjs'
 import {schedulePickup,repeatView,cancelRepeat,dueRepeats,advanceRepeats} from '../shared/repeat-bookings.mjs'
 import { editRoute, clearRouteRequest, routeView, riderRouteActions } from '../shared/route-change.mjs'
 import { audit } from '../shared/audit.mjs'
@@ -894,6 +895,10 @@ export function makeDispatch({read:load, write:save, bindDues, enqueue, accounts
       try {return await handleShifts({body,request,accounts,read,write:commit,now,fail,reply})}
       catch {return fail('Shift scheduling is unavailable. Refresh your schedule before retrying.',503)}
     }
+    if(serviceActions.includes(action)) {
+      try {return await handleServices({body,request,accounts,read,write:commit,now,fail,reply})}
+      catch {return fail('Service unavailable. Refresh your requests before trying again.',503)}
+    }
     if(busActions.includes(action)) {
       try {return await handleBus({body,request,accounts,read,write:commit,now,fail,reply,matchingRides})}
       catch {return fail('Bus service unavailable. Refresh your trips before retrying.',503)}
@@ -1267,6 +1272,9 @@ export function makeDispatch({read:load, write:save, bindDues, enqueue, accounts
         const current = (action==='list' && body.previousId && rides.find(r=>r.id===body.previousId && assignedToMe(r))) ||
           rides.find(assignedToMe)
         const shift=isDriver && driverShift(snapshot,identity,time)
+        const deliveryDuty=isDriver && onDelivery(snapshot,owner)
+        if(deliveryDuty && ['accept','counterFare','acceptNext'].includes(action))
+          return fail('Finish your grocery delivery before accepting another ride.',409)
         const busDuty=isDriver && onBusDuty(snapshot,owner,driver?.plate)
         const busVehicleBusy=busDuty && !onBusDuty(snapshot,owner)
         if(busDuty && ['accept','counterFare','acceptNext'].includes(action))
@@ -1290,7 +1298,7 @@ export function makeDispatch({read:load, write:save, bindDues, enqueue, accounts
           continue
         }
         if (action==='presence') {
-          if(busDuty)return reply({ok:true})
+          if(busDuty || deliveryDuty)return reply({ok:true})
           const book=snapshot.office??={payments:[],cases:[]}
           // A delayed GPS check-in from before assignment must not restore
           // customer visibility after the trip without a fresh opt-in.
@@ -1320,7 +1328,7 @@ export function makeDispatch({read:load, write:save, bindDues, enqueue, accounts
           const browseNext=body.includeNext===true && !identity.suspended && current?.status==='riding' &&
             body.previousId===current.id && !queued && !body.countOnly && !body.tripOnly
           const dues=duesStatus(snapshot.office,owner)
-          const eligible = dues?.paused || busDuty || (current && !browseNext) || body.tripOnly===true || offline ? [] : rides.filter(r=>{
+          const eligible = dues?.paused || deliveryDuty || busDuty || (current && !browseNext) || body.tripOnly===true || offline ? [] : rides.filter(r=>{
             if(reservedNext(r,time) || (browseNext && !nextEligible(current,r,time)))return false
             if(pendingOffer(r,time))return canReceiveOffer(snapshot,r,owner,driver,time)
             return r.status === 'searching' && r.plan.vehicle === vehicle && !r.rejectedBy?.includes(owner)
@@ -1360,6 +1368,9 @@ export function makeDispatch({read:load, write:save, bindDues, enqueue, accounts
             ...(inbox.length && {now:sentAt}),
             ...(body.countOnly===true && {offerCount:eligible.length}),
             ...(body.sessionAvailability===true && {online:!!current || (!offline && (!body.tripOnly || !!shift))}),
+            ...(snapshot.office?.serviceOrders?.length && {deliveryCount:snapshot.office.serviceOrders.filter(o=>
+              o.driverHash===owner && ['assigned','collecting','delivering'].includes(o.status)).length}),
+            ...(deliveryDuty && {deliveryDuty:true}),
             ...(busDuty && {busDuty:true,...(busVehicleBusy && {busVehicleBusy:true})}),
             ride: current && driverView(current,time),
             ...(peer && peer.driverHash===owner && ongoing(peer.status) && {poolRide:driverView(peer,time)}),

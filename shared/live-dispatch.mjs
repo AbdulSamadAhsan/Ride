@@ -89,7 +89,7 @@ export function refreshPresence(snapshot,directory,time) {
     if(!current || time-row.at>=90000)return false
     const {owner,driver,sessions}=current
     if(driver.vehicle!==row.vehicle || (row.plate && driver.plate!==row.plate) ||
-       onBusDuty(snapshot,owner,driver.plate))return false
+       (onDelivery(snapshot,owner) || onBusDuty(snapshot,owner,driver.plate)))return false
     if(onlineFor(snapshot,owner,driver,sessions,time))return true
     // A legacy inbox can briefly close and reopen during a valid opt-in.
     // Drop its old position without changing its matching preferences.
@@ -164,6 +164,11 @@ export function pendingOffer(ride,time) {
     && offer.routeVersion===(ride.routeVersion??0) ? offer : undefined
 }
 
+export function onDelivery(snapshot,owner) {
+  return snapshot.office?.serviceOrders?.some(o=>o.driverHash===owner &&
+    (o.status==='collecting'||o.status==='delivering'))??false
+}
+
 // A bus run temporarily occupies its assigned driver, without discarding
 // their explicit shift preference when they reach the final stop.
 export function onBusDuty(snapshot,owner,plate) {
@@ -173,7 +178,7 @@ export function onBusDuty(snapshot,owner,plate) {
 }
 
 export function canAssign(snapshot,ride,owner,driver,time) {
-  if(changingDriver(snapshot,owner,time) || onBusDuty(snapshot,owner,driver?.plate))return false
+  if(changingDriver(snapshot,owner,time) || onDelivery(snapshot,owner) || onBusDuty(snapshot,owner,driver?.plate))return false
   if(!allowed(ride.status) || !isLiveRide(ride,time) || reservedNext(ride,time) || !poolEligible(snapshot,ride,owner,time) || ride.driverHash===owner ||
     ride.plan.vehicle!==driver?.vehicle || ride.rejectedBy?.includes(owner) ||
     ride.previousDrivers?.some(d=>d.driverHash===owner) || airportRestricted(ride.plan,ride.category))return false
@@ -243,7 +248,7 @@ export function driverInventory(snapshot,accounts,time) {
   }
   const drivers=[]
   for(const {owner,driverId,driver,sessions} of accounts) {
-    if(busy.has(owner) || duesPaused(snapshot.office,owner) || onBusDuty(snapshot,owner,driver.plate))continue
+    if(busy.has(owner) || duesPaused(snapshot.office,owner) || onDelivery(snapshot,owner) || onBusDuty(snapshot,owner,driver.plate))continue
     const valid=new Set(sessions.map(sessionId))
     const matches=leases.filter(row=>row.owner===owner && valid.has(row.session) &&
       row.plate===driver.plate && row.vehicle===driver.vehicle)

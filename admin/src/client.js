@@ -294,3 +294,5 @@ export async function liveBuses(key) {
     throw new Error('Couldn’t verify bus locations. Refresh the map.')
   return result
 }
+
+export const serviceRequest=body=>request(body)

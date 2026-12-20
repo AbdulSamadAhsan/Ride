@@ -177,3 +177,17 @@ If you owe more than the fleet limit, new requests and assignments pause. You ca
 - The [backup and recovery guide](scripts/backup/README.md) covers encrypted Blob capture, verification, local recovery and a sample daily schedule. Set up a durable private backup host before enabling recurring capture. PostgreSQL installations need their own database backups plus private document storage.
 - SMS verification, reset email delivery, payment processing and automated bank transfers have no live provider configured. Use verified manual payment records. The web app is installable on supported phones. Native Android and iOS binaries are separate work.
 - Shared trips, negotiated fares and deliveries have fixed routes. Rentals permit driver-approved route edits within the reserved duration. Repeat schedules and passenger splits use separate regular bookings.
+
+## Grocery orders and delivery
+
+- In [Admin → Groceries](https://roam-fleet-admin.vercel.app/#groceries), open **Store**. Set the store pickup address and delivery fee in rupees. Add products with a category, pack size, price and stock. Check **Accept catalog orders and custom lists** and save the settings when the store is ready. The store starts closed.
+- Choose **Groceries** on the homepage. Sign in and use **Shop** to build a cart or **Custom list** to request a quote. Enter the delivery address and contact number. Catalog orders reserve stock at checkout. Custom lists require an admin quote and customer approval under **My orders** before assignment.
+- The owner assigns an eligible ride driver in **Active**. Open **Driver → Grocery deliveries** to accept or return an assignment. Acceptance pauses ride requests. Collect the groceries, mark pickup, then confirm handover and collect the full order total in cash. The driver and fleet settle cash separately. No automatic wallet or commission entries are made.
+- Riders may cancel until driver acceptance. Before pickup the owner can release the driver or cancel the order. After pickup, record a return only once the store has all items back and no payment was collected. A cancellation or confirmed return restores catalog stock.
+
+## Scheduled ambulance transport
+
+- For emergencies call local emergency services immediately. The **Ambulance** screen links to Rescue 1122 where available in Pakistan. Roam cannot send emergency responders.
+- For a scheduled non-emergency transfer, sign in and enter pickup and destination addresses, a future date and time in PKT, and a contact number. Avoid entering medical records. Review the quote in **My bookings** and pay the provider directly.
+- In [Admin → Ambulance](https://roam-fleet-admin.vercel.app/#ambulance), quote the transfer. Once the rider accepts, verify the booking directly with the provider and confirm the vehicle, plate and phone number. The rider can see the confirmation and call the provider. The owner records pickup and completion. Coordinate changes and cancellations directly with the provider as well.
+- Check open requests and history from either service on the homepage or in **My rides**. Active request lists refresh every 15 seconds while visible. No SMS, payment gateway or provider dispatch integration is required.

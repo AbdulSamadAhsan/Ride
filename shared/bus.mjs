@@ -14,7 +14,7 @@ import {isLiveRide} from './customer.mjs'
 import {isDriverBlocked,label} from './driver-safety.mjs'
 import {plateId} from './garage.mjs'
 import {changingDriver,riderBookingError} from './fleet-guard.mjs'
-import {pauseOffers} from './live-dispatch.mjs'
+import {onDelivery,pauseOffers} from './live-dispatch.mjs'
 import {reservedNext} from './next-ride.mjs'
 
 const minute=60000
@@ -177,7 +177,7 @@ function replacements(snapshot,trips,drivers,time) {
     if(!duties.has(trip.driverHash))duties.set(trip.driverHash,[])
     duties.get(trip.driverHash).push(trip)
   }
-  const pool=drivers.filter(d=>!busy.has(d.owner) && !changingDriver(snapshot,d.owner,time))
+  const pool=drivers.filter(d=>!onDelivery(snapshot,d.owner) && !busy.has(d.owner) && !changingDriver(snapshot,d.owner,time))
   return trip=>{
     if(!published(trip) || plates.has(plateId(trip.plate)))return []
     const passengers=trip.tickets.filter(t=>!t.walkIn && (t.status==='booked'||t.status==='boarded'))
@@ -618,7 +618,7 @@ function change(snapshot,trips,buses,body,role,identity,time,available) {
   // versioned queue, even if the other service just won a concurrent write.
   const occupiesBus=(owner,driver)=>owner===trip.driverHash ||
     (driver?.plate && plateId(driver.plate)===plateId(trip.plate))
-  const otherDuty=()=>trips.some(t=>t!==trip && running(t) && sameDuty(t,trip)) ||
+  const otherDuty=()=>onDelivery(snapshot,trip.driverHash) || trips.some(t=>t!==trip && running(t) && sameDuty(t,trip)) ||
     snapshot.rides.some(r=>{
       const next=reservedNext(r,time)
       return (r.driverHash && isLiveRide(r,time) && occupiesBus(r.driverHash,r.driver)) ||

@@ -21,6 +21,7 @@ import { FollowTrip } from './FollowTrip.jsx'
 import { Office } from './Office.jsx'
 import { Emergency } from './Emergency.jsx'
 import { canShareTrip, ShareTripButton } from './TripSafety.jsx'
+import { RiderServices,ServiceLinks } from './RoamServices.jsx'
 import { BookingKind,bookingHint } from './BookingKind.jsx'
 import {checkoutDraft,receiptBooking,retryBooking} from './booking-retry.mjs'
 import { PoolJoin } from './Carpool.jsx'
@@ -58,7 +59,7 @@ function routeError(plan) {
 // Keep both driver views in the same session and preserve any active rider trip.
 const driverRoute=()=>['#driver','#bus-driver'].includes(location.hash) ? location.hash : ''
 
-function App({busReturn}) {
+function App({busReturn,serviceReturn}) {
   const [panel, setPanel] = useState(() => readToken() ? 'tracking' : null)
   const [driverPage,setDriverPage] = useState(driverRoute)
   const driverMode=!!driverPage
@@ -75,6 +76,9 @@ function App({busReturn}) {
   const [rider, setRider] = useState(loadRider)
   const account=currentRider()
   const [accountMode,setAccountMode]=useState(null)
+  const [service,setService]=useState(()=>account?serviceReturn.current:null)
+  useEffect(()=>{serviceReturn.current=null},[serviceReturn])
+  useEffect(()=>{if(driverMode)setService(null)},[driverMode])
   const [bus,setBus]=useState(()=>busReturn.current && account && !readToken()?'resume':null)
   // Authentication remounts the app to isolate each account. Return only to
   // a bus selection whose sign-in was initiated in this tab.
@@ -532,6 +536,7 @@ function App({busReturn}) {
             </div>
             <p>{tr(bookingHint[kind])}</p>
             <BookingKind value={kind} onChange={changeKind} disabled={request.busy}/>
+            <ServiceLinks open={kind=>setService({kind})}/>
             {kind==='pool' && <PoolJoin disabled={request.active||request.busy||catalog.status!=='ready'} signIn={()=>openAccount('signin')} onJoin={(plan,pool,womenOnly)=>selectPlan(plan,{invite:{pool,womenOnly}})}/>}
             {error && <p className="error" role="alert">{error}</p>}
             <div className="route-fields">
@@ -628,6 +633,7 @@ function App({busReturn}) {
       <button type="button" className="bus-library-link" aria-haspopup="dialog" onClick={()=>setBus('tickets')}>
         <Ticket size={19} aria-hidden/> Bus tickets <ArrowRight size={18} aria-hidden/>
       </button>
+      <ServiceLinks open={kind=>setService({kind,history:true})}/>
       {request.active && rideShortcut}
       {account && <UpcomingRides key={account.id} token={account.id} refresh={request.restoreActive}/>}
       <RideLibrary history={historyOpen} setHistory={setHistoryOpen} latest={request.ride?.status}
@@ -644,11 +650,13 @@ function App({busReturn}) {
         }}/>
       </RideLibrary>
     </Modal>}
+    {service&&<RiderServices {...service} account={account} close={()=>setService(null)}
+      signIn={()=>{serviceReturn.current=service;openAccount('signin')}}/>}
     {bus && <Modal title="Roam Bus" close={()=>setBus(null)}>
       <BusBooking account={account} initialTickets={bus==='tickets'} resumeSignin={bus==='resume'}
         signIn={()=>{busReturn.current=true;openAccount('signin')}}/>
     </Modal>}
-    {accountMode && <RiderAccount initialMode={accountMode} profile={rider} active={request.active} close={()=>{busReturn.current=false;setAccountMode(null)}} edit={editProfile}
+    {accountMode && <RiderAccount initialMode={accountMode} profile={rider} active={request.active} close={()=>{busReturn.current=false;serviceReturn.current=null;setAccountMode(null)}} edit={editProfile}
       viewRide={()=>{setAccountMode(null);enterRide()}}/>}
     {editingProfile && <ProfileEditor value={rider} loginEmail={account?.email} close={()=>setEditingProfile(false)}
       save={async next=>{
@@ -665,6 +673,7 @@ function Route() {
   useLanguage()
   const [hash,setHash] = useState(location.hash)
   const [session,setSession]=useState(0)
+  const serviceReturn=useRef(null)
   const busReturn=useRef(false)
   useEffect(()=>{
     const change = () => setHash(location.hash)
@@ -689,7 +698,7 @@ function Route() {
   if (hash.startsWith('#incoming=')) return <IncomingCall key={hash} hash={hash}/>
   if (hash.startsWith('#trip=')) return <FollowTrip key={hash} token={hash.slice(6)}/>
   if (hash==='#office') return <Office/>
-  return <RememberedAccounts><App key={session} busReturn={busReturn}/></RememberedAccounts>
+  return <RememberedAccounts><App key={session} busReturn={busReturn} serviceReturn={serviceReturn}/></RememberedAccounts>
 }
 
 createRoot(document.getElementById('root')).render(<Route/>)
