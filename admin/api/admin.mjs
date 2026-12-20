@@ -28,7 +28,7 @@ const operations={
   payRewardWithdrawal:['id','amountCents','reference','verified'],
   adminIncidents:[],viewIncidentPhoto:['id','index'],reviewIncident:['id','decision','note'],
 }
-const securityActions=['adminTeam','createStaff','revokeStaff','staffQueue','adminSecurity','startAdminTotp','confirmAdminTotp','disableAdminTotp','changeAdminPassword']
+const securityActions=['adminTeam','createStaff','revokeStaff','staffQueue','adminSecurity','startAdminTotp','confirmAdminTotp','disableAdminTotp','changeAdminPassword','changeBusDriverPassword']
 const categoryFields=[
   'id','template','title','description','story','seats','airportEligible','riderCounterSeconds','driverOfferSeconds',
   'baseCents','perKmCents','perMinuteCents','waitFreeMinutes','waitPerMinuteCents','minimumCents','cancelPercent','cancelFlatCents',
@@ -65,6 +65,9 @@ export function adminGateway(send) {
       if (['startAdminTotp','disableAdminTotp','changeAdminPassword'].includes(action)) payload.password=password
       if (['confirmAdminTotp','disableAdminTotp','changeAdminPassword'].includes(action)) payload.code=body.code
       if (action==='changeAdminPassword') payload.newPassword=body.newPassword
+      if (action==='changeBusDriverPassword') Object.assign(payload,{
+        accountId:body.accountId,revision:body.revision,password,newPassword:body.newPassword,code:body.code,
+      })
       if (action==='createStaff') Object.assign(payload,{password,code:body.code,name:body.name,email,role:body.role,driverId:body.driverId,newPassword:body.newPassword})
       if (action==='revokeStaff') Object.assign(payload,{password,code:body.code,id})
       if (action==='viewDocument') Object.assign(payload,{id,index:body.index})

@@ -395,6 +395,7 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
     const accounts=['rider','driver'].flatMap(role=>records(data,role).map(user=>({
       id:fleetId(role,user),role,name:user.driver?.name ?? user.name ?? '',
       email:user.email,plate:user.driver?.plate,createdAt:user.createdAt,...(user.driver?.busOnly && {busOnly:true}),
+      ...(user.driver?.busOnly && user.passwordRevision && {passwordRevision:user.passwordRevision}),
       ...accessStatus(user,time),
     })))
     return respond({now:time,accounts:accounts.sort((a,b)=>b.createdAt-a.createdAt)})
@@ -560,14 +561,17 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
     if(driver && !isSuspended(driver,time))return driver
   }
   function teamView(data,security,time) {
-    const bookingAccess={}
+    const bookingAccess={},busPasswordTargets={}
     for(const member of security.staff??[]) {
       if(member.role!=='busDriver')continue
       const account=data.users.find(u=>u.id===member.driverAccount)
+      if(account?.driver.busOnly && normalizeEmail(account.email)===normalizeEmail(member.email)) {
+        busPasswordTargets[member.id]={id:fleetId('driver',account),passwordRevision:account.passwordRevision??0}
+      }
       bookingAccess[member.id]=isSuspended(account,time)?'suspended':
         linkedDriver(data,member,time) && validRecord(account.passwordHash)?'active':'unlinked'
     }
-    return {staff:staffDirectory(security),...(Object.keys(bookingAccess).length && {bookingAccess})}
+    return {staff:staffDirectory(security),...(Object.keys(bookingAccess).length && {bookingAccess,busPasswordTargets})}
   }
   function busVisibility(data) {
     return (owner,session)=>{
@@ -712,6 +716,28 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
       } else if(login) {
         data.failures=data.failures.filter(f=>f.id!==subject)
         result=issue(data,'admin',member,time)
+      } else if(action==='changeBusDriverPassword') {
+        // Only dedicated bus accounts are fleet-managed. A booking grant alone
+        // must never let the owner change a self-registered ride driver's login.
+        const targets=data.users.filter(u=>u.driver.busOnly && fleetId('driver',u)===body.accountId)
+        if(targets.length!==1)return fail('Choose a registered bus driver.',404)
+        const target=targets[0]
+        if(body.revision!==(target.passwordRevision??0))
+          return fail('This password changed. Refresh the driver list before trying again.',409)
+        if(!validPassword(newPassword) || newPassword===password)
+          return fail('Use a separate driver password of 6 to 128 characters.')
+        if(!replacement) {
+          if(await verify(newPassword,target.passwordHash))return fail('Choose a different driver password.')
+          replacement=await passwordRecord(newPassword)
+        }
+        target.passwordHash=replacement
+        target.passwordRevision=body.revision+1
+        const members=new Set((security.staff??[]).filter(m=>m.role==='busDriver' &&
+          m.driverAccount===target.id).map(m=>m.id))
+        data.sessions=data.sessions.filter(s=>!(s.role==='driver' && s.id===target.id) &&
+          !(s.role==='admin' && members.has(s.id)))
+        data.failures=data.failures.filter(f=>f.id!==adminId && f.id!==target.id && !members.has(f.id))
+        result=respond({ok:true,enabled})
       } else if(action==='createStaff'||action==='revokeStaff') {
         const team=security.staff??=[]
         if(action==='createStaff' && body.role==='busDriver') {

@@ -5,6 +5,7 @@ import { pickupFields, pickupTimestamp } from '../../shared/pakistan-time.mjs'
 import { Dialog } from './Dialog.jsx'
 import { busDriverRef, matches, money, ref, stamp } from './model.js'
 import { WalletCredit } from './WalletCredit.jsx'
+import { BusDriverPassword } from './BusDriverPassword.jsx'
 import { RegisterDriver } from './RegisterDriver.jsx'
 import './accounts.css'
 
@@ -111,6 +112,7 @@ export function Accounts({access,logout,refreshKey,initialRole='',categories,onD
   const [accounts,setAccounts]=useState([])
   const [selected,setSelected]=useState()
   const [recipient,setRecipient]=useState()
+  const [passwordTarget,setPasswordTarget]=useState()
   const [registering,setRegistering]=useState(false)
   const [loading,setLoading]=useState(true)
   const [error,setError]=useState('')
@@ -237,6 +239,8 @@ export function Accounts({access,logout,refreshKey,initialRole='',categories,onD
                 <button type="button" className="secondary" disabled={!!error}
                   aria-label={'New departure for '+a.email} onClick={()=>onSchedule(a.id)}>New departure</button>
               </>}
+              {a.busOnly&&<button className="secondary" type="button" aria-haspopup="dialog" disabled={!!error||loading}
+                aria-label={'Change password for '+a.email} onClick={()=>setPasswordTarget(a)}>Change password</button>}
               {a.role==='rider' && !a.suspended && <button type="button" className="primary" disabled={!!error}
                 aria-haspopup="dialog" aria-label={'Top up wallet for '+a.email} onClick={()=>setRecipient(a)}>
                 <Wallet size={16} aria-hidden/>Top up wallet
@@ -256,6 +260,15 @@ export function Accounts({access,logout,refreshKey,initialRole='',categories,onD
         </>}
       </>}
     </section>
+    {passwordTarget&&<BusDriverPassword account={passwordTarget} access={access} logout={logout}
+      close={()=>setPasswordTarget(undefined)}
+      changed={message=>{
+        applyChange(accounts.map(a=>a.role==='driver' && a.id===passwordTarget.id?
+          {...a,passwordRevision:(passwordTarget.passwordRevision??0)+1}:a))
+        setSuccess(message)
+        setPasswordTarget(undefined)
+        window.scrollTo(0,0)
+      }}/>}
     {recipient && <WalletCredit account={recipient} access={access} logout={logout}
       close={refresh=>{
         setRecipient(undefined)

@@ -179,3 +179,27 @@ test('creating and revoking staff requires owner reauthentication with fresh cod
   f.advance(30000)
   assert.equal((await f.post({...revoke,code:code(secret,f.now())})).staff.length,0)
 })
+
+test('only the owner with a fresh second factor can change a dedicated bus driver password',async()=>{
+  const f=await fixture()
+  const {key}=await f.post(login)
+  const registration={action:'adminRegisterDriver',key,cnic:'12345-1234567-1',password:'Test-driver-setup'}
+  const {accounts:[bus]}=await f.post({...registration,email:'bus@example.test',driver:{name:'Ali',busOnly:true}})
+  const ride=(await f.post({...registration,email:'car@example.test',
+    driver:{name:'Car Driver',vehicle:0,plate:'QA-112',car:'Test Car'}})).accounts.find(a=>a.email==='car@example.test')
+  const update={action:'changeBusDriverPassword',key,accountId:bus.id,revision:0,password,newPassword:'New-bus-test-password'}
+  await f.post({...update,accountId:ride.id},404)
+  const {secret}=await f.post({action:'startAdminTotp',password,key})
+  await f.post({action:'confirmAdminTotp',key,code:code(secret,f.now())})
+  f.advance(30000)
+  const current=code(secret,f.now())
+  update.key=(await f.post({...login,code:current})).key
+  await f.post(update,400)
+  await f.post({...update,code:current},400)
+  f.advance(30000)
+  const fresh=code(secret,f.now())
+  assert.deepEqual(await f.post({...update,code:fresh}),{ok:true,enabled:true})
+  await f.post({...update,revision:1,code:fresh,newPassword:'Another-password'},400)
+  assert.equal((await f.post({action:'adminSecurity',key:update.key})).enabled,true)
+  assert.equal((await f.stored()).includes(update.newPassword),false)
+})

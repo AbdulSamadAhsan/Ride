@@ -32,3 +32,7 @@
 .account-security select{min-width:0;width:100%;text-overflow:ellipsis}
 .team-bus-link{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px;border-radius:16px;border:1px solid var(--line);background:white;padding:16px 20px}
 .team-bus-link p{color:var(--muted);font-size:14px}
+.bus-password-driver{display:flex;gap:12px;align-items:center;padding:14px 16px;border-radius:12px;background:#fff6dc}
+.bus-password-driver>div{min-width:0}
+.bus-password-driver p{margin-top:2px}
+.team-actions{display:flex;flex-wrap:wrap;gap:8px}

@@ -8,6 +8,8 @@ async function request(body) {
       credentials:'omit',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(25000)})
     data=await response.json()
   } catch {
+    if (body.action==='changeBusDriverPassword')
+      throw new Error('Couldn’t confirm the password change. Refresh the driver list before trying again.')
     if (['adminSecurity','startAdminTotp','confirmAdminTotp','disableAdminTotp','changeAdminPassword'].includes(body.action)) {
       throw new Error('Couldn’t confirm security settings. Check your account before retrying.')
     }

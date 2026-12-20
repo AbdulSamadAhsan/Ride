@@ -407,3 +407,62 @@ test('a listed grant tolerates email formatting but never follows a different ac
   assert.equal((await post(f.gateway,login,401)).reason,'bookingAccess')
   await post(f.gateway,{action:'driverBusTrips',key:auth.key},401)
 })
+
+test('owner password changes revoke both driver sessions, preserve assignments, tickets and wallet and keep the grant',async()=>{
+  const f=await fixture()
+  const {id,key,access}=await grant(f)
+  const {email}=f.first.credentials
+  const other=await grant(f,f.other)
+  const ticket=await f.book(7000)
+  const oldApp=await post(f.dispatch,{action:'loginDriver',...f.first.credentials})
+  const body={accountId:f.first.id,password:f.password,newPassword:'Bus!Qa',revision:0}
+  const update='changeBusDriverPassword'
+  assert.deepEqual((await f.admin('adminTeam')).busPasswordTargets[id],{id:f.first.id,passwordRevision:0})
+  await f.admin(update,{...body,key},401)
+  await f.admin(update,{...body,password:'wrong-password'},400)
+  await f.admin(update,{...body,newPassword:'12345'},400)
+  await f.admin(update,{...body,newPassword:f.password},400)
+  await f.admin(update,{...body,newPassword:f.first.credentials.password},400)
+  assert.equal((await access('driverBusTrips')).trips.length,1)
+  const answer=await f.admin(update,body)
+  assert.deepEqual(answer,{ok:true,enabled:false})
+  await f.admin(update,{...body,newPassword:secret()},409)
+  await access('driverBusTrips',{},401)
+  await f.drive('driverBusTrips',{},401)
+  await post(f.dispatch,{action:'driverBusTrips',token:oldApp.token,key:oldApp.key},401)
+  await post(f.dispatch,{action:'loginDriver',...f.first.credentials},401)
+  await post(f.gateway,{action:'loginAdmin',busDriver:true,...f.first.credentials},401)
+  const credentials={email,password:body.newPassword}
+  const app=await post(f.dispatch,{action:'loginDriver',...credentials})
+  const panel=await post(f.gateway,{action:'loginAdmin',busDriver:true,...credentials})
+  assert.equal(panel.staffRole,'busDriver')
+  for(const [handler,auth] of [[f.dispatch,{token:app.token,key:app.key}],[f.gateway,{key:panel.key}]]) {
+    const {trips}=await post(handler,{action:'driverBusTrips',...auth,walletTickets:true})
+    assert.equal(trips[0].id,f.trip.id)
+    assert.equal(trips[0].tickets[0].id,ticket.id)
+    assert.equal(trips[0].tickets[0].walletPaidCents,7000)
+  }
+  assert.equal(await f.wallet(),0)
+  assert.deepEqual((await other.access('driverBusTrips')).trips,[])
+  const team=await f.admin('adminTeam')
+  assert.equal(team.busPasswordTargets[id].passwordRevision,1)
+  const {data}=await f.storage.read(false)
+  const event=data.audit.find(e=>e.action===update)
+  assert.equal(event.ref,f.first.id.slice(-8))
+  assert.equal(JSON.stringify(data).includes(body.newPassword),false)
+})
+
+test('changing a suspended bus driver password preserves suspension and does not grant panel access',async()=>{
+  const f=await fixture()
+  const change=suspended=>f.admin('setSuspension',{accountId:f.first.id,role:'driver',suspended,reason:'Review'})
+  await change(true)
+  const password=secret()
+  await f.admin('changeBusDriverPassword',{accountId:f.first.id,revision:0,password:f.password,newPassword:password})
+  const account=(await f.admin('adminAccounts')).accounts.find(a=>a.id===f.first.id)
+  assert.equal(account.suspended,true)
+  assert.equal(account.passwordRevision,1)
+  const login={action:'loginAdmin',busDriver:true,email:f.first.credentials.email,password}
+  assert.equal((await post(f.gateway,login,401)).reason,'driverSuspended')
+  await change(false)
+  assert.equal((await post(f.gateway,login,401)).reason,'bookingAccess')
+})

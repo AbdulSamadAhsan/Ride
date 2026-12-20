@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { LogOut, Plus, RefreshCw } from 'lucide-react'
+import { BusDriverPassword } from './BusDriverPassword.jsx'
 import { Brand } from './Brand.jsx'
 import { Dialog } from './Dialog.jsx'
 import { Records } from './Records.jsx'
@@ -44,7 +45,8 @@ function DriverChoice({access,staff,logout}) {
   </>
 }
 
-export function Team({access,close,logout,busesOnly=false}) {
+export function Team({access,close,logout,busesOnly=false,refreshAccounts}) {
+  const [passwordTarget,setPasswordTarget]=useState()
   const [data,setData]=useState()
   const initial=busesOnly?'busDriver':'verification'
   const [role,setRole]=useState(initial)
@@ -93,6 +95,15 @@ export function Team({access,close,logout,busesOnly=false}) {
       setBusy(false)
     }
   }
+  if(passwordTarget)return <BusDriverPassword account={passwordTarget} access={access} logout={logout}
+    close={()=>setPasswordTarget(undefined)}
+    changed={message=>{
+      setNotice(message)
+      setPasswordTarget(undefined)
+      setData(undefined)
+      setRetry(n=>n+1)
+      refreshAccounts?.()
+    }}/>
   return <Dialog title={!edit?(busesOnly?'Bus driver access':'Admin team'):edit.id?'Revoke access':busesOnly?'Grant booking access':'Add team member'} busy={busy} close={()=>{if(!submitting.current)close()}}>
     <div className="account-security">
       {!data ? error ? <button className="secondary" onClick={()=>{setError('');setRetry(n=>n+1)}}>Retry</button>
@@ -108,7 +119,14 @@ export function Team({access,close,logout,busesOnly=false}) {
             {data.bookingAccess?.[member.id]==='suspended'&&<p>Sign-in paused. Review this account under Bus drivers.</p>}
             {data.bookingAccess?.[member.id]==='unlinked'&&<p>Account link needs review. Revoke this role, then grant it to the current driver account.</p>}
           </div>
-          <button className="secondary" aria-label={'Revoke access for '+member.email} onClick={()=>choose(member)}>Revoke</button>
+          <div className="team-actions">
+            {data.busPasswordTargets?.[member.id]&&<button className="secondary" aria-haspopup="dialog"
+              aria-label={'Change password for '+member.email} onClick={()=>{
+                setError('')
+                setPasswordTarget({...data.busPasswordTargets[member.id],name:member.name,email:member.email})
+              }}>Change password</button>}
+            <button className="secondary" aria-label={'Revoke access for '+member.email} onClick={()=>choose(member)}>Revoke</button>
+          </div>
         </div>)}
       </> : <form onSubmit={submit} aria-busy={busy}>
         {edit.id ? <p>End all admin sessions for <strong>{edit.email}</strong> and remove their access?</p> : <>

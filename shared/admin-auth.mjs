@@ -11,7 +11,7 @@ export const staffActions={
 export function staffDirectory(security) {
   return (security.staff??[]).map(({id,name,email,role,createdAt})=>({id,name,email,role,createdAt}))
 }
-export const securityActions=['adminTeam','createStaff','revokeStaff','adminSecurity','startAdminTotp','confirmAdminTotp','disableAdminTotp','changeAdminPassword']
+export const securityActions=['adminTeam','createStaff','revokeStaff','adminSecurity','startAdminTotp','confirmAdminTotp','disableAdminTotp','changeAdminPassword','changeBusDriverPassword']
 const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
 const period=30_000
 

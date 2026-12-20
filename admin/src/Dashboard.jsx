@@ -313,7 +313,7 @@ export function Dashboard({access,initial,logout}) {
           loading={['Driver reports','Passenger reports'].includes(page)&&loading} filter={route.filter} day={route.day} rider={route.rider} navigate={navigate}/>}
     </main>
     {selected&&(selected.kind==='team'?
-      <Team access={access} busesOnly={selected.bus} logout={logout} close={()=>setSelected(undefined)}/>:
+      <Team access={access} refreshAccounts={()=>setAccountRefresh(n=>n+1)} busesOnly={selected.bus} logout={logout} close={()=>setSelected(undefined)}/>:
       selected.kind==='security'?
       <Security access={access} logout={logout} close={()=>setSelected(undefined)}/>:
       selected.kind==='duesLimit'?
