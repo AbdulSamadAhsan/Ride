@@ -11,4 +11,5 @@
 .stop-number.reached{background:#146449;color:#fff}
 .via-route.review-locations .dropoff:before{content:"";background:white;position:absolute;left:3px;width:7px;height:50%;bottom:0;z-index:-1}
 .history-route .stop-number{width:17px;height:17px;font-size:11px;margin-inline:-3.5px}
+.review-locations .metered-destination .point{border:2px dashed currentColor;background:transparent;border-radius:2px}
 .next-destination{overflow-wrap:anywhere;display:block;background:var(--surface);border-radius:13px;padding:13px 16px;margin:12px 0;font-size:15px}

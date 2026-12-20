@@ -23,6 +23,10 @@ The service validates upload sizes and file signatures and uses a separate AES-2
 
 ## Booking options
 
+- To travel without setting a destination, choose **Ride**, select a pickup and tap **Continue without a destination** or **See metered fares**. Review the category minimum, taxes and rates before choosing **Confirm metered ride**. You can book for yourself or a guest, now or for a single future pickup.
+- Tell the driver where to go. The live fare uses GPS distance and each started minute from **Start ride** to **Confirm stop**. The receipt rounds measured distance to the nearest 0.1 km. Pickup waiting remains separate. Wallet credit applies up to the amount reserved at checkout. Pay any remaining fare in cash. Review the stopped meter before sharing your end OTP.
+- Book with a destination for planned stops, fare splitting, recurring rides, fare offers, carpools, round trips, hourly rentals and parcels. Airport eligibility and charges still apply on metered rides.
+
 Choose the service under **Where to?** or change it when reviewing a fare. Each option has its own confirmation. The original **Ride** remains the default.
 
 - **Round trip** keeps one driver for both legs. If the trip runs past ten hours, complete it with the end OTP as usual. The original travel and waiting limits still apply. Enter the outward route with up to two intermediate stops. Choose a vehicle and a return time in PKT at checkout. Both legs and waiting must fit within nine hours. You can request a pickup now or schedule it. The driver returns directly to the original pickup. The route and scheduled return stay on your booking. You can leave early with the same driver.
@@ -72,6 +76,10 @@ Choose the service under **Where to?** or change it when reviewing a fare. Each 
 
 ## Drivers
 
+### Metered rides
+
+Allow precise GPS at pickup and keep the driver screen open and online during the trip. Billing starts when Roam confirms **Start ride**. Park at the final stop, choose **Stop meter → Confirm stop**, then use the rider’s OTP. Time spent waiting for this code does not add to the fare. GPS billing leaves optional live location sharing unchanged.
+
 ### Due to Roam
 
 If you owe more than the fleet limit, new requests and assignments pause. You can finish your current ride and use **Pay company**. Pending payments need confirmation. Once paused, you must clear the full balance to receive new rides again. Your online setting stays the same.
@@ -108,6 +116,8 @@ If you owe more than the fleet limit, new requests and assignments pause. You ca
 - For ride earnings owed to you, open **Company → Request payout** and check the payout status. Admins use **Payments** to verify a payout after transferring the money separately. The existing **Due to Roam** flow handles money owed to the company.
 
 ## Admins
+
+- Find metered trips with missing GPS under **Rides → Status → GPS gap · review**. Review distance, time and fare with the driver and rider. Admin completion is available once the driver has stopped the meter.
 
 - Open [**Drivers**](https://roam-fleet-admin.vercel.app/#drivers) → **Driver dues limit** → **Set limit**. The fleet owner can enter Rs 0.01 to Rs 10,000,000, select **Review limit** to see how many drivers would pause, then **Save limit**. The rule starts off and applies to all ride drivers, including existing balances. Drivers exactly at the limit can receive rides unless already paused.
 - Filter by **Dues paused** to find affected drivers. Raising the limit keeps existing pauses until the full balance is settled. **Turn off** removes the restriction for everyone and preserves amounts owed. Bus assignments are unaffected.

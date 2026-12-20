@@ -273,7 +273,10 @@ function liveView(snapshot,drivers,time) {
       riderName:label(ride.guest?.name||ride.riderName,'Rider').split(/\s+/)[0],
       categoryTitle:ride.category?.title??defaultCatalog.categories[plan.vehicle]?.title??'Ride',
       totalCents:ride.fare?.totalCents??0,matchRound:ride.previousDrivers?.length??0,
-      pickup:waypoint(plan.pickup),dropoff:waypoint(plan.dropoff),stops:(plan.stops??[]).map(waypoint),
+      pickup:waypoint(plan.pickup),stops:(plan.stops??[]).map(waypoint),
+      // An older officer dashboard expects a label on each live row. A
+      // metered request has no planned destination or coordinates to plot.
+      ...(plan.pickupOnly ? {pickupOnly:true,dropoff:{name:'Metered ride'}} : {dropoff:waypoint(plan.dropoff)}),
       roundTrip:returnSchedule(ride.service),
       reachedStops:ride.reachedStops??0,assignmentAllowed:!reason,lockReason:reason,
       version:versionOf(ride,time),eligible,

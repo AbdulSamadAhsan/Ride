@@ -7,6 +7,7 @@ import {
 } from './model.js'
 
 const driverFor=(drivers,r)=>r.assignedDriver ?? drivers.get(r.driverId||'')
+const awaitingMeter=r=>r.pickupOnly&&!r.meterStopped&&r.status!=='completed'
 function Status({value}) {
   return <span className={'status s-'+value}>{labels[value]||value}</span>
 }
@@ -30,9 +31,12 @@ export function RideList({rides,drivers,select,empty}) {
   return <Rows layout="rides" columns={['Ride','Route','Driver','Fare','Status']}>
     {rides.map(r=><button key={r.id} className="row" onClick={()=>select({kind:'ride',item:r})}>
       <span><b>{ref(r.id)}</b><small>{shortDay(r.createdAt)} · {time(r.createdAt)}</small></span>
-      <span className="route"><b dir="auto">{r.pickup}</b><small dir="auto">{r.roundTrip?'Round trip via '+r.stops.at(-1):r.dropoff}</small></span>
+      <span className="route">
+        <b dir="auto">{r.pickup}</b><small dir="auto">{r.pickupOnly?'Metered ride':r.roundTrip?'Round trip via '+r.stops.at(-1):r.dropoff}</small>
+        {r.meterGap&&<small><strong>{extra.meterGap}</strong></small>}
+      </span>
       <Identity driver={driverFor(drivers,r)}/>
-      <b>{money(r.totalCents)}{r.rental&&active(r)&&<small>Estimate</small>}</b>
+      <b>{awaitingMeter(r)?(active(r)?'At drop-off':'—'):money(r.totalCents)}{r.rental&&active(r)&&<small>Estimate</small>}</b>
       <Status value={r.noShow?'noShow':r.status}/><ChevronRight size={16}/>
     </button>)}
   </Rows>
@@ -108,7 +112,7 @@ function DriverReviews({rows,select,documents,passenger}) {
 }
 
 const filters={
-  Rides:['active','searching','accepted','arrived','riding','completed','cancelled','noShow','expired','unpaid'],
+  Rides:['active','searching','accepted','arrived','riding','completed','cancelled','noShow','expired','unpaid','meterGap'],
   Drivers:['due','duesPaused','pending','settled','owed'],
   Riders:['active','completed'],
   Payments:['pending','confirmed','rejected'],
@@ -119,7 +123,7 @@ const filters={
   Disputes:['open','supported','inconclusive','false'],
   'Lost items':['open','returned','closed'],
 }
-const extra={active:'All active',unpaid:'Awaiting collection',due:'Due to Roam',duesPaused:'Dues paused',owed:'Owed to driver',settled:'Settled'}
+const extra={active:'All active',unpaid:'Awaiting collection',meterGap:'GPS gap · review',due:'Due to Roam',duesPaused:'Dues paused',owed:'Owed to driver',settled:'Settled'}
 const hints={Rides:'Search by ride, place, rider or driver',Drivers:'Search drivers, plates or vehicles',Riders:'Search by name or rider ID',
   'Passenger reports':'Search ride, rider, driver or plate',
   'Driver documents':'Search driver, email or plate','Driver reports':'Search ride, driver, plate or rider',
@@ -147,9 +151,10 @@ export function Records({page,data,drivers,select,filter,day,rider,navigate,docu
   let rows
   if(isRide) rows=data.rides.filter(r=>{
     const d=driverFor(drivers,r)
-    return (!status || r.status===status || (status==='noShow'&&r.noShow) || (status==='active'&&active(r)) || (status==='unpaid'&&r.status==='completed'&&!paid(r))) &&
+    return (!status || r.status===status || (status==='noShow'&&r.noShow) || (status==='meterGap'&&r.meterGap) ||
+      (status==='active'&&active(r)) || (status==='unpaid'&&r.status==='completed'&&!paid(r))) &&
       (date===undefined||dayStart(r.createdAt)===date) && (!riderId||r.riderId===riderId) && vehicle(r.vehicle) &&
-      matches(query,r.id,ref(r.id),r.rider,r.pickup,r.dropoff,...r.stops,d?.name,d?.plate,r.categoryTitle,categories[r.vehicle]?.title)
+      matches(query,r.id,ref(r.id),r.rider,r.pickup,r.dropoff,r.pickupOnly?'Metered ride':'',...r.stops,d?.name,d?.plate,r.categoryTitle,categories[r.vehicle]?.title)
   })
   else if(isDriver) rows=data.drivers.filter(d=>(!status||driverState(d)===status||(status==='pending'&&d.pendingCents>0)||(status==='duesPaused'&&d.duesPaused)) &&
     vehicle(d.vehicle)&&matches(query,d.plate,d.name,d.car,categories[d.vehicle]?.title))
@@ -251,8 +256,10 @@ export function Details({selection,data,drivers,close,select,track}) {
   const adjustable=r.status==='riding' && (r.rental?.startedAt!=null ||
     (r.roundTrip?.startedAt!=null && r.roundTrip.reservedWaitMinutes!=null && r.roundTrip.returnStartedAt!=null))
   const hasWait=r.waitingCents>0 || r.returnWaitCents!=null
+  const unpriced=awaitingMeter(r)
   const totalLabel=adjustable?(r.rental?.overtime?'Quoted fare':'Maximum fare'):'Total fare'
-  const beforeWaiting=r.rental && (rental || adjustable) ? (hasWait?'Fare before waiting':totalLabel) :
+  const beforeWaiting=r.pickupOnly ? (hasWait?'Metered fare before waiting':'Metered fare') :
+    r.rental && (rental || adjustable) ? (hasWait?'Fare before waiting':totalLabel) :
     adjustment?'Fare before waiting':r.bookingTipCents?'Booked total including tip':'Booked fare'
   const refund=data.topUps?.find(t=>t.method==='refund'&&t.rideId===r.id)
   const cashTopUp=data.topUps?.find(t=>t.method==='cashTopUp'&&t.rideId===r.id)
@@ -261,7 +268,9 @@ export function Details({selection,data,drivers,close,select,track}) {
   const driverReports=data.driverReports?.filter(report=>report.rideId===r.id)
   return <Dialog title={'Ride '+ref(r.id)} close={close}>
     <div className="vehicle"><b dir="auto">{r.categoryTitle||data.catalog.categories[r.vehicle]?.title}</b><Status value={r.noShow?'noShow':r.status}/></div>
-    <ol className="stops">{[r.pickup,...r.stops,r.dropoff].map((s,i)=><li key={i} dir="auto">{s}</li>)}</ol>
+    <ol className="stops">{[r.pickup,...r.stops,r.dropoff].filter(Boolean).map((s,i)=><li key={i} dir="auto">{s}</li>)}</ol>
+    {r.meterGap&&<div className="flash warn"><div><strong>{extra.meterGap}</strong>
+      <p>GPS coverage was incomplete. Check the recorded distance and fare with the driver and rider.</p></div></div>}
     <Facts items={[
       ['Requested',stamp(r.createdAt)],['Rider',r.rider],['Driver',driver?driver.name+' · '+driver.plate:'Unassigned'],
       ...(r.noShow?[
@@ -282,12 +291,14 @@ export function Details({selection,data,drivers,close,select,track}) {
         ...(adjustable&&r.rental.overtime?[['Overtime starts',stamp(r.rental.startedAt+r.rental.hours*3_600_000)]]:[]),
       ]:[]),
       ...(r.km!=null?[['Trip distance',r.km+' km']]:[]),
+      ...(r.pickupOnly&&r.minutes!=null?[['Time billed',r.minutes+' min']]:[]),
       ...(adjustment?[['Driving time billed',r.minutes+' of '+adjustment.estimatedMinutes+' min']]:[]),
-      [beforeWaiting,money(r.totalCents-(r.waitingCents??0)-(r.returnWaitCents??0))],
+      unpriced?['Metered ride',active(r)?'Final fare at drop-off':'No trip fare']:
+        [beforeWaiting,money(r.totalCents-(r.waitingCents??0)-(r.returnWaitCents??0))],
       ...(r.bookingTipCents?[['Tip included',money(r.bookingTipCents)],['Driver share · '+r.driverTipPercent+'%',money(r.driverTipCents)]]:[]),
       ...(r.waitingCents?[['Pickup wait · '+r.waitingMinutes+' min',money(r.waitingCents)]]:[]),
       ...(r.returnWaitCents!=null?[['Return wait · '+waitMinutes+' min',money(r.returnWaitCents)]]:[]),
-      ...(hasWait?[[totalLabel,money(r.totalCents)]]:[]),
+      ...(hasWait&&!unpriced?[[totalLabel,money(r.totalCents)]]:[]),
       ...(saved>0?[[rental?'Rental savings':'Travel and wait savings',money(saved)]]:[]),
       ...(released>0?[['Wallet hold released',money(released)]]:[]),
       ['Payment',paid(r)?(labels[r.method||'']||'Collected'):r.status==='completed'?'Awaiting collection':'No fare collected'],
@@ -295,7 +306,9 @@ export function Details({selection,data,drivers,close,select,track}) {
     {track&&active(r)&&<button className="secondary complete-trigger" onClick={()=>track(r.id)}>
       <Radio size={18} aria-hidden/> {r.status==='riding'?'Track live ride':'Track ride and manage driver'}
     </button>}
-    {r.status==='riding'&&r.driverId&&(r.roundTrip&&!r.roundTrip.returnStartedAt?
+    {r.status==='riding'&&r.driverId&&(unpriced?
+      <p className="footnote">The driver must stop the meter at drop-off. Then refresh Rides to review the final fare and issue an admin OTP.</p>:
+      r.roundTrip&&!r.roundTrip.returnStartedAt?
       <p className="footnote">Admin completion becomes available when the driver starts the return trip.</p>:
       <button className="primary complete-trigger" onClick={()=>select({kind:'complete',item:r})}>
       <ShieldCheck size={18}/> Complete ride with admin OTP

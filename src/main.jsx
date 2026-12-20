@@ -46,6 +46,7 @@ import './style.css'
 import './accounts.css'
 import './rider-account.css'
 import './receipts.css'
+import './pickup-booking.css'
 
 function routeError(plan) {
   if (!routePoints(plan).every(isPakistanPoint)) return 'Choose a pickup, stops and destination in Pakistan.'
@@ -257,8 +258,11 @@ function App({busReturn}) {
   }
 
   const stopPlaces = stops.flatMap(s=>s.field.place ? [s.field.place] : [])
-  const trip = pickup.place && destination.place && missingStop < 0 ? {
-    pickup: pickup.place, dropoff: destination.place, when, riders, vehicle,
+  // Unselected search text must never turn a planned route into a metered trip.
+  const optionalDestination = kind==='ride' && !stops.length
+  const pickupOnly = optionalDestination && !destination.place && !destination.text.trim()
+  const trip = pickup.place && (destination.place || pickupOnly) && missingStop < 0 ? {
+    pickup: pickup.place, ...(pickupOnly ? {pickupOnly:true} : {dropoff:destination.place}), when, riders, vehicle,
     ...(stopPlaces.length ? {stops:stopPlaces} : {}),
   } : null
   const airport = isAirportTrip({pickup:pickup.place, dropoff:destination.place, stops:stopPlaces})
@@ -301,7 +305,7 @@ function App({busReturn}) {
   function populate(plan) {
     changePickup(fieldFor(plan.pickup))
     setStops((plan.stops ?? []).map(place=>makeStop(fieldFor(place))))
-    setDestination(fieldFor(plan.dropoff))
+    setDestination(plan.dropoff ? fieldFor(plan.dropoff) : {text:''})
     setVehicle(plan.vehicle)
     setPreferred(plan.vehicle)
     setRiders(plan.riders)
@@ -502,7 +506,7 @@ function App({busReturn}) {
         guest={guest} chooseGuest={chooseGuest} swap={swapQuotedStops}
         rider={riderDisplay} editProfile={editProfile}
         close={goHome} confirm={confirm} showRides={showRides} chooseAgain={chooseAgain}
-        edit={() => {editRetry(); setPassenger({guest}); populate(plan); focusField(from)}}
+        edit={() => {editRetry(); setPassenger({guest}); populate(plan); focusField(plan.pickupOnly ? to : from)}}
         back={tracking || invitation ? goHome : () => open(fromSaved.current ? 'saved' : 'prices')} />
       : <Recover request={request} close={goHome} emergency={showEmergency}/>
     : <main onClick={() => menu && setMenu(false)}>
@@ -538,6 +542,7 @@ function App({busReturn}) {
                 onChange={field=>changeStop(i,field)}
                 onSelect={place=>changeStop(i,fieldFor(place))}/>)}
               <LocationInput near={pickup.place} addresses={addresses.places} input={to} field={destination} onChange={f => {setDestination(f); setError('')}}
+                optionalDestination={optionalDestination} pickupOnlyAction={trip?.pickupOnly ? compareRides : undefined}
                 onSelect={place => {setDestination(fieldFor(place)); setError('')}}
                 swapLabel={stops.length ? 'Swap destination with last stop' : 'Swap locations'}
                 onSwap={stops.length ? ()=>swapFields(stops.length-1,'destination') : reverseRoute}/>
@@ -562,7 +567,7 @@ function App({busReturn}) {
             {preference >= 0 && <button type="button" className="preference" onClick={() => setPreferred(-1)}>
               {vehicles[preference].title} preferred <X size={15}/>
             </button>}
-            <button className="primary" type="submit" disabled={locating}>{tr('See prices')} <ArrowRight size={21} strokeWidth={2.25}/></button>
+            <button className="primary" type="submit" disabled={locating}>{tr(trip?.pickupOnly ? 'See metered fares' : 'See prices')} <ArrowRight size={21} strokeWidth={2.25}/></button>
           </form>
         </div>
       </section>
@@ -592,7 +597,7 @@ function App({busReturn}) {
           close()
         }}>{countLabel(n)} {n === riders && <Check size={16}/>}</button>)}
       </div>
-      <p className="note">We’ll show ride types with room for your group. {kind==='ride'&&'Select two or more riders to split the fare at checkout.'}</p>
+      <p className="note">We’ll show ride types with room for your group. {kind==='ride'&&'Set a destination and select two or more riders to split the fare at checkout.'}</p>
       {!request.active && (kind==='ride'||kind==='roundTrip'||guest) && <GuestChoice guest={guest} update={value=>{chooseGuest(value);close()}}/>}
     </Modal>}
     {panel === 'details' && <Modal title={vehicles[vehicle].title} close={close}>

@@ -1,3 +1,4 @@
+import {tr} from './language.mjs'
 import {ArrowRight, CircleCheck, ListPlus, RefreshCw} from 'lucide-react'
 import {useState} from 'react'
 import {Modal} from './Shared.jsx'
@@ -9,6 +10,7 @@ export function NextRide({account,render}) {
   const {queuedRide,offers,nextOpen,toggleNext,loading,pending,connectionError,act,refresh}=account
   const [confirm,setConfirm]=useState(false)
   const [error,setError]=useState('')
+  const next=queuedRide?.plan
   function toggle(open) {
     if(pending)return
     setConfirm(false)
@@ -25,7 +27,8 @@ export function NextRide({account,render}) {
     <button type="button" onClick={()=>toggle(true)} disabled={pending} aria-haspopup="dialog">
       {queuedRide?<CircleCheck size={21}/>:<ListPlus size={21}/>}
       <span aria-live="polite"><strong>{queuedRide?'Next ride accepted':'Find next ride'}</strong>
-        <small>{queuedRide?queuedRide.plan.pickup.name+' → '+queuedRide.plan.dropoff.name:'Accept one pickup for after this trip. Use while parked.'}</small>
+        <small>{next ? next.pickup.name+(next.dropoff?' → '+next.dropoff.name:' · '+tr('Metered ride'))
+          : 'Accept one pickup for after this trip. Use while parked.'}</small>
       </span>
       <ArrowRight size={19}/>
     </button>

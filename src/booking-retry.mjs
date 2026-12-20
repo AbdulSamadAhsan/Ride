@@ -21,8 +21,15 @@ export function checkoutDraft(retry,defaults,selection,invitation) {
 // A receipt starts a fresh trip at current prices. For a return trip the
 // stored route already includes the leg home. Ask for a new return time.
 export function receiptBooking(ride) {
-  const plan=isRoundTrip(ride.service) ? outboundRoute(ride.plan) : ride.plan
+  const plan=isRoundTrip(ride.service) ? outboundRoute(ride.plan) : bookingPlan(ride.plan)
   return {plan:{...plan,when:null},booking:bookingTerms(ride)}
+}
+
+// A metered trip's recorded end point is not a requested destination.
+export function bookingPlan(plan) {
+  if(!plan.pickupOnly)return plan
+  const {pickup,vehicle,riders,when}=plan
+  return {pickupOnly:true,pickup,vehicle,riders,when}
 }
 
 function bookingTerms(ride) {

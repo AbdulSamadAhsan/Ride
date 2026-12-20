@@ -1,0 +1,14 @@
+.rs-meter {
+  background:#eef8f3;
+  border:1px solid #bcdfd0;
+  border-radius:16px;
+  padding:15px;
+  color:#10463a;
+  margin-block:14px;
+}
+.rs-meter h3 {display:flex;align-items:center;gap:8px;margin:0;font-size:16px}
+.rs-meter dl {display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;margin:14px 0}
+.rs-meter dt {font-size:13px}
+.rs-meter dd {margin:2px 0 0;font-size:17px;font-weight:700}
+.rs-meter p {margin:0;font-size:14px;line-height:1.5}
+.rs-meter p.rs-meter-gap {background:#fff2cd;color:#694108;padding:10px;border-radius:10px;margin-block:10px}

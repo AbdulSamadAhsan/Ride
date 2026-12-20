@@ -1,0 +1,10 @@
+.dr-meter-terms,.dr-meter,.dr-meter-start{font-size:14px;line-height:1.5;margin-top:15px}
+.dr-meter-terms strong,.dr-meter-warning{display:block;background:#fff2c9;border-radius:10px;padding:9px 12px;margin-top:8px;color:#684101}
+.dr-meter{background:#f1f7f5;border:1px solid #c2e0d7;border-radius:15px;padding:15px}
+.dr-meter>strong{display:flex;align-items:center;gap:8px;color:#095444;font-size:16px}
+.dr-meter dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,92px),1fr));gap:8px;margin:12px 0 0}
+.dr-meter dl div{background:white;border-radius:10px;padding:8px 12px}
+.dr-meter dt{color:var(--muted);font-size:13px}
+.dr-meter dd{margin:0;font-size:18px;font-weight:750;font-variant-numeric:tabular-nums}
+.dr-meter p,.dr-meter-start .error{margin-top:10px}
+.dr-meter .secondary{background:white}

@@ -1,6 +1,6 @@
 import {tr} from './language.mjs'
 import { useEffect, useRef, useState } from 'react'
-import { ArrowDown, ArrowDownUp, ArrowUp, BriefcaseBusiness, House, LoaderCircle, MapPin, Navigation, Plane, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowDownUp, ArrowUp, BriefcaseBusiness, ChevronRight, Gauge, House, LoaderCircle, MapPin, Navigation, Plane, Trash2, X } from 'lucide-react'
 import { searchLocal, searchRemote } from './places.js'
 import { slots } from './saved-addresses.js'
 import { isAirport } from '../shared/airport.mjs'
@@ -8,12 +8,14 @@ import { isPakistanPoint } from '../shared/region.mjs'
 
 export const fieldFor = (place) => ({ text: place.name, place })
 
-export function LocationInput({ idPrefix='', pickup, near, stop, field, input, onChange, onSelect, onSwap, swapLabel, onGeo, locating, addresses, editingAddress }) {
+export function LocationInput({ idPrefix='', pickup, near, stop, field, input, onChange, onSelect, onSwap, swapLabel, onGeo, locating, addresses, editingAddress, optionalDestination, pickupOnlyAction }) {
   const [open, setOpen] = useState(false)
   const [matches, setMatches] = useState([])
   const [active, setActive] = useState(-1)
   const [status, setStatus] = useState('ready')
   const container = useRef(null)
+  const meterChoice = useRef(null)
+  const showMeterChoice = open && !!pickupOnlyAction
   const fieldId = editingAddress ? 'saved-address' : pickup ? 'pickup' : stop ? 'stop-' + stop.number : 'dropoff'
   const id=idPrefix+fieldId
   const query = field.place ? '' : field.text.trim()
@@ -27,6 +29,11 @@ export function LocationInput({ idPrefix='', pickup, near, stop, field, input, o
     place.name.toLowerCase() === p.name.toLowerCase() && Math.abs(p.lat - place.lat) < .02))]
   const results = [...saved.map(entry=>entry.place), ...suggestions.filter(p=>!saved.some(({place})=>
     place.lat===p.lat && place.lon===p.lon && place.name===p.name))].slice(0,8)
+
+  useEffect(()=>{
+    // Selecting a pickup focuses the field near the bottom of small screens.
+    if(showMeterChoice)meterChoice.current?.scrollIntoView({block:'nearest',behavior:'instant'})
+  },[showMeterChoice])
 
   useEffect(() => {
     if (!open) return
@@ -90,7 +97,7 @@ export function LocationInput({ idPrefix='', pickup, near, stop, field, input, o
     }
   }
 
-  const placeholder = editingAddress ? 'Search for an address' : pickup ? 'Enter pickup location' : stop ? 'Enter stop ' + stop.number : 'Enter destination'
+  const placeholder = editingAddress ? 'Search for an address' : pickup ? 'Enter pickup location' : stop ? 'Enter stop ' + stop.number : optionalDestination ? 'Destination (optional)' : 'Enter destination'
   return (
     <div className={'place-field ' + (stop ? 'stop' : fieldId)} ref={container} onBlur={e => {
       if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false)
@@ -99,6 +106,7 @@ export function LocationInput({ idPrefix='', pickup, near, stop, field, input, o
         {editingAddress ? <MapPin aria-hidden size={18}/> : <span className="point" aria-hidden="true">{stop?.number}</span>}
         <input role="combobox" maxLength={180} autoComplete="off" autoCorrect="off" spellCheck="false"
           aria-label={editingAddress ? editingAddress + ' address' : pickup ? tr('Pickup location') : stop ? 'Stop ' + stop.number : tr('Destination')}
+          aria-description={optionalDestination ? tr('Leave blank for a metered ride.') : undefined}
           aria-expanded={open} aria-controls={id + '-results'} aria-autocomplete="list"
           aria-activedescendant={open && active >= 0 ? id + active : undefined}
           ref={input} placeholder={tr(placeholder)} value={locating ? 'Finding your location…' : field.text}
@@ -140,6 +148,14 @@ export function LocationInput({ idPrefix='', pickup, near, stop, field, input, o
             </button>}
       </div>
       {open && <div className="suggestions pop-in" onMouseDown={e => e.preventDefault()}>
+        {pickupOnlyAction && <button type="button" ref={meterChoice} className="pickup-only-choice" onClick={()=>{
+          setOpen(false)
+          pickupOnlyAction()
+        }}>
+          <Gauge size={21} aria-hidden/>
+          <span><b>{tr('Continue without a destination')}</b>{tr('Pay by distance and time.')}</span>
+          <ChevronRight size={17} aria-hidden/>
+        </button>}
         {!query && <span className="suggestions-heading">{saved.length ? 'Saved and popular places' : 'Popular places in Pakistan'}</span>}
         <div role="listbox" id={id + '-results'} aria-label="Places">
           {results.map((p, i) => (

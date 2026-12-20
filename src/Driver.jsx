@@ -38,6 +38,7 @@ import { AccountRating, PersonScore } from './Rating.jsx'
 import { mergeReceipt } from './receipt-updates.mjs'
 import { ShareArrival } from './Arrival.jsx'
 import { ShareDriverLocation } from './DriverLocation.jsx'
+import { DriverMeter, MeterStart, MeterTerms, meterPosition } from './DriverMeter.jsx'
 import { Bulletin } from './Bulletin.jsx'
 import { usePickupWaiting } from './Waiting.jsx'
 import { PickupInfo, StartPin } from './Pickup.jsx'
@@ -129,6 +130,7 @@ function PickupAction({ride,act,pending}) {
   if(locked)return <p className="dr-hint" role="status">
     You can mark arrival and start the ride from {timeLabel(opens)}, 15 minutes before pickup.
   </p>
+  if(status==='arrived' && plan.pickupOnly)return <MeterStart ride={ride} act={act} pending={pending}/>
   if(status==='arrived' && ride.pinRequired)return <StartPin pending={pending} start={pin=>act('start',id,pin)}/>
   return <button className="primary" disabled={pending} onClick={()=>act(steps[status].command,id)}>
     {pending ? 'Updating…' : <>{tr(steps[status].label)} <ArrowRight size={19}/></>}
@@ -148,7 +150,7 @@ function RequestCard({ ride:bookedRide, savedUpdates, pending, act, chat, auth, 
   const nextStop = status === 'riding' && plan.stops?.[reached]
   const turnaround = nextStop && isRoundTrip(ride.service) && reached+1===plan.stops.length
   const awaitingReturn = status==='riding' && beforeReturn(ride.service)
-  const estimate = open ? null : estimateTrip(routePoints(plan))
+  const estimate = open || plan.pickupOnly ? null : estimateTrip(routePoints(plan))
   const scheduled = plan.when !== null && plan.when > Date.now()
   return <article className="dr-card">
     <div className="dr-title">
@@ -164,7 +166,7 @@ function RequestCard({ ride:bookedRide, savedUpdates, pending, act, chat, auth, 
     <ServiceDetails ride={ride} driver/>
     {ride.pool&&<PoolStatus ride={ride} driver/>}
     {ride.splitFare&&<p className="dr-hint">Split fare · Each passenger can pay separately at drop-off.</p>}
-    {!open && auth && <DriverRouteChange ride={bookedRide} auth={auth} refresh={refresh} disabled={pending}/>}
+    {!open && auth && !plan.pickupOnly && <DriverRouteChange ride={bookedRide} auth={auth} refresh={refresh} disabled={pending}/>}
     <div className="dr-person">
       <div className="dr-rider"><UserRound size={18}/>{!open && (ride.guest?.name || ride.riderName) || (parcel?'Sender':'Rider')}</div>
       <PersonScore score={ride.riderScore} role="rider"/>
@@ -180,12 +182,14 @@ function RequestCard({ ride:bookedRide, savedUpdates, pending, act, chat, auth, 
       <span>{vehicle.title}</span>
     </div>
     <Itinerary plan={plan} approximate={open} reached={ride.reachedStops}/>
+    {plan.pickupOnly && <MeterTerms ride={ride}/>}
     {status === 'accepted' && auth && <ShareArrival ride={ride} auth={auth}/>}
     {!open && auth && <ShareDriverLocation key={offerKey(ride)} ride={ride} auth={auth}/>}
     {!open && <PickupInfo ride={ride} driver/>}
     {!open && chat && <RideChat role="driver" ride={ride} disabled={pending} {...chat}/>}
     {(estimate || ride.quoteCents !== undefined) && <div className="dr-estimate">
-      <span>{estimate ? 'Estimated ' + estimate.minutes + ' min · ' + estimate.km + ' km' :
+      <span>{plan.pickupOnly ? tr(status!=='riding' ? 'Minimum rider fare' : ride.meter?.stoppedAt ? 'Meter stopped' : 'Meter so far') :
+        estimate ? 'Estimated ' + estimate.minutes + ' min · ' + estimate.km + ' km' :
         ride.service?.type==='rental' ? 'Rental estimate' : isRoundTrip(ride.service) ? 'Travel fare' : 'Rider total'}
         {ride.quoteCommissionCents !== undefined && <small>Rider commission {money(ride.quoteCommissionCents)}</small>}
         {ride.quoteGstCents !== undefined && <small>Rider GST {money(ride.quoteGstCents)}</small>}
@@ -208,7 +212,7 @@ function RequestCard({ ride:bookedRide, savedUpdates, pending, act, chat, auth, 
     {scheduled && (open || status === 'accepted') && <p className="dr-hint">
       To return for this scheduled pickup, sign in with the same driver account.
     </p>}
-    {!open && <a target="_blank" rel="noreferrer" className="secondary"
+    {!open && !(plan.pickupOnly && status==='riding') && <a target="_blank" rel="noreferrer" className="secondary"
       href={directions(plan,status === 'riding',reached)}>
       <Navigation size={17}/>{nextStop ? 'Directions via stops' : 'Directions to ' + (status === 'riding' ? 'destination' : 'pickup')}
     </a>}
@@ -219,7 +223,8 @@ function RequestCard({ ride:bookedRide, savedUpdates, pending, act, chat, auth, 
         <Check size={17}/>{turnaround?'Mark arrival and start waiting':'Mark stop '+(reached+1)+' reached'}
       </button>
     </>}
-    {status === 'arrived' && !ride.pinRequired && <p className="dr-hint">{parcel?'Check the contents and delivery address with the sender before pickup.':'Check the rider’s destination before you start the ride.'}</p>}
+    {status === 'arrived' && !ride.pinRequired && !plan.pickupOnly && <p className="dr-hint">{parcel?'Check the contents and delivery address with the sender before pickup.':'Check the rider’s destination before you start the ride.'}</p>}
+    {status==='riding' && plan.pickupOnly && auth && <DriverMeter ride={ride} auth={auth} act={act} pending={pending}/>}
     {open && !asNext && auth && <DriverCounter ride={ride} auth={auth} plate={plate} disabled={pending||ride.renewing} refresh={refresh}/>}
     {asNext==='reserved' ? null : asNext==='offer' ?
       <button type="button" className="primary" disabled={pending || ride.renewing} onClick={()=>act('acceptNext',ride.id)}>
@@ -232,7 +237,7 @@ function RequestCard({ ride:bookedRide, savedUpdates, pending, act, chat, auth, 
       <button className="primary" disabled={pending} onClick={()=>act('startReturn',ride.id)}>
         Start return trip <ArrowRight size={19}/>
       </button>) : status === 'riding'
-      ? <FinishRide parcel={parcel} key={ride.routeVersion??0} pending={pending} finish={otp=>act('finish',ride.id,otp)}/>
+      ? (!plan.pickupOnly || ride.meter?.stoppedAt) && <FinishRide parcel={parcel} key={ride.routeVersion??0} pending={pending} finish={otp=>act('finish',ride.id,otp)}/>
       : <PickupAction ride={ride} act={act} pending={pending}/>}
     {status==='arrived' && <NoShow key={ride.id} ride={bookedRide} pending={pending} act={act}/>}
     {!open && status !== 'riding' && <button className="dr-cancel" disabled={pending} onClick={() => setConfirm('cancelDriver')}>{tr('Cancel ride')}</button>}
@@ -587,6 +592,7 @@ export function useDriver(driverMode, riderRide, onChange) {
     const { key, token, driver } = session
     setPending(true)
     setNotice('')
+    const meterStep=trip?.plan.pickupOnly && (command==='start' || command==='stopMeter')
     try {
       if(command==='acceptNext'||command==='releaseNext') {
         const accepting=command==='acceptNext'
@@ -607,6 +613,13 @@ export function useDriver(driverMode, riderRide, onChange) {
         setNotice(offer.manualOfferId ? 'Admin offer declined.' : 'Request rejected. Other drivers can still accept it.')
         return
       }
+      let fix
+      if(meterStep) {
+        // Never replay a stale start. A missing final sample can be handled
+        // by the meter without running up extra time at the destination.
+        fix=command==='start' ? await meterPosition() : await meterPosition(4000).catch(()=>undefined)
+        if(sessionRef.current?.key!==key)return
+      }
       const { ride, rematching } = await dispatch(command === 'accept'
         ? { action: command, id, key, token, driver:publicDriver(driver), expectedPlate:driver.plate,
             expectedNetCents:offer.earnings?.netCents,expectedPartnerNetCents:offer.pool?.partnerNetCents,
@@ -616,7 +629,7 @@ export function useDriver(driverMode, riderRide, onChange) {
           ? {action:command,id,key,token,routeVersion:trip?.routeVersion,stopNumber:(trip?.reachedStops ?? 0)+1}
           : command === 'finish'
             ? {action:command,id,key,token,routeVersion:trip?.routeVersion,otp:code ?? '',includeScore:true}
-            : { action: command, id, key, token, pin:code })
+            : { action: command, id, key, token, pin:code, fix })
       if (command==='accept' || command==='cancelDriver') tools.record(command,id)
       onChange(ride)
       setOffers([])
@@ -632,6 +645,7 @@ export function useDriver(driverMode, riderRide, onChange) {
         setTrip(ride)
       }
     } catch (reason) {
+      if(meterStep)return tr(message(reason))
       if((reason.status===0||reason.status===503) && trip?.id===id &&
          ['arrive','start','stopReached'].includes(command)) {
         const step=command==='stopReached'?(trip.reachedStops??0)+1:command

@@ -129,7 +129,7 @@ function TripDetails({token}) {
         </div>
         <div aria-live="polite">
           <h1>{titles[status]}</h1>
-          {status === 'riding' && <p>{next ? 'Next stop · '+next.name : 'Heading to '+plan.dropoff.name}</p>}
+          {status === 'riding' && plan.dropoff && <p>{next ? 'Next stop · '+next.name : 'Heading to '+plan.dropoff.name}</p>}
           {status !== 'riding' && status !== 'arrived' && scheduled &&
             <p>Scheduled pickup · {timeLabel(plan.when)}</p>}
         </div>
@@ -144,7 +144,7 @@ function TripDetails({token}) {
             </div>
           </> : <>
             <MapPinOff size={19} aria-hidden/>
-            <p>No recent rider location. The map shows the planned route.</p>
+            <p>No recent rider location. The map shows the {plan.dropoff ? 'planned route' : 'pickup'}.</p>
           </>}
         </div>
       </div>

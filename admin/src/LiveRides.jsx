@@ -27,6 +27,12 @@ const secondsLeft=(offer,now)=>Math.max(0,Math.ceil((offer.expiresAt-now)/1000))
 const stages={searching:labels.searching,accepted:labels.accepted,arrived:labels.arrived,riding:labels.riding,scheduled:'Scheduled'}
 const stage=(ride,now)=>ride.status==='searching'&&ride.dispatchAt>now?'scheduled':ride.status
 const driverLabel=d=><><bdi>{d.name}</bdi> · <bdi>{d.plate}</bdi></>
+const fareLabel=ride=>ride.pickupOnly?'Metered · final fare at drop-off':money(ride.totalCents)
+function RouteTitle({ride}) {
+  return <strong><bdi>{ride.pickup.name}</bdi>{ride.pickupOnly?' · Metered ride':<>
+    {' '}<ArrowRight size={14} aria-label="to"/> <bdi>{ride.roundTrip?'Round trip via '+ride.stops.at(-1).name:ride.dropoff.name}</bdi>
+  </>}</strong>
+}
 const snapshotAge=feed=>Math.max(0,Date.now()-feed.requestedAt)
 const serverNow=feed=>feed.now+snapshotAge(feed)
 
@@ -146,8 +152,8 @@ function Assignment({initial,ride,drivers,now,stale,loading,saving,refresh,submi
   return <Dialog key={chosen?.driverId??"select"} title={title+' · '+ref(initial.id)} close={close} busy={saving}>
     <div className="dispatch-choice">
       <div className="dispatch-summary">
-        <strong><bdi>{initial.pickup.name}</bdi> → <bdi>{initial.roundTrip?'Round trip via '+initial.stops.at(-1).name:initial.dropoff.name}</bdi></strong>
-        <span><bdi>{initial.riderName}</bdi> · {initial.categoryTitle} · {money(initial.totalCents)}</span>
+        <RouteTitle ride={initial}/>
+        <span><bdi>{initial.riderName}</bdi> · {initial.categoryTitle} · {fareLabel(initial)}</span>
         {reassign&&<span>Current driver · {driverLabel(initial.driver)}</span>}
       </div>
       {changed?<p role="alert">This ride or offer has changed. Close this window to review the latest status.</p>:
@@ -204,7 +210,7 @@ function ActiveRideDetails({ride,now,stale,open}) {
   const left=offer&&secondsLeft(offer,now)
   return <div className="live-detail">
     <div className="live-split">
-      <div><h2><bdi>{ride.riderName}</bdi></h2><p>{ride.categoryTitle} · {money(ride.totalCents)}</p></div>
+      <div><h2><bdi>{ride.riderName}</bdi></h2><p>{ride.categoryTitle} · {fareLabel(ride)}</p></div>
       <RideStatus ride={ride} now={now}/>
     </div>
     <div className="live-match">
@@ -226,7 +232,7 @@ function ActiveRideDetails({ride,now,stale,open}) {
     <ol className="stops" aria-label="Ride route">
       <li><small>Pickup</small><bdi>{ride.pickup.name}</bdi></li>
       {ride.stops.map((s,i)=><li key={i}><small>Stop {i+1}{i<ride.reachedStops?' · Reached':i===ride.reachedStops&&ride.status==='riding'?' · Next':''}</small><bdi>{s.name}</bdi></li>)}
-      <li><small>Destination</small><bdi>{ride.dropoff.name}</bdi></li>
+      {!ride.pickupOnly&&<li><small>Destination</small><bdi>{ride.dropoff.name}</bdi></li>}
     </ol>
     <dl className="facts">
       <div><dt>Requested</dt><dd>{stamp(ride.createdAt)}</dd></div>
@@ -258,7 +264,7 @@ export function LiveRides({access,initialId='',logout}) {
   const stale=!!error||!feed||feed.invalid||snapshotAge(feed)>=20000
   const rides=feed?.rides??[]
   const list=rides.filter(r=>(!status||stage(r,now)===status)&&matches(query,r.id,ref(r.id),r.riderName,r.driver?.name,r.driver?.plate,
-    r.pickup.name,r.dropoff.name,r.categoryTitle,r.manualOffer?.name,r.manualOffer?.plate,...r.stops.map(s=>s.name)))
+    r.pickup.name,r.pickupOnly?'Metered ride':r.dropoff.name,r.categoryTitle,r.manualOffer?.name,r.manualOffer?.plate,...r.stops.map(s=>s.name)))
   const ride=list.find(r=>r.id===id)
   const hiddenByFilter=id&&!ride&&rides.some(r=>r.id===id)
   const gpsCount=list.filter(r=>hasGPS(r,now)).length
@@ -311,7 +317,7 @@ export function LiveRides({access,initialId='',logout}) {
                   <span className={'live-number'+(gps?' gps':'')}>{index+1}</span>
                   <span className="live-item">
                     <span className="live-split"><b>{ref(r.id)}</b><RideStatus ride={r} now={now}/></span>
-                    <strong><bdi>{r.pickup.name}</bdi> <ArrowRight size={14} aria-label="to"/> <bdi>{r.roundTrip?'Round trip via '+r.stops.at(-1).name:r.dropoff.name}</bdi></strong>
+                    <RouteTitle ride={r}/>
                     <span><bdi>{r.riderName}</bdi> · <bdi>{r.driver?.name||'Unassigned'}</bdi></span>
                     <small className={gps?'live-position':''}>
                       {gps?<><LocateFixed size={14}/>GPS · {age(r.position.at,now)}</>:'Pickup only'}

@@ -12,7 +12,7 @@ function tripDetails(ride) {
     ...(driver ? [['Plate',driver.plate],['Vehicle',driver.car],['Driver',driver.name]] : []),
     ['Pickup',place(plan.pickup)],
     ...(plan.stops ?? []).map((p,i)=>['Stop '+(i+1),place(p)]),
-    ['Drop-off',place(plan.dropoff)],
+    ['Drop-off',plan.dropoff ? place(plan.dropoff) : tr('No destination set')],
     ['Roam ride',ride.id.slice(0,8).toUpperCase()],
   ]
 }

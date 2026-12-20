@@ -61,7 +61,7 @@ export function ratio(value,total) {
 export function sortedOffers(offers,destination) {
   const query=destination.trim().toLocaleLowerCase()
   if (!query) return offers
-  const matches=offer=>offer.plan.dropoff.name.toLocaleLowerCase().includes(query)
+  const matches=offer=>offer.plan.dropoff?.name.toLocaleLowerCase().includes(query)
   // Stable partition, keeping the original order within each group.
   return [...offers.filter(matches),...offers.filter(offer=>!matches(offer))]
 }
@@ -91,6 +91,7 @@ export function shiftStatus({online,trip,busy,lastInput,started,idle,rest,now}) 
 export function tripSummary(ride) {
   if (!ride?.driver || !['accepted','arrived','riding'].includes(ride.status)) return ''
   const {plan,driver}=ride
-  const route=[plan.pickup,...(plan.stops ?? []),plan.dropoff].map(p=>p.name).join(' → ')
+  const route=plan.dropoff ? [plan.pickup,...(plan.stops ?? []),plan.dropoff].map(p=>p.name).join(' → ')
+    : 'Metered ride from '+plan.pickup.name+' · No destination set'
   return ['My Roam ride '+ride.id.slice(0,8).toUpperCase(),route,driver.car+' · '+driver.plate].join('\n')
 }

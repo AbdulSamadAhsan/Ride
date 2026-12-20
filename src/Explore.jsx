@@ -5,9 +5,9 @@ import { canServeAirport } from '../shared/airport.mjs'
 import { Car, Logo } from './Shared.jsx'
 
 const steps = [
-  { Icon: MapPin, title: 'Set your route', text: 'Enter your pickup and destination. Choose when you want to go and how many people are riding.' },
-  { Icon: CarFront, title: 'Compare rides', text: 'See estimated fares and travel times. Pick a vehicle with enough room for everyone.' },
-  { Icon: CheckCircle2, title: 'Find a driver', text: 'Confirm your route to send a request. When a driver accepts, check their name, vehicle and number plate.' },
+  { Icon: MapPin, title: 'Set your pickup', text: 'Enter your pickup and choose a time. For a regular ride, leave the destination blank to travel by meter.' },
+  { Icon: CarFront, title: 'Compare rides', text: 'Check the fare estimate or meter rates. Pick a vehicle with enough room for everyone.' },
+  { Icon: CheckCircle2, title: 'Find a driver', text: 'Confirm your ride to send a request. When a driver accepts, check their name, vehicle and number plate.' },
 ]
 
 export function Explore({ choose, help, safety, airport, browsing }) {

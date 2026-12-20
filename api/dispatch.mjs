@@ -1,6 +1,7 @@
 import {guestBlocked} from '../shared/passenger-safety.mjs'
 import {protectDriver,changingDriver,changingRider,riderBookingError} from '../shared/fleet-guard.mjs'
 import {beforeReturn,isRoundTrip,roundTripRoute} from '../shared/round-trip.mjs'
+import {startMeter,updateMeter,meterPreview,meterView,checkMeterEnd} from '../shared/meter.mjs'
 import {previewOvertime,settleTimedFare,startReturn} from '../shared/timed-settlement.mjs'
 import {serviceError,normalizeService,serviceFare,serviceView} from '../shared/services.mjs'
 import {validBid,bidFare} from '../shared/bids.mjs'
@@ -53,7 +54,7 @@ const day = 24 * hour
 const pageSize = 50
 const hash = text => createHash('sha256').update(text).digest('hex')
 const ongoing = status => ['accepted', 'arrived', 'riding'].includes(status)
-const driverActions = [...splitDriverActions,'acceptNext','releaseNext','counterFare','driverOffline','setDriverAvailability','decideRoute','presence','startReturn','stopReached', 'location', 'list', 'accept', 'reject', 'rateRider', 'arrive', 'start', 'finish', 'cancelDriver', 'reportNoShow', 'driverHistory', 'collect', 'messageDriver', 'callDriver', 'contactDriver', 'alertsDriver']
+const driverActions = [...splitDriverActions,'meterFix','stopMeter','acceptNext','releaseNext','counterFare','driverOffline','setDriverAvailability','decideRoute','presence','startReturn','stopReached', 'location', 'list', 'accept', 'reject', 'rateRider', 'arrive', 'start', 'finish', 'cancelDriver', 'reportNoShow', 'driverHistory', 'collect', 'messageDriver', 'callDriver', 'contactDriver', 'alertsDriver']
 const readOnly = ['findPools','repeatBookings','quoteRoute','cashTopUpStatus','cancelQuote', 'list', 'status', 'wallet', 'riderHistory', 'driverHistory', 'followTrip', 'alertState']
 const riderProfileActions = [...splitRiderActions,'nearbyDrivers','findPools','repeatBookings','cancelRepeat','cashTopUpStatus','requestCashTopUp','wallet','riderHistory','rate',...riderOfficeActions]
 const validToken = s => typeof s === 'string' && /^[a-f0-9]{64}$/.test(s)
@@ -118,6 +119,7 @@ function clearCoordination(ride) {
   delete ride.rejectedBy
   if (closed(ride)) {
     clearRouteRequest(ride)
+    delete ride.meter
     delete ride.routeOffer
     if(ride.service?.type==='parcel')ride.service={type:'parcel',size:ride.service.size}
     delete ride.adminPositionAt
@@ -272,6 +274,8 @@ async function adminCompletion({action,id,otp},read,write,now,accounts,notify) {
     if (ride.status!=='riding' || !ride.driverHash || !isLiveRide(ride,time)) {
       return fail('Only in-progress rides can be completed. Refresh the rides list.',409)
     }
+    const meterIssue=checkMeterEnd(ride,fail)
+    if(meterIssue)return meterIssue
     if (beforeReturn(ride.service)) return fail('The driver must start the return leg before completion.',409)
     if (ride.adminEndLockedUntil>time) return locked()
     if (action==='adminEndOtp') {
@@ -314,11 +318,13 @@ function parsePlan(plan, now, catalog, bookedCategory) {
   const from = place(pickup)
   const to = place(dropoff)
   const category=bookedCategory ?? (okVehicle(vehicle,catalog) && catalog.categories[vehicle])
-  if (!from || !to || !Number.isInteger(riders) || !category || category.id!==vehicle
+  const pickupOnly=plan?.pickupOnly===true
+  if (pickupOnly && (dropoff!==undefined || !Array.isArray(stops) || stops.length || bookedCategory)) return null
+  if (!from || (!pickupOnly && !to) || !Number.isInteger(riders) || !category || category.id!==vehicle
     || riders < 1 || riders > category.seats) return null
   if (when !== null && (!Number.isSafeInteger(when) || when <= now || when - now > day * 30)) return null
   if (!Array.isArray(stops) || stops.length > maxStops) return null
-  const route = {pickup:from, dropoff:to, ...(stops.length && {stops:stops.map(place)}), riders,vehicle,when}
+  const route = {pickup:from, ...(pickupOnly ? {pickupOnly:true} : {dropoff:to}), ...(stops.length && {stops:stops.map(place)}), riders,vehicle,when}
   return validRoute(route) ? route : null
 }
 
@@ -334,6 +340,7 @@ function view(r, isRider = false, serverNow) {
   const waiting = status === 'accepted' || status === 'arrived'
   const showPickup = waiting || (isRider && status === 'searching')
   return {id, plan, status, createdAt, expiresAt, driver, riderName:driver ? r.riderName : undefined,
+    ...(r.meter && status==='riding' && {meter:meterView(r,serverNow)}),
     service:serviceView(r,isRider?'rider':'driver',serverNow),
     ...splitView(r,isRider,serverNow),
     ...poolView(r,isRider),
@@ -394,8 +401,12 @@ function view(r, isRider = false, serverNow) {
     fare: status === 'completed' ? r.fare : undefined}
 }
 
+function previewFare(r,time) {
+  return r.meter ? meterPreview(r,time,bookedEarnings) : previewOvertime(r,time,bookedEarnings)
+}
+
 function riderView(r,time) {
-  const ride = view(previewOvertime(r,time,bookedEarnings),true,time)
+  const ride = view(previewFare(r,time),true,time)
   if (r.cases?.length) ride.cases=r.cases
   if (ride.fare?.paidAt && r.rewards) {
     const {loyaltyCents,referralCents}=r.rewards
@@ -457,7 +468,7 @@ function followTrip(rides, code, time) {
   const {status,plan,reachedStops,driver,tripShare} = ride
   const {pickup,stops,dropoff,when,riders,vehicle} = plan
   const position = tripShare.position
-  return reply({trip:{status,plan:{pickup,stops,dropoff,when,riders,vehicle},reachedStops,
+  return reply({trip:{status,plan:{pickup,stops,dropoff,when,riders,vehicle,...(plan.pickupOnly && {pickupOnly:true})},reachedStops,
     driver:driver && {name:driver.name,car:driver.car,plate:driver.plate,vehicle:driver.vehicle},
     position:position && time - position.at < minute ? position : undefined,
     now:time,expiresAt:Math.min(tripShare.expiresAt,ride.expiresAt ?? Infinity)}})
@@ -565,7 +576,7 @@ function restoreLiveScores(snapshot,forDriver) {
 }
 
 function driverView(r,time) {
-  const preview=previewOvertime(r,time,bookedEarnings)
+  const preview=previewFare(r,time)
   const ride = view(preview,false,time)
   if (ride.status==='accepted' && ride.plan.when) ride.serverNow=time
   if (ride.fare?.priorPenaltyCents) {
@@ -636,7 +647,7 @@ function offer(r,window,owner,time) {
     return { lat, lon, name: hidden ? 'Near ' + lat + ', ' + lon : p.name, address: '' }
   }
   return {...driverView(r,time), ...(owner && driverBidView(r,owner,time)), ...window, plan: {...r.plan, pickup:coarse(r.plan.pickup),
-    ...(r.plan.stops && {stops:r.plan.stops.map(coarse)}), dropoff:coarse(r.plan.dropoff)}}
+    ...(r.plan.stops && {stops:r.plan.stops.map(coarse)}), ...(r.plan.dropoff && {dropoff:coarse(r.plan.dropoff)})}}
 }
 
 const reply = (body, status = 200) => Response.json(body, {status, headers:{'Cache-Control':'no-store'}})
@@ -1386,6 +1397,9 @@ export function makeDispatch({read:load, write:save, bindDues, enqueue, accounts
           }
           const outbound = parsePlan(body.plan, time,catalog)
           if (!outbound) return fail('Check your locations, group size and pickup time. You can book up to 30 days ahead.')
+          if(outbound.pickupOnly && (body.service!==undefined || body.pool!==undefined || body.bidPercent!==undefined ||
+              body.repeat!==undefined || body.splitFare===true))
+            return fail('Add a destination to use this booking option.')
           const invalidService=serviceError(body.service,outbound,time)
           if(invalidService)return fail(invalidService)
           const service=normalizeService(body.service,outbound,time)
@@ -1395,7 +1409,7 @@ export function makeDispatch({read:load, write:save, bindDues, enqueue, accounts
           const plan=isRoundTrip(service) ? roundTripRoute(outbound) : outbound
           if (!routePoints(plan).every(isPakistanPoint)) return fail('Choose a pickup, stops and destination in Pakistan.')
           if(!served(plan.pickup,catalog.rules))return fail('Choose a pickup within a supported service area.')
-          const category=effectiveCategory(catalog.categories[plan.vehicle],plan,catalog.rules,time)
+          const category={...effectiveCategory(catalog.categories[plan.vehicle],plan,catalog.rules,time)}
           if (airportRestricted(plan,category)) return fail('This category is unavailable for airport trips. Review the available ride types.')
           const bidding=body.bidPercent!==undefined
           const pooling=body.pool!==undefined
@@ -1501,7 +1515,7 @@ export function makeDispatch({read:load, write:save, bindDues, enqueue, accounts
             if (body.matchRound!==(ride.previousDrivers?.length??0) ||
                 body.routeVersion!==(ride.routeVersion??0) || ride.routeChange || ride.pool ||
                 (action==='stopReached' && isRoundTrip(ride.service) && body.stopNumber===ride.plan.stops.length) ||
-                (action==='start' && (ride.pinRequired || ride.category?.waitPerMinuteCents>0 || ride.service?.type==='rental' || isRoundTrip(ride.service)))) {
+                (action==='start' && (ride.plan.pickupOnly || ride.pinRequired || ride.category?.waitPerMinuteCents>0 || ride.service?.type==='rental' || isRoundTrip(ride.service)))) {
               return fail('The trip changed or requires an online check. Review your current ride.',409)
             }
           }
@@ -1534,11 +1548,17 @@ export function makeDispatch({read:load, write:save, bindDues, enqueue, accounts
             if(action==='takeCounter')await notify?.(snapshot,[{ride,kind:'assigned'}])
             return reply(isDriver?{sent:true}:{ride:riderView(ride,time)})
           }
-          if (riderRouteActions.includes(action) || action==='decideRoute') {
+          if (action==='meterFix' || action==='stopMeter') {
+            if(ride.driverHash!==owner)return fail('You are not assigned to this ride.',403)
+            const error=updateMeter(ride,body,time,bookedEarnings,fail)
+            if(error)return error
+          } else if (riderRouteActions.includes(action) || action==='decideRoute') {
             const response=editRoute({ride,body,owner,parsePlan,bookedEarnings,fail,reply})
             if (response) return response
           } else if (action === 'endOtp') {
             if (ride.status !== 'riding') return fail('The end ride OTP is available only during a ride.',409)
+            const meterIssue=checkMeterEnd(ride,fail)
+            if(meterIssue)return meterIssue
             if (beforeReturn(ride.service)) return fail('Show the OTP after the driver starts your return trip.',409)
             if (ride.endChallenge?.expiresAt > time) return endCodeResponse(ride,time)
             rotateEndCode(ride,time)
@@ -1818,6 +1838,8 @@ export function makeDispatch({read:load, write:save, bindDues, enqueue, accounts
             if (action === 'finish') {
               if (beforeReturn(ride.service)) return fail('Start the return trip before finishing the ride.',409)
               if((body.routeVersion??0)!==(ride.routeVersion??0))return fail('Your route changed. Check the destination first.',409)
+              const meterIssue=checkMeterEnd(ride,fail)
+              if(meterIssue)return meterIssue
               if (ride.endLockedUntil > time) return fail('Too many attempts. Wait one minute before trying again.',429)
               if (typeof body.otp !== 'string' || !/^\d{6}$/.test(body.otp)) return fail('Enter the rider’s six-digit end ride OTP.',400)
               if (!ride.endChallenge || ride.endChallenge.expiresAt <= time) {
@@ -1855,6 +1877,10 @@ export function makeDispatch({read:load, write:save, bindDues, enqueue, accounts
             if (next === 'arrived') ride.arrivedAt = time
             if (next === 'riding') {
               if(ride.routeChange)clearRouteRequest(ride)
+              if(ride.plan.pickupOnly) {
+                const error=startMeter(ride,body,time,fail)
+                if(error)return error
+              }
               settleWaiting(ride,time)
             }
             if (next === 'arrived' && ride.feeStartsAt) ride.feeStartsAt = Math.min(ride.feeStartsAt,time)
@@ -1864,7 +1890,7 @@ export function makeDispatch({read:load, write:save, bindDues, enqueue, accounts
             if (next === 'riding') {
               if(activeTimedTrip(ride)) {
                 delete ride.expiresAt
-                ride.service.startedAt=time
+                if(!ride.plan.pickupOnly)ride.service.startedAt=time
               } else ride.expiresAt = time + 10*hour
             }
             if(ride.pool && (next==='arrived'||next==='riding'))advancePool(snapshot,ride,time,clearCoordination)

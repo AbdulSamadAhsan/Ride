@@ -39,6 +39,7 @@ export function CompleteRide({ride,clockOffset=0,generate,save,close}) {
   const adjustable=ride.rental?.startedAt!=null ||
     (ride.roundTrip?.startedAt!=null && ride.roundTrip.reservedWaitMinutes!=null)
   const overtime=ride.rental?.overtime && ride.rental.startedAt!=null
+  const waitingForMeter=ride.pickupOnly&&!ride.meterStopped
 
   useEffect(()=>{
     if(!code) return
@@ -62,7 +63,7 @@ export function CompleteRide({ride,clockOffset=0,generate,save,close}) {
   },[code])
 
   async function submit(operation) {
-    if(sending.current) return
+    if(waitingForMeter || sending.current) return
     if(operation==='finish' && (!code || code.deadline<=Date.now() || entered.length!==6)) return
     sending.current=true
     setPending(operation)
@@ -88,14 +89,20 @@ export function CompleteRide({ride,clockOffset=0,generate,save,close}) {
     void submit('finish')
   }
   const busy=!!pending
+  if(waitingForMeter)return <Dialog title={'Complete ride '+ref(ride.id)} close={close}>
+    <p>The driver must stop the meter at drop-off. Then refresh Rides to review the final fare and issue an admin OTP.</p>
+  </Dialog>
   return <Dialog title={'Complete ride '+ref(ride.id)} close={close} busy={busy}>
     <div className="review-panel">
       <div className="review-summary">
         <span className="review-symbol"><Flag size={19} aria-hidden/></span>
-        <div><strong dir="auto">{ride.dropoff}</strong><span>Destination · {ride.rider}</span></div>
-        <div className="review-sum"><strong>{money(ride.totalCents)}</strong><span>{overtime?'Quoted fare':adjustable?'Maximum fare':'Total fare'}</span></div>
+        <div><strong dir="auto">{ride.pickupOnly?ride.pickup:ride.dropoff}</strong><span>{ride.pickupOnly?'Pickup':'Destination'} · {ride.rider}</span></div>
+        <div className="review-sum"><strong>{money(ride.totalCents)}</strong><span>{ride.pickupOnly?'Metered fare':overtime?'Quoted fare':adjustable?'Maximum fare':'Total fare'}</span></div>
       </div>
+      {ride.meterGap&&<div className="flash warn">GPS gap · review the recorded distance and fare with the driver and rider before completing the trip.</div>}
       <dl className="review-facts">
+        {ride.pickupOnly&&ride.km!=null&&<div><dt>Recorded distance</dt><dd>{ride.km} km</dd></div>}
+        {ride.pickupOnly&&ride.minutes!=null&&<div><dt>Time billed</dt><dd>{ride.minutes} min</dd></div>}
         {ride.rental&&<div><dt>Hourly rental reserved</dt><dd>{ride.rental.hours*60} min</dd></div>}
         {overtime&&<RentalOvertime rental={ride.rental} clockOffset={clockOffset}/>}
         {!!ride.waitingCents&&<div><dt>Includes waiting · {ride.waitingMinutes} min</dt><dd>{money(ride.waitingCents)}</dd></div>}

@@ -1,0 +1,15 @@
+.suggestions .pickup-only-choice {
+  display:flex;align-items:center;text-align:start;gap:10px;width:100%;min-height:58px;scroll-margin-bottom:12px;
+  background:#fff5d8;color:#503c06;border-radius:10px;padding:10px 12px;
+}
+.pickup-only-choice:hover,.pickup-only-choice:focus-visible {background:#ffedb8}
+.pickup-only-choice svg {flex:none}
+.pickup-only-choice span {flex:1;font-size:13px;line-height:1.4}
+.pickup-only-choice b {display:block;color:var(--ink);font-size:14px}
+.pickup-only-terms {
+  padding:15px 16px 6px;margin:0 0 18px;border-radius:14px;background:#fff5d8;color:#513e0b;
+}
+.pickup-only-terms h2,.pickup-only-terms button {display:flex;align-items:center;gap:8px}
+.pickup-only-terms h2 {font-size:16px;color:var(--ink);letter-spacing:-.01em}
+.pickup-only-terms p {font-size:14px;color:inherit;line-height:1.45;margin-top:6px}
+.pickup-only-terms .text-link {min-height:44px;font-size:14px;font-weight:650}

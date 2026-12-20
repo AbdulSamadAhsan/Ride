@@ -7,6 +7,7 @@ const clamp=(value,min,max)=>Math.min(max,Math.max(min,value))
 const valid=p=>Number.isFinite(p?.lat)&&Math.abs(p.lat)<85&&Number.isFinite(p.lon)&&Math.abs(p.lon)<=180
 const fresh=(ride,now)=>ride.status!=='searching'&&valid(ride.position)&&Number.isSafeInteger(ride.position.at)
   &&ride.position.at<=now&&now-ride.position.at<60000 ? ride.position : undefined
+const tripLabel=ride=>ride.pickup.name+(ride.pickupOnly?' · Metered ride':' → '+ride.dropoff.name)
 
 // Project locally. Only ordinary map tile requests leave the admin page.
 // Dashed segments connect the itinerary and never imply a measured GPS path.
@@ -77,7 +78,7 @@ export function OverviewPins({items,pixel,onSelect,width,height,bus=false}) {
       const many=nearby.length>1
       const title=many ? nearby.length+(bus?' buses':' rides')+' in this area' :
         bus?'Bus '+number+' · '+ride.plate+' · '+ride.name :
-        'Ride '+number+' · '+ref(ride.id)+' · '+(gps?'Driver GPS':'Pickup')+' · '+ride.pickup.name+' → '+ride.dropoff.name
+        'Ride '+number+' · '+ref(ride.id)+' · '+(gps?'Driver GPS':'Pickup')+' · '+tripLabel(ride)
       return <button type="button" key={ride.id} className={'arm-pin '+(many?'arm-group':gps?'arm-gps':'arm-pickup')}
         style={{left,top}} aria-label={title} title={title}
         onClick={()=>many?setOpen(ride.id):onSelect(ride.id)}>
@@ -89,7 +90,7 @@ export function OverviewPins({items,pixel,onSelect,width,height,bus=false}) {
       <div>Choose a {bus?"bus":"ride"}<button type="button" aria-label={bus?"Close bus list":"Close ride list"} autoFocus onClick={()=>setOpen('')}><X size={18}/></button></div>
       {focused.map(({ride,number,gps})=><button type="button" key={ride.id} onClick={()=>onSelect(ride.id)}>
         <b className={gps?'arm-gps':'arm-pickup'}>{number}</b>
-        {bus?<span>{ride.plate}<small>{ride.name}</small></span>:<span>{ref(ride.id)} · {gps?'Driver GPS':'Pickup'}<small>{ride.pickup.name} → {ride.dropoff.name}</small></span>}
+        {bus?<span>{ride.plate}<small>{ride.name}</small></span>:<span>{ref(ride.id)} · {gps?'Driver GPS':'Pickup'}<small>{tripLabel(ride)}</small></span>}
       </button>)}
     </div>}
   </>
@@ -117,10 +118,10 @@ function DetailPins({waypoints,gps,pixel,reached}) {
   const pins=waypoints.map(pixel)
   const stops=pins.slice(1,-1)
   return <>
-    <RouteLine pins={pins}/>
+    {pins.length>1&&<RouteLine pins={pins}/>}
     <VehiclePin gps={gps} pixel={pixel} pins={pins} title="Driver GPS"><CarFront size={19}/></VehiclePin>
-    <span className="arm-point arm-from" title="Pickup" style={pins[0]}/>
-    <span className="arm-point arm-to" title="Destination" style={pins.at(-1)}/>
+    {pins.length>0&&<span className="arm-point arm-from" title="Pickup" style={pins[0]}/>}
+    {pins.length>1&&<span className="arm-point arm-to" title="Destination" style={pins.at(-1)}/>}
     {stops.map((style,i)=><span key={i} style={style} title={'Stop '+(i+1)+(i<reached?' reached':'')}
       className={'arm-point arm-stop'+(i<reached?' arm-reached':'')}>{i+1}</span>)}
   </>
@@ -200,17 +201,18 @@ export function ActiveRideMap({rides,selectedId,onSelect,now}) {
   const scope=selected?selected.id+'|'+waypoints.map(p=>[p.lat,p.lon]).join('|'):'overview'
   return <div className="arm">
     <MapSurface scope={scope} points={points} gps={gps} label={selected?
-      'Planned route '+ref(selected.id)+(gps?' with driver GPS':' without driver GPS'):'Active ride locations'}>
+      (selected.pickupOnly?'Metered ride ':'Planned route ')+ref(selected.id)+(gps?' with driver GPS':' without driver GPS'):'Active ride locations'}>
       {({pixel,width,height})=>selected ? <DetailPins waypoints={waypoints} gps={gps} pixel={pixel} reached={selected.reachedStops??0}/>
         : <OverviewPins items={items} pixel={pixel} onSelect={onSelect} width={width} height={height}/>}
     </MapSurface>
     <div className="arm-key">
       {(!selected||gps)&&<span><i className="arm-gps"/>Driver GPS</span>}
       <span><i className={selected?'arm-from':'arm-pickup'}/>Pickup</span>
-      {selected ? <>
+      {waypoints.length>1&&<>
         <span><i className="arm-to"/>Destination</span>
         <span><i className="arm-planned"/>Planned route (straight lines)</span>
-      </> : <span><i className="arm-group"/>Grouped rides</span>}
+      </>}
+      {!selected&&<span><i className="arm-group"/>Grouped rides</span>}
     </div>
   </div>
 }

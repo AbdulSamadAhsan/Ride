@@ -55,6 +55,7 @@ export function editRoute({ride,body,owner,parsePlan,bookedEarnings,fail,reply})
   if (driver && ride.driverHash!==owner) return fail('You are not assigned to this ride.',403)
   if (!['accepted','arrived','riding'].includes(ride.status) || !ride.driverHash ||
       !ride.category || ride.fare?.currency!=='PKR') return fail('This trip can’t be edited right now.',409)
+  if(ride.plan.pickupOnly)return fail('This metered ride uses actual distance and time. Tell your driver where to stop.',409)
   if(ride.service?.type==='roundTrip') return fail('Round trips have a fixed route and return time.',409)
   if(ride.pool || ride.service?.type==='parcel' || ride.fare.bidPercent!==undefined)
     return fail('Shared rides, parcel deliveries and negotiated fares have a fixed route.',409)

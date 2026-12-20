@@ -21,13 +21,19 @@ function trip(ride, driverId, now) {
   const adjustment=status==='completed' && roundTrip && fare?.roundTripAdjustment
   const rental=ride.service?.type==='rental' && Number.isSafeInteger(ride.service.hours)
   const rentalAdjustment=status==='completed' && rental && fare?.rentalAdjustment
+  const meterStopped=!!ride.meter?.stoppedAt
+  const measured=plan?.pickupOnly&&(meterStopped || status==='completed')
   // Group by booking history, not by first name. A session credential or
   // owner hash must never be needed in the admin browser.
   const riderId = fleetRiderId(ride.historyOwner || ride.owner || id)
   return {
     id,status,createdAt,expiresAt,vehicle:plan?.vehicle ?? 0,
     categoryTitle:(ride.category ?? defaultCatalog.categories[plan?.vehicle ?? 0])?.title,
-    pickup:label(plan?.pickup?.name,'Pickup'),dropoff:label(plan?.dropoff?.name,'Drop-off'),
+    pickup:label(plan?.pickup?.name,'Pickup'),dropoff:label(plan?.dropoff?.name,plan?.pickupOnly?undefined:'Drop-off'),
+    // Never expose a driver's GPS samples. Receipts retain the gap flag
+    // even after the live meter has been discarded.
+    ...(plan?.pickupOnly && {pickupOnly:true,meterStopped,meterGap:!!(ride.meter?.gap || fare?.meterGap),
+      ...(measured && {minutes:fare?.minutes})}),
     stops:(plan?.stops ?? []).map(stop=>label(stop.name,'Stop')),
     rider:label(ride.riderName,'Rider').split(/\s+/)[0],riderId,driverId,
     // A driver can change vehicles or profile details between bookings.
@@ -61,7 +67,7 @@ function trip(ride, driverId, now) {
     }}),
     ...(fare?.waitingCents && {waitingCents:fare.waitingCents,waitingMinutes:fare.waitingMinutes}),
     totalCents,netCents:earnings?.netCents ?? fare?.subtotalCents ?? totalCents,
-    commissionCents:earnings?.feeCents ?? 0,km:fare?.km,
+    commissionCents:earnings?.feeCents ?? 0,km:plan?.pickupOnly && !measured?undefined:fare?.km,
     ...(fare?.commissionCents && {riderCommissionCents:fare.commissionCents}),
     // Show the settled airport fees even when the category has since changed.
     ...(fare?.paidAt && fare.airportCents !== undefined && {

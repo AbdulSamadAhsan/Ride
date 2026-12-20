@@ -47,6 +47,7 @@ export const getEstimate = (plan)=>calculateFare(plan,ratesFor(plan))
 // A rider previews the entire route. Drivers navigate from their current
 // position, so omit the origin when opening directions for them.
 export function directionsLink({pickup,stops,dropoff}) {
+  if (!dropoff) return
   const coords = (place) => place.lat + ',' + place.lon
   const url = new URL('https://www.google.com/maps/dir/')
   url.searchParams.set('api','1')
@@ -66,7 +67,7 @@ export function loadPlans() {
   try {
     const parsed = JSON.parse(localStorage.getItem(savedKey) ?? '[]')
     // Saved plans can load before the fleet's additional categories arrive.
-    if (Array.isArray(parsed)) return parsed.filter(p => p?.pickup && p.dropoff && Number.isSafeInteger(p.vehicle) && p.vehicle>=0
+    if (Array.isArray(parsed)) return parsed.filter(p => p?.pickup && (p.dropoff || p.pickupOnly===true) && Number.isSafeInteger(p.vehicle) && p.vehicle>=0
       && validRoute(p) && routePoints(p).every(place=>typeof place.name==='string' && typeof place.address==='string'))
   } catch { /* Storage may be unavailable in private windows. */ }
   return []
@@ -74,7 +75,7 @@ export function loadPlans() {
 
 export function samePlan(a, b) {
   const target = routePoints(b)
-  return a.vehicle === b.vehicle && a.riders === b.riders && a.when === b.when
+  return !!a.pickupOnly===!!b.pickupOnly && routePoints(a).length===target.length && a.vehicle === b.vehicle && a.riders === b.riders && a.when === b.when
     && (a.stops?.length ?? 0) === (b.stops?.length ?? 0)
     && routePoints(a).every((p,i)=>p.lon === target[i].lon && p.lat === target[i].lat)
 }
@@ -91,8 +92,8 @@ export function tripCalendar(plan,returnAt,rentalHours) {
     'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Roam//Trip Planner//EN', 'BEGIN:VEVENT',
     'UID:' + plan.when + '-' + routePoints(plan).map(p=>p.lat+'_'+p.lon).join('-') + '@roam.local',
     'DTSTAMP:' + date(Date.now()), 'DTSTART:' + date(plan.when),
-    'DTEND:' + date(end),
-    turnaround ? 'SUMMARY:Round trip to '+safe(turnaround.name) : 'SUMMARY:Planned ride to ' + safe(plan.dropoff.name),
+    ...(!plan.pickupOnly ? ['DTEND:' + date(end)] : []),
+    plan.pickupOnly ? 'SUMMARY:Metered pickup at '+safe(plan.pickup.name) : turnaround ? 'SUMMARY:Round trip to '+safe(turnaround.name) : 'SUMMARY:Planned ride to ' + safe(plan.dropoff.name),
     'LOCATION:' + safe(plan.pickup.name + ', ' + plan.pickup.address),
     'DESCRIPTION:' + safe('Pickup at ' + timeLabel(plan.when) + '. '
       + (plan.stops?.length ? 'Via ' + plan.stops.map(p=>p.name).join(' → ') + '. ' : '')

@@ -46,6 +46,12 @@ function Total({fare,driver=false,split}) {
 }
 
 function TimeSummary({fare,driver=false}) {
+  if(fare.metered)return <section className="return-summary" aria-label="Metered fare">
+    <strong>{tr('Metered ride')}</strong>
+    <div><span>{tr(fare.meterSource==='odometer' ? 'Odometer distance' : 'GPS distance')}</span><b>{fare.km} km</b></div>
+    <div><span>{tr('Trip time billed')}</span><b>{fare.minutes} min</b></div>
+    {fare.meterGap && <p>{tr('GPS coverage was incomplete.')}</p>}
+  </section>
   if(fare.rentalAdjustment) {
     const {reservedMinutes,savingsCents,walletReleasedCents,extraMinutes,extraCents}=fare.rentalAdjustment
     if(extraMinutes>0)return <section className="return-summary rental-overtime" aria-label="Hourly rental overtime">
@@ -75,6 +81,7 @@ function TimeSummary({fare,driver=false}) {
 }
 
 function FareBasis({fare}) {
+  if(fare.metered)return <p className="payment-note">Based on distance travelled and elapsed trip time. The minimum fare applies.</p>
   if(fare.rentalAdjustment)return <p className="payment-note">Rental time runs from trip start to end OTP confirmation, rounded up once to a whole minute. The time charge includes any overtime. The minimum fare applies.</p>
   return <p className="payment-note">{fare.roundTripAdjustment
     ? 'Driving time combines both legs, rounded up once and capped at the estimate. Base fare and distance stay the same. The minimum fare applies.'
@@ -146,7 +153,7 @@ function ReceiptPaper({ride,driver}) {
       <div><dt>Pickup</dt><dd>{plan.pickup.name}</dd></div>
       {plan.stops?.map((s,i)=><div key={i}><dt>Stop {i+1}</dt><dd>{s.name}</dd></div>)}
       {isRoundTrip(ride.service) && <div><dt>Scheduled return</dt><dd>{stamp(ride.service.returnAt)}</dd></div>}
-      <div><dt>Drop-off</dt><dd>{plan.dropoff.name}</dd></div>
+      <div><dt>Drop-off</dt><dd>{plan.dropoff?.name ?? tr('No destination set')}</dd></div>
       {!!ride.driver && <div><dt>{tr('Driver')}</dt><dd>{ride.driver.name} · {ride.driver.car} · {ride.driver.plate}</dd></div>}
     </dl>
     <h2>Fare breakdown · PKR</h2>
@@ -239,7 +246,7 @@ function TripDetails({ride, driver, score}) {
     <div className="receipt-route">
       <strong>{plan.pickup.name}</strong>
       {isRoundTrip(ride.service) && <><ArrowRight size={15}/><strong>{plan.stops.at(-1).name}</strong></>}
-      <ArrowRight size={15}/><strong>{plan.dropoff.name}</strong>
+      {plan.dropoff ? <><ArrowRight size={15}/><strong>{plan.dropoff.name}</strong></> : <strong>· {tr('Metered ride')}</strong>}
     </div>
     {(isRoundTrip(ride.service) ? plan.stops.slice(0,-1) : plan.stops)?.map((stop,i)=><div key={i}>Stop {i+1} · {stop.name}</div>)}
     <div>{vehicleFor(plan.vehicle,ride.category).title} · {countLabel(plan.riders)} · {stamp(ride.expiresAt)}</div>
@@ -381,7 +388,8 @@ function HistoryItem({ride,select,walletOnly,driver}) {
     <span className="history-route">
       <span className="pickup"><span className="point"/>{plan.pickup.name}</span>
       {plan.stops?.map((stop,i)=><span key={i}><span className="stop-number">{i+1}</span>{stop.name}</span>)}
-      <span className="dropoff"><span className="point"/>{plan.dropoff.name}</span>
+      {plan.dropoff && <span className="dropoff"><span className="point"/>{plan.dropoff.name}</span>}
+      {plan.pickupOnly && <span>{tr('Metered ride')}{fare?.metered && ' · '+fare.km+' km · '+fare.minutes+' min'}</span>}
     </span>
     <ChevronRight size={19}/>
     <span className="history-car"><Car index={plan.vehicle} template={vehicle.template}/>{vehicle.title} · {countLabel(plan.riders)}

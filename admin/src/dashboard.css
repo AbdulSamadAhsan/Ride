@@ -126,7 +126,7 @@ body:has(.nav-drawer[open]){overflow:hidden}
 .stops li:before{position:absolute;content:'';left:2px;top:7px;box-sizing:border-box;width:10px;height:10px;border-radius:50%;border:2px solid var(--green);background:white;z-index:1}
 .stops li:not(:last-child):after{content:'';position:absolute;left:6px;top:10px;bottom:-9px;width:1px;background:#bbbfbc}
 .stops li:last-child{padding-bottom:0}
-.stops li:last-child:before{background:var(--ink);border-color:var(--ink);border-radius:1px}
+.stops li:last-child:not(:only-child):before{background:var(--ink);border-color:var(--ink);border-radius:1px}
 @media(max-width:1260px){
   .app{--rail:216px;--gap:16px}
   .workspace{padding:28px 24px 44px}

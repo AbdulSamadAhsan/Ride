@@ -23,6 +23,8 @@ function guide(role,question) {
   const rideAlerts = role==='driver' && /\b(?:rides?|requests?|offers?|bookings?|push)\b/i.test(question)
     && !/\b(?:calls?|calling|ringtone|ringback)\b/i.test(question)
   const choices = [
+    [/\bmeter(?:ed)?\b|pickup[ -]?only|(?:without|no|skip)(?: adding| entering)?(?: a| the)? (?:destination|drop[ -]?off)/i,
+      role==='driver'?/drivers use the meter/:/book without a destination/],
     [/no[ -]?show|passenger (?:never arrived|did(n’t|n't| not) show)/i,/passenger no-show/],
     ...(role==='driver'?[
       [/withdraw|cash[ -]?out|(?:reward|wallet|bonus).*(?:easypaisa|jazzcash|bank transfer)|(?:easypaisa|jazzcash|bank transfer).*(?:reward|bonus)/i,/withdraw my driver rewards/],

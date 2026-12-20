@@ -1,3 +1,4 @@
+import {tr} from './language.mjs'
 import { Check } from 'lucide-react'
 import { directionsLink } from './rides.js'
 import './itinerary.css'
@@ -11,11 +12,14 @@ export function Itinerary({plan,approximate,reached=0}) {
       </span>
       <span>{point.name}{!approximate && <small>{point.address}</small>}</span>
     </div>)}
-    <div className="dropoff"><span className="point"/><span>{plan.dropoff.name}{!approximate && <small>{plan.dropoff.address}</small>}</span></div>
+    {plan.dropoff
+      ? <div className="dropoff"><span className="point"/><span>{plan.dropoff.name}{!approximate && <small>{plan.dropoff.address}</small>}</span></div>
+      : <div className="metered-destination"><span className="point"/><span>{tr('Metered ride')}<small>{tr('No destination set')}</small></span></div>}
   </div>
 }
 
 export function directions(plan, riding, reached=0) {
+  if (riding && !plan.dropoff) return
   return riding
     ? directionsLink({dropoff:plan.dropoff,stops:plan.stops?.slice(reached)})
     : directionsLink({dropoff:plan.pickup})

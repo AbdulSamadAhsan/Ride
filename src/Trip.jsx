@@ -1,6 +1,8 @@
+import {tr} from './language.mjs'
 import {roundTripRoute} from '../shared/round-trip.mjs'
 import { ArrowRight, ChevronRight, Clock3, MapPinned, Plane, Trash2, UserRound } from 'lucide-react'
 import { Car, NoMatchingRides, RideRates } from './Shared.jsx'
+import { money } from './Earnings.jsx'
 import { SwapStops } from './SwapStops.jsx'
 import { customerFare } from '../shared/customer.mjs'
 import { poolOffer } from '../shared/pool-price.mjs'
@@ -12,7 +14,10 @@ import { countLabel, getEstimate, ratesFor, rideRules, timeLabel, vehicleFor, ve
 
 function Route({ plan,parcel }) {
   return <div className="route-info">
-    {plan.stops?.length ? <strong className="route-order">
+    {plan.pickupOnly ? <strong className="route-order">
+      <span>Pickup · <b>{plan.pickup.name}</b></span>
+      <small>{tr('Metered ride')} · {tr('No destination set')}</small>
+    </strong> : plan.stops?.length ? <strong className="route-order">
       <span>Pickup · <b>{plan.pickup.name}</b></span>
       {plan.stops.map((stop,i)=><small key={i}>Stop {i+1} · <b>{stop.name}</b></small>)}
       <span>Destination · <b>{plan.dropoff.name}</b></span>
@@ -36,7 +41,7 @@ export function rideOptions(plan) {
 
 export function Prices({ plan, kind='ride', rentalHours, preferred, choose, changeRiders, editRoute, swap }) {
   const route=kind==='roundTrip' ? roundTripRoute(plan) : plan
-  const { km, minutes } = estimateTrip(routePoints(route))
+  const estimate = plan.pickupOnly ? undefined : estimateTrip(routePoints(route))
   const airport = isAirportTrip(plan)
   const hours=kind==='rental'?Math.max(rentalHours??0,minimumRentalHours(plan)):0
   const options = rideOptions(plan).filter(v=>kind!=='pool'||v.seats>plan.riders).map(v=>{
@@ -52,8 +57,10 @@ export function Prices({ plan, kind='ride', rentalHours, preferred, choose, chan
   </div>
   return <>
     <div className="route-summary"><MapPinned size={24}/><Route plan={route} parcel={kind==='parcel'}/></div>
-    <SwapStops names={plan.stops?.map(stop=>stop.name) ?? []} destination={plan.dropoff.name} swap={swap}/>
-    <div className="distance"><Clock3 size={16}/> About {minutes} min · {km} km</div>
+    {estimate ? <>
+      <SwapStops names={plan.stops?.map(stop=>stop.name) ?? []} destination={plan.dropoff.name} swap={swap}/>
+      <div className="distance"><Clock3 size={16}/> About {estimate.minutes} min · {estimate.km} km</div>
+    </> : <p className="note">{tr('Tell your driver where to go. Your fare starts at the minimum and adjusts to the distance travelled and time on the meter.')}</p>}
     {kind==='roundTrip'&&<p className="note">Includes the return to {plan.pickup.name} with the same driver. Set your return time at checkout. Waiting costs the category’s per-minute rate.</p>}
     {kind==='rental'&&<p className="note">Estimates for {hours} {hours===1?'hour':'hours'}. Choose a duration at checkout. The fare adjusts to the minutes used, including overtime. The minimum fare applies.</p>}
     {kind==='pool'&&<p className="note">Includes 20% off. Shared rides need room for at least one more passenger.</p>}
@@ -67,7 +74,7 @@ export function Prices({ plan, kind='ride', rentalHours, preferred, choose, chan
           <button type="button" className={'fare' + (preferred === v.id ? ' preferred' : '')} key={v.id} onClick={() => choose(v.plan)}>
             <Car index={v.id}/>
             <span>{v.title}<small><UserRound size={14}/> {v.seats}</small></span>
-            <b>{v.quote.price}
+            <b>{plan.pickupOnly ? tr('From')+' '+money(v.quote.totalCents) : v.quote.price}
               {v.quote.airportPercent !== undefined && <small className="fare-airport">Airport fee · {v.quote.airportPercent}%</small>}
             </b>
             <ChevronRight size={18}/>
@@ -75,7 +82,9 @@ export function Prices({ plan, kind='ride', rentalHours, preferred, choose, chan
           </button>
         ))}
       </div>
-      <p className="note">Rates are before taxes and fees. Estimates include any rider commission, GST and insurance. Choose a ride to review the total and route.</p>
+      <p className="note">{plan.pickupOnly
+        ? 'Starting fares include applicable rider charges. Base, per-km and per-minute rates are before taxes and fees.'
+        : 'Rates are before taxes and fees. Estimates include any rider commission, GST and insurance. Choose a ride to review the total and route.'}</p>
     </>}
   </>
 }
@@ -95,7 +104,7 @@ export function MyRides({ saved, update, storageError, select, start }) {
           <strong>{vehicleFor(p.vehicle).title}</strong>
           {p.roundTrip && <strong>Round trip</strong>}<Route plan={p} />
         </button>
-        <button className="circle" aria-label={'Delete plan to ' + p.dropoff.name}
+        <button className="circle" aria-label={p.pickupOnly ? 'Delete metered ride from ' + p.pickup.name : 'Delete plan to ' + p.dropoff.name}
           onClick={() => update(saved.filter((_, n) => n !== i))}><Trash2 size={17}/></button>
       </div>)}
     </div>

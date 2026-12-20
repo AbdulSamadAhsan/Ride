@@ -248,7 +248,7 @@ export async function handleDriverRewards({body,identity,read,write,now,reply,fa
         challenges:progress(book,rides,items,time),
         categoryChallenges:categoryProgress(book,snapshot.catalog,rides,items,time),
         rides:rides.sort((a,b)=>b.createdAt-a.createdAt).map(r=>({id:r.id,createdAt:r.createdAt,
-          pickup:label(r.plan?.pickup?.name,'Pickup'),dropoff:label(r.plan?.dropoff?.name,'Drop-off'),
+          pickup:label(r.plan?.pickup?.name,'Pickup'),dropoff:label(r.plan?.dropoff?.name,r.plan?.pickupOnly?'Metered ride':'Drop-off'),
           plate:label(r.driver?.plate,'Unknown')}))})})
   }
   return fail('The record changed. Refresh before trying again.',409)

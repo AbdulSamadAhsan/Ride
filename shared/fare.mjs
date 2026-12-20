@@ -11,7 +11,11 @@ function distanceMiles(a, b) {
 export const maxStops = 3
 export const maxKm = 483
 
-export function routePoints({pickup,stops = [],dropoff}) {
+// A meter sums measured segments without the road-detour estimate used for quotes.
+export const segmentMetres = (a,b) => distanceMiles(a,b)*1609.344
+
+export function routePoints({pickup,stops = [],dropoff,pickupOnly}) {
+  if (pickupOnly===true && dropoff===undefined && stops.length===0) return [pickup]
   return [pickup,...stops,dropoff]
 }
 
@@ -22,6 +26,7 @@ function validPoint(p) {
 // Return trips are fine. Each successive leg must cover a real distance.
 export function validRoute(plan) {
   if (!plan || (plan.stops !== undefined && (!Array.isArray(plan.stops) || plan.stops.length > maxStops))) return false
+  if (plan.pickupOnly===true) return !plan.stops?.length && plan.dropoff===undefined && validPoint(plan.pickup)
   const points = routePoints(plan)
   return points.every(validPoint) && points.every((p,i)=> i === 0 || distanceMiles(points[i-1],p) > 0)
     && estimateTrip(points).km <= maxKm
@@ -81,13 +86,13 @@ function categoryFor(vehicle, category = defaultCatalog.categories[vehicle]) {
   return {...defaultCatalog.categories[category.template], ...category}
 }
 
-function fareComponents(plan, legacy, rates, bookedMinutes) {
+function fareComponents(plan, legacy, rates, bookedMinutes, measuredTenths) {
   const points = routePoints(plan)
   if (!points.every(validPoint)) throw new RangeError('Invalid route coordinates.')
   const trip = travel(points)
   // A rental reserves the entire window, even on a short itinerary.
   const minutes = bookedMinutes ?? trip.minutes
-  const distance = tenths(legacy ? trip.miles : trip.miles * 1.609344)
+  const distance = measuredTenths===undefined ? tenths(legacy ? trip.miles : trip.miles * 1.609344) : measuredTenths/10
   const { base, perKm, perMinute, minimum } = legacy
     ? { base:450, perKm:173, perMinute:38, minimum:800 }
     : { base:rates.baseCents, perKm:rates.perKmCents, perMinute:rates.perMinuteCents, minimum:rates.minimumCents }
@@ -115,12 +120,14 @@ export function calculateLegacyFare(plan) {
   return { ...components, totalCents, price }
 }
 
-export function calculateFare(plan, category, {bookedMinutes,farePercent}={}) {
+export function calculateFare(plan, category, {bookedMinutes,farePercent,measuredTenths,meterAirport}={}) {
   const rates = categoryFor(plan.vehicle, category)
   if (bookedMinutes!==undefined && (!Number.isSafeInteger(bookedMinutes) || bookedMinutes<=0)) {
     throw new RangeError('Choose a valid rental duration.')
   }
-  const components = fareComponents(plan, false, rates, bookedMinutes)
+  if (measuredTenths!==undefined && (!plan.pickupOnly || !Number.isSafeInteger(measuredTenths) || measuredTenths<0 ||
+      !bookedMinutes || farePercent!==undefined)) throw new RangeError('Invalid meter reading.')
+  const components = fareComponents(plan, false, rates, bookedMinutes, measuredTenths)
   // Apply an agreed price to the quoted subtotal once. All tax, insurance,
   // airport and driver calculations then use that same agreed amount.
   if (farePercent!==undefined) {
@@ -134,7 +141,7 @@ export function calculateFare(plan, category, {bookedMinutes,farePercent}={}) {
   }
   const {riderCommissionPercent: commissionPercent, riderGstPercent: gstPercent,
     riderInsurancePercent: insurancePercent, riderAirportPercent: airportPercent} = rates
-  const airport = isAirportTrip(plan)
+  const airport = isAirportTrip(plan) || (measuredTenths!==undefined && meterAirport===true)
   if (airport && !canServeAirport(plan.vehicle, category)) throw new RangeError('This category is unavailable for airport trips.')
   const commissionCents = charge(components.subtotalCents, commissionPercent)
   const gstCents = charge(components.subtotalCents, gstPercent)
