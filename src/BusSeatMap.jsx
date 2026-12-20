@@ -1,5 +1,6 @@
 import {useState} from 'react'
 import {Armchair,Check,ChevronDown,Clock3} from 'lucide-react'
+import {standingOnLeg} from '../shared/bus-standing.mjs'
 import {currentLanguage} from './language.mjs'
 import './bus-seat-map.css'
 
@@ -42,6 +43,7 @@ export function BusSeatMap({trip}) {
   const index=selection && selection.id===trip.id && selection.current===current && selection.revision===trip.revision
     ? selection.index : current
   const {seats,counts,past}=segmentSeats(trip,index)
+  const standing=standingOnLeg(trip,index)
   const badge=past?'used':'free'
   const legs=trip.stops.slice(0,-1)
   return <details className="bd-seat-map">
@@ -59,6 +61,9 @@ export function BusSeatMap({trip}) {
           </option>)}
         </select>
       </label>
+      {(standing>0||!!trip.standingCapacity)&&<span className="bd-standing-count">
+        {currentLanguage()==='ur'?'کھڑے مسافر':'Standing passengers'} · {standing}{!past&&' / '+trip.standingCapacity}
+      </span>}
       <div className="bd-seat-legend">
         {Object.entries(counts).map(([state,count])=><span key={state}>
           <i data-seat={state}><Mark state={state}/></i>{labels[state]} {count}

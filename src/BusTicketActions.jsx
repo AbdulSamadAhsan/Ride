@@ -1,5 +1,6 @@
 import {useRef,useState} from 'react'
 import {Banknote,TicketX} from 'lucide-react'
+import {boardingSpace} from '../shared/bus-standing.mjs'
 import {seatFare} from '../shared/bus-fares.mjs'
 import {newToken} from './dispatch.js'
 import {money} from './Earnings.jsx'
@@ -7,22 +8,25 @@ import {currentLanguage} from './language.mjs'
 import './bus-booking.css'
 import './bus-ticket-actions.css'
 
-export function WalkInSale({trip,busy,submit,back}) {
+export function WalkInSale({trip,standing=false,busy,submit,back}) {
   const ur=currentLanguage()==='ur'
   const from=trip.stopIndex
   const [to,setTo]=useState(trip.stops.length-1)
   const [name,setName]=useState('')
   const [seats,setSeats]=useState([])
+  const [places,setPlaces]=useState(1)
+  const {seatsFull,freeStanding}=boardingSpace(trip)
+  const count=standing?places:seats.length
   const [paid,setPaid]=useState(false)
   const request=useRef()
   // A passenger leaving at pickup, or joining at drop-off, can use the same seat.
   const taken=new Set(trip.tickets.filter(t=>
     (t.status==='booked'||t.status==='boarded') && t.from<to && from<t.to
   ).flatMap(t=>t.seats))
-  const conflict=seats.some(n=>taken.has(n))
+  const conflict=standing?(!seatsFull||places>freeStanding):seats.some(n=>taken.has(n))
   const unit=seatFare(trip,from,to)
-  const cashCents=unit*seats.length
-  const valid=trip.status==='boarding' && name.trim().length>=2 && seats.length>0 && !conflict
+  const cashCents=unit*count
+  const valid=trip.status==='boarding' && name.trim().length>=2 && count>0 && !conflict
   function update(next) {
     setSeats(next)
     setPaid(false)
@@ -33,7 +37,7 @@ export function WalkInSale({trip,busy,submit,back}) {
     if(busy||!valid||!paid)return
     // Repeat an interrupted submission with exactly the same sale identifier.
     request.current??=newToken()
-    submit('sellBusSeats',{from,to,seats,name:name.trim(),cashCents,requestId:request.current},
+    submit('sellBusSeats',{from,to,seats,...(standing&&{standingCount:places}),name:name.trim(),cashCents,requestId:request.current},
       ur?'نقد کرایہ درج ہو گیا۔ مسافر سوار ہو گئے ہیں۔':'Cash sale recorded. Passenger boarded.')
   }
   return <form className="bd-action-form" onSubmit={confirm} aria-busy={busy}>
@@ -52,7 +56,16 @@ export function WalkInSale({trip,busy,submit,back}) {
         </option>)}
       </select>
     </label>
-    <div>
+    {standing?<div className="bd-standing-form">
+      {seatsFull&&<strong>{ur?'تمام نشستیں بھر گئی ہیں۔':'All seats are taken at this stop.'}</strong>}
+      <p>{freeStanding} {ur?'کھڑے مسافروں کی جگہ باقی ہے۔':'standing places left. No seat number will be assigned.'}</p>
+      <label>{ur?'کھڑے مسافروں کی تعداد':'Standing passengers'}
+        <select value={places} disabled={busy||!seatsFull||!freeStanding} onChange={e=>{setPlaces(Number(e.target.value));update([])}}>
+          {places>freeStanding&&<option disabled value={places}>{places}</option>}
+          {Array.from({length:Math.min(6,freeStanding)},(_,i)=><option key={i} value={i+1}>{i+1}</option>)}
+        </select>
+      </label>
+    </div>:<div>
       <div className="bd-row">
         <b>{ur?'چھ نشستوں تک منتخب کریں':'Choose up to 6 seats'}</b>
         <span className="bd-sub">{trip.capacity-taken.size} {ur?'خالی':'free'}</span>
@@ -73,19 +86,22 @@ export function WalkInSale({trip,busy,submit,back}) {
             onClick={()=>update(active ? seats.filter(s=>s!==n) : [...seats,n].sort((a,b)=>a-b))}>{n}</button>
         })}
       </div>
-    </div>
-    {conflict ? <div role="alert" className="bd-warning">
+    </div>}
+    {conflict && standing ? <div role="alert" className="bd-warning">
+      {ur?'گنجائش بدل گئی۔ تعداد چیک کریں یا واپس جائیں۔':'Capacity changed. Check the number of passengers or go back to review available seats.'}
+    </div> : conflict ? <div role="alert" className="bd-warning">
       {ur?'کچھ نشستیں اب دستیاب نہیں۔ فہرست چیک کریں اور دوبارہ منتخب کریں۔':'Some seats just became unavailable. Check the booking list before selling again.'}
       <button className="secondary" type="button" disabled={busy} onClick={()=>update([])}>{ur?'نشستیں دوبارہ منتخب کریں':'Choose seats again'}</button>
     </div> : <>
       <div className="bd-total" aria-live="polite">
         {!!seats.length && <b>{ur?'نشستیں':seats.length===1?'Seat':'Seats'} {seats.join(', ')}</b>}
-        <span dir="ltr">{seats.length} × {money(unit)}</span>
+        {standing&&<b>{ur?'کھڑے مسافروں کا کرایہ':'Standing fare'}</b>}
+        <span dir="ltr">{count} × {money(unit)}</span>
         <strong dir="ltr">{money(cashCents)}</strong>
         <span>{ur?'تصدیق کرنے پر مسافر فوراً سوار شمار ہوں گے۔':'Confirming boards the passenger immediately.'}</span>
       </div>
       <label className="bd-confirm">
-        <input type="checkbox" required checked={paid} disabled={busy||!seats.length} onChange={e=>setPaid(e.target.checked)}/>
+        <input type="checkbox" required checked={paid} disabled={busy||!count} onChange={e=>setPaid(e.target.checked)}/>
         {ur?'میں نے '+money(cashCents)+' نقد وصول کر لیے ہیں۔':'I collected '+money(cashCents)+' in cash'}
       </label>
       <button type="submit" className="primary" disabled={busy||!valid||!paid}>

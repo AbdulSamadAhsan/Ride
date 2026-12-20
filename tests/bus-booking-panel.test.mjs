@@ -84,3 +84,14 @@ test('Bookings highlights the next run over an empty missed one and explains pro
   assert.match(other,/Another driver/)
   assert.doesNotMatch(other,/Open earlier trip/)
 })
+
+test('walk-in button respects separate seat and standing limits on the current leg',()=>{
+  const trip={...current,capacity:3,standingCapacity:2}
+  const panel=()=>renderToStaticMarkup(createElement(BookingDirectory,{trips:[trip],search:{},now:current.departsAt}))
+  assert.match(panel(),/Board standing passengers/)
+  trip.tickets=[...current.tickets,{...current.tickets[1],id:'ee000010',seats:[],standingCount:2}]
+  assert.equal(bookingCounts([trip]).onboard,3)
+  assert.match(panel(),/Bus full/)
+  trip.capacity=4
+  assert.match(panel(),/Sell walk-in seats/)
+})

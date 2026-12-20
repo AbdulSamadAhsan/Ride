@@ -8,7 +8,7 @@ const bookingActions={
   driverBusTrips:['includePayHistory'],startBusTrip:[],
   busLocation:['version','lat','lon','accuracy','shareWithFleet','stop'],
   boardBus:['ticketId','code','cashCents'],nextBusStop:['stopIndex','expectedTicketCount'],
-  sellBusSeats:['from','to','seats','name','requestId','cashCents'],
+  sellBusSeats:['from','to','seats','standingCount','name','requestId','cashCents'],
   cancelBusBooking:['ticketId','expectedWalletCents','reason'],
 }
 const operations={
@@ -98,8 +98,8 @@ export function adminGateway(send) {
         verified:body.verified,transferReference:body.transferReference})
       if (action==='reviewCashTopUp') Object.assign(payload,{id,decision,amountCents:body.amountCents,collector:body.collector})
       if (action==='saveBus') {
-        const {id,revision,plate,capacity,driverId}=body.bus??{}
-        payload.bus={id,revision,plate,capacity,driverId}
+        const {id,revision,plate,capacity,standingCapacity,driverId}=body.bus??{}
+        payload.bus={id,revision,plate,capacity,standingCapacity,driverId}
       }
       if (action==='saveBusTrip') {
         const {id,revision,status,name,city,plate,driverId,busId,busRevision,capacity,fareCents,departsAt,stops,segmentCents,repeat}=body.trip??{}

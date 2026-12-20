@@ -1,4 +1,5 @@
 import {ArrowRight, Banknote, BusFront, Check, Plus, ChevronRight, Search, Ticket, TicketCheck, Users, X} from 'lucide-react'
+import {boardingSpace} from '../shared/bus-standing.mjs'
 import {asciiDigits} from '../shared/phone.mjs'
 import {money} from './Earnings.jsx'
 import {dateStamp} from './time.js'
@@ -26,7 +27,7 @@ export function bookingCounts(trips) {
       if(t.status==='booked') {
         waiting+=t.seats.length
         due+=cash(t)
-      } else if(t.status==='boarded')onboard+=t.seats.length
+      } else if(t.status==='boarded')onboard+=t.standingCount??t.seats.length
     }
   }
   return {waiting,onboard,due,active}
@@ -61,7 +62,7 @@ export function listedTickets(trips,{query='',filter='active',route=''}={}) {
   }
   return results.sort((a,b)=>a.rank-b.rank ||
     (a.rank===3 ? b.trip.departsAt-a.trip.departsAt : a.trip.departsAt-b.trip.departsAt) ||
-    a.ticket.from-b.ticket.from || a.ticket.seats[0]-b.ticket.seats[0])
+    a.ticket.from-b.ticket.from || (a.ticket.seats[0]??Infinity)-(b.ticket.seats[0]??Infinity))
 }
 
 export function PassengerCard({trip,ticket:t,open,check,cancel}) {
@@ -72,7 +73,7 @@ export function PassengerCard({trip,ticket:t,open,check,cancel}) {
       <strong><bdi>{t.name||text('Passenger','مسافر')}</bdi></strong>
       <span className="bd-badge" data-state={t.status}>{text(...labels[t.status])}</span>
     </div>
-    <span className="bd-sub">{t.walkIn&&text('Walk-in · ','موقع پر بکنگ · ')}<bdi>{shortId(t)}</bdi> · {t.seats.length===1?text('Seat','نشست'):text('Seats','نشستیں')} <bdi>{t.seats.join(', ')}</bdi></span>
+    <span className="bd-sub">{t.walkIn&&text('Walk-in · ','موقع پر بکنگ · ')}<bdi>{shortId(t)}</bdi> · {t.standingCount?text('Standing','کھڑے مسافر'):t.seats.length===1?text('Seat','نشست'):text('Seats','نشستیں')} <bdi>{t.standingCount??t.seats.join(', ')}</bdi></span>
     <div className="bd-points"><bdi>{trip.stops[t.from].name}</bdi><ArrowRight size={14} aria-label="to"/><bdi>{trip.stops[t.to].name}</bdi></div>
     {open && <button type="button" className="bd-open-trip" onClick={open}>
       <span><bdi>{trip.name}</bdi> · {trip.plate}<br/>{dateStamp(trip.departsAt)}</span><ChevronRight size={17} aria-hidden/>
@@ -129,6 +130,20 @@ export function BoardingNotice({trip,now,manage,busy}) {
 }
 
 // Boarding belongs to an assigned departure, even when there are no tickets.
+export function WalkInButton({trip,busy,sell}) {
+  const {seatsFull,freeStanding,standing}=boardingSpace(trip)
+  const full=seatsFull&&!freeStanding
+  return <>
+    {!!trip.standingCapacity&&<span className="bd-standing-count" role="status">
+      {text('Standing','کھڑے مسافر')} · {standing}/{trip.standingCapacity} · {freeStanding} {text('available','دستیاب')}
+    </span>}
+    <button className="bd-sell" type="button" disabled={busy||full} onClick={()=>sell(seatsFull)}>
+      {!full&&<Plus size={18} aria-hidden/>}
+      {full?text('Bus full','بس بھر گئی ہے'):seatsFull?text('Board standing passengers','کھڑے مسافر سوار کریں'):text('Sell walk-in seats','موقع پر نشستیں فروخت کریں')}
+    </button>
+  </>
+}
+
 export function BoardingActions({trip,now,manage,start,busy,showRoute=false}) {
   const {ready}=boardingWindow(trip,now)
   const boarding=trip.status==='boarding'
@@ -140,9 +155,7 @@ export function BoardingActions({trip,now,manage,start,busy,showRoute=false}) {
     </button>}
     {boarding?<span>{text('Boarding at ','سوار ہونے کا اسٹاپ ')}{stop.name}</span>:
       <BoardingNotice {...{trip,now,manage,busy}}/>}
-    {boarding?<button className="bd-sell" type="button" disabled={busy} onClick={()=>manage(trip,{kind:'sale'})}>
-      <Plus size={18} aria-hidden/>{text('Sell walk-in seats','موقع پر نشستیں فروخت کریں')}
-    </button>:ready&&<button type="button" className="primary" disabled={busy} onClick={()=>start(trip)}>
+    {boarding?<WalkInButton trip={trip} busy={busy} sell={standing=>manage(trip,{kind:'sale',standing})}/>:ready&&<button type="button" className="primary" disabled={busy} onClick={()=>start(trip)}>
       <BusFront size={18} aria-hidden/>{text('Start boarding','مسافروں کو سوار کریں')}
     </button>}
   </div>

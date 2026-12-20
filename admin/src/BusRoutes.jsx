@@ -6,6 +6,7 @@ import {
 import { pickupFields, pickupTimestamp } from '../../shared/pakistan-time.mjs'
 import { matchesRemoval, removalBlock, removalKeys, removalTargets } from '../../shared/bus-removal.mjs'
 import { departureIssue, tomorrowAt } from '../../shared/bus-departure.mjs'
+import { standingOnLeg } from '../../shared/bus-standing.mjs'
 import { fareRange, seatFare } from '../../shared/bus-fares.mjs'
 import { AccessError, busTrips } from './client.js'
 import { Dialog } from './Dialog.jsx'
@@ -234,7 +235,7 @@ function Editor({trip,copy,driverId,busId,feed,submit,busy,close,register}) {
             <option value="">Enter plate and seats manually</option>
             {form.busId&&!selected&&<option value={form.busId} disabled>Bus unavailable</option>}
             {feed.buses.map(bus=><option key={bus.id} value={bus.id}>
-              {bus.plate} · {bus.capacity} {bus.capacity===1?'seat':'seats'}{bus.driverUnavailable?' · Driver unavailable':bus.driverName?' · '+bus.driverName:''}
+              {bus.plate} · {bus.capacity} {bus.capacity===1?'seat':'seats'}{bus.standingCapacity?' · '+bus.standingCapacity+' standing':''}{bus.driverUnavailable?' · Driver unavailable':bus.driverName?' · '+bus.driverName:''}
             </option>)}
           </select></label>
           {changed&&<div className="bus-choice bus-note" role="alert">
@@ -358,7 +359,7 @@ function Manifest({trip,now,edit,cancel,advance,reassign,remove,close}) {
         {seriesLabel(trip)&&<div><dt>Schedule</dt><dd>{seriesLabel(trip)}</dd></div>}
         <div><dt>Driver</dt><dd>{driverName||'Unassigned'}</dd></div>
         <div><dt>Bus plate</dt><dd>{plate||'Unassigned'}</dd></div>
-        <div><dt>Bus capacity</dt><dd>{capacity} seats</dd></div>
+        <div><dt>Bus capacity</dt><dd>{capacity} seats{trip.standingCapacity?' · '+trip.standingCapacity+' standing':''}</dd></div>
         <div><dt>{trip.segmentCents?'Full route per seat':'Fare per seat'}</dt><dd>{money(fareCents)}</dd></div>
         <div><dt>Cash collected</dt><dd>{money(collectedCents-walletCollected)}</dd></div>
         {walletCollected>0&&<div><dt>Wallet · boarded</dt><dd>{money(walletCollected)}</dd></div>}
@@ -380,7 +381,8 @@ function Manifest({trip,now,edit,cancel,advance,reassign,remove,close}) {
           return <li key={i} aria-current={current?'step':undefined}>
             <div><strong>{s.name}</strong>{current&&<span className="status s-confirmed">Boarding</span>}</div>
             {stopCoordinates(s)&&<a className="bus-map-link" href={'https://www.openstreetmap.org/?mlat='+s.lat+'&mlon='+s.lon+'#map=17/'+s.lat+'/'+s.lon} target="_blank" rel="noopener noreferrer">View on map</a>}
-            <small>{stamp(stopTime(trip,s))}{i<stops.length-1&&' · '+occupied+' / '+capacity+' seats on next leg'}</small>
+            <small>{stamp(stopTime(trip,s))}{i<stops.length-1&&' · '+occupied+' / '+capacity+' seats on next leg'}
+              {i<stops.length-1 && (!!trip.standingCapacity || standingOnLeg(trip,i)>0) && ' · '+standingOnLeg(trip,i)+' standing'}</small>
             {trip.segmentCents&&i<stops.length-1&&<span className="bus-leg-price">
               {money(seatFare(trip,i,i+1))} to {stops[i+1].name}
             </span>}
@@ -392,7 +394,7 @@ function Manifest({trip,now,edit,cancel,advance,reassign,remove,close}) {
       {tickets.map(t=><section key={t.id} className="bus-ticket">
         <div className="bus-between"><strong>{t.name||'Rider'} · {ref(t.id)}</strong><Status value={t.status}/></div>
         <p>{stops[t.from].name} <ArrowRight size={14} aria-label="to"/> {stops[t.to].name}</p>
-        <p>{t.seats.length===1?'Seat':'Seats'} {t.seats.join(', ')} · {money(t.totalCents)}</p>
+        <p>{t.standingCount?'Standing · '+t.standingCount:(t.seats.length===1?'Seat ':'Seats ')+t.seats.join(', ')} · {money(t.totalCents)}</p>
         {t.walkIn&&<p>Walk-in · Cash sale</p>}
         {t.cancelledByDriver&&<p>Cancelled by driver · <bdi>{t.cancelReason}</bdi></p>}
         <Payment ticket={t}/>

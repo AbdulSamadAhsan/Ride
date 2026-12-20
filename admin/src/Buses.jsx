@@ -12,7 +12,7 @@ import './buses.css'
 const driverLabel=driver=>driver.name+' · '+busDriverRef(driver.id)
 const currentDriver=bus=>bus.driverId?
   (bus.driverName||'Bus driver')+' · '+busDriverRef(bus.driverId):'Unassigned'
-const seats=bus=>bus.capacity+(bus.capacity===1?' seat':' seats')
+const seats=bus=>bus.capacity+(bus.capacity===1?' seat':' seats')+(bus.standingCapacity?' · '+bus.standingCapacity+' standing':'')
 
 function DeleteBus({bus,feed,busy,checking,unavailable,save,close}) {
   const [error,setError]=useState('')
@@ -49,6 +49,8 @@ function DeleteBus({bus,feed,busy,checking,unavailable,save,close}) {
 }
 
 function BusEditor({bus,assignment,driverId,feed,drivers,save,busy,close}) {
+  const [approved,setApproved]=useState(!!bus?.standingCapacity)
+  const [standing,setStanding]=useState(bus?.standingCapacity??'')
   const [form,setForm]=useState(()=>({
     id:bus?.id??crypto.randomUUID().replaceAll('-','').slice(0,24),
     revision:bus?.revision??0,plate:bus?.plate??'',capacity:bus?.capacity??'',
@@ -65,6 +67,7 @@ function BusEditor({bus,assignment,driverId,feed,drivers,save,busy,close}) {
     (trip.busId===bus.id||plateId(trip.plate)===plateId(bus.plate)))
   const unavailable=form.driverId&&!drivers.some(driver=>driver.id===form.driverId)
   const field=key=>({value:inUse&&key!=='driverId'?bus[key]:form[key],onChange:event=>{
+    if(key==='plate'||key==='capacity')setApproved(false)
     setForm({...form,[key]:event.target.value})
     setError('')
   }})
@@ -79,9 +82,12 @@ function BusEditor({bus,assignment,driverId,feed,drivers,save,busy,close}) {
     if(feed.buses.some(item=>item.id!==form.id&&plateId(item.plate)===number))
       return setError('This number plate is already registered.')
     if(!Number.isInteger(capacity)||capacity<1||capacity>80)return setError('Enter a seat count from 1 to 80.')
+    const standingCapacity=approved?Number(standing):0
+    if(approved && (!Number.isSafeInteger(standingCapacity)||standingCapacity<1))
+      return setError('Enter the approved number of standing passengers.')
     setError('')
     try {
-      await save({...form,plate,capacity},assignment?'assign':'edit')
+      await save({...form,plate,capacity,standingCapacity},assignment?'assign':'edit')
     } catch(e){setError(e.message)}
   }
   return <section ref={panel} className="panel vehicle-editor" aria-labelledby="vehicle-title"
@@ -102,6 +108,13 @@ function BusEditor({bus,assignment,driverId,feed,drivers,save,busy,close}) {
             {...field('capacity')} readOnly={!!inUse} placeholder="1–80"/></label>
         </div>}
         {inUse&&!assignment&&<p className="vehicle-warning">The plate and seats are locked while this bus has a scheduled or boarding departure.</p>}
+        {!assignment&&<div className="vehicle-standing">
+          <label><input type="checkbox" checked={approved} onChange={e=>{setApproved(e.target.checked);setError('')}}/>
+            This bus is approved for standing passengers</label>
+          {approved&&<label>Standing capacity<input required type="number" inputMode="numeric" min={1} step={1}
+            value={standing} onChange={e=>{setStanding(e.target.value);setError('')}} placeholder="Approved standing places"/></label>}
+          <p>{approved?'Enter only the standing places approved for this vehicle, excluding seats. This limit applies to current and upcoming departures once seats fill.':'Only seated passengers can board. Enable standing only if the vehicle and service permit it.'}</p>
+        </div>}
         <label>Default driver<select aria-label="Default driver" {...field('driverId')}>
           <option value="">Unassigned</option>
           {unavailable&&<option disabled value={form.driverId}>Unavailable · {busDriverRef(form.driverId)}</option>}

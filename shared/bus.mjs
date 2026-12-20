@@ -2,6 +2,7 @@ import {randomBytes,randomInt} from 'node:crypto'
 import {applyBusCommission,changePayroll,driverPayroll,payrollActions,payrollView} from './bus-payroll.mjs'
 import {busRefund} from './top-ups.mjs'
 import {walletState} from './totals.mjs'
+import {boardingSpace,standingOnLeg} from './bus-standing.mjs'
 import {busAssignments,matchesRemoval,removalBlock,removalTargets} from './bus-removal.mjs'
 import {departureIssue} from './bus-departure.mjs'
 import {seatFare,validSegments} from './bus-fares.mjs'
@@ -124,6 +125,7 @@ function manifestTicket(ticket,includeReason=false) {
   const {id,from,to,seats,name,totalCents,status,bookedAt,paidAt,cancelledAt,walletPaidCents,walletRefundedAt}=ticket
   return {id,from,to,seats,name,totalCents,status,bookedAt,paidAt,cancelledAt,walletPaidCents,walletRefundedAt,
     ...(ticket.walkIn && {walkIn:true}),
+    ...(ticket.standingCount && {standingCount:ticket.standingCount}),
     ...(ticket.cancelDriverHash && {cancelledByDriver:true,...(includeReason && {cancelReason:ticket.cancelReason})})}
 }
 function myTicket(trip,ticket,identity,time) {
@@ -143,7 +145,7 @@ function cashTicket(ticket) {
 function manifest(trip,owner,time,session,walletTickets) {
   const cashOnly=!owner && !walletTickets
   const tickets=trip.tickets.map(ticket=>cashOnly?cashTicket(ticket):manifestTicket(ticket,true))
-  return {...routeView(trip),plate:trip.plate,driverName:trip.driverName,...(owner
+  return {...routeView(trip),plate:trip.plate,driverName:trip.driverName,...standingFields(trip.standingCapacity),...(owner
     ? {driverId:trip.driverId,busId:trip.busId,busRevision:trip.busRevision,
       ...(trip.repeat && {repeat:trip.repeat}),...(trip.series && {series:trip.series}),
       ...(trip.driverChanges && {driverChanges:trip.driverChanges}),
@@ -185,6 +187,8 @@ function replacements(snapshot,trips,drivers,time) {
   }
 }
 
+const standingFields=standingCapacity=>standingCapacity?{standingCapacity}:{}
+
 function overview(trips,buses,role,identity,time,snapshot,walletTickets,includePayHistory) {
   const {office}=snapshot
   if(role==='admin') {
@@ -195,8 +199,8 @@ function overview(trips,buses,role,identity,time,snapshot,walletTickets,includeP
       ...(overdue(t,time) && {overdue:true}),
       ...(missedRun(t,time) && !emptyRun(t) && {missedWithBookings:true}),
       ...(published(t) && !active.has(t.driverId) && {driverUnavailable:true})})).sort(order),
-      buses:buses.map(({id,revision,plate,capacity,driverId,driverName})=>({
-        id,revision,plate,capacity,driverId,driverName,
+      buses:buses.map(({id,revision,plate,capacity,standingCapacity,driverId,driverName})=>({
+        id,revision,plate,capacity,...standingFields(standingCapacity),driverId,driverName,
         ...(driverId && !active.has(driverId) && {driverUnavailable:true}),
       })),
       drivers:identity.map(({id,name,plate,busOnly})=>({id,name,plate,busOnly}))}
@@ -206,7 +210,7 @@ function overview(trips,buses,role,identity,time,snapshot,walletTickets,includeP
     return {now:time,...driverPayroll(office,identity,time,includePayHistory),trips:trips.filter(t=>t.status!=='draft' && (!t.deletedAt || t.tickets.length || t.status==='completed') && t.driverHash===identity.owner)
       .map(t=>({...manifest(t,false,time,session,walletTickets),
         ...boardingInfo(trips,t,time)})).sort(order),
-      buses:buses.filter(b=>b.driverHash===identity.owner).map(({plate,capacity})=>({plate,capacity}))}
+      buses:buses.filter(b=>b.driverHash===identity.owner).map(({plate,capacity,standingCapacity})=>({plate,capacity,...standingFields(standingCapacity)}))}
   }
   return {now:time,tickets:trips.flatMap(trip=>trip.tickets
     .filter(t=>t.profile===identity.profile).map(t=>myTicket(trip,t,identity,time))).sort((a,b)=>b.bookedAt-a.bookedAt)}
@@ -234,10 +238,24 @@ function saveBus(buses,trips,input,drivers) {
   if(driverId!=='' && !driver)return invalid('Select an active bus driver or leave the bus unassigned.')
   if(old && (plate!==old.plate || capacity!==old.capacity) &&
       trips.some(t=>published(t) && (t.busId===id || plateId(t.plate)===plateId(old.plate))))
-    return conflict('This bus is scheduled or boarding. Only its default driver can change right now.')
+    return conflict('This bus is scheduled or boarding. The number plate and seat count cannot change right now.')
   if(trips.some(t=>published(t) && plateId(t.plate)===number && t.capacity>capacity))
     return conflict('A scheduled departure for this plate has more seats. Check the capacity.')
-  const next={id,revision:revision+1,plate,capacity,driverId,driverHash:driver?.owner,driverName:driver?.name??''}
+  const sameVehicle=old && number===plateId(old.plate) && capacity===old.capacity
+  const standingCapacity=input.standingCapacity===undefined ? (sameVehicle?old.standingCapacity??0:0) : input.standingCapacity
+  if(!Number.isSafeInteger(standingCapacity)||standingCapacity<0)
+    return invalid('Enter the approved standing capacity as a whole number, or zero to disable standing.')
+  // A registered vehicle is the sole authority for standing places. An
+  // earlier manual assignment must match both the plate and seated capacity.
+  const runs=trips.filter(t=>published(t) && plateId(t.plate)===number && capacity===t.capacity &&
+    (!t.busId||t.busId===id))
+  if(runs.some(t=>running(t) && standingOnLeg(t,t.stopIndex)>standingCapacity))
+    return conflict('Standing passengers are already on board. Wait until enough have left before reducing capacity.')
+  for(const t of runs) {
+    if(standingCapacity)t.standingCapacity=standingCapacity
+    else delete t.standingCapacity
+  }
+  const next={id,revision:revision+1,plate,capacity,...standingFields(standingCapacity),driverId,driverHash:driver?.owner,driverName:driver?.name??''}
   if(old)buses[index]=next
   else buses.push(next)
   return {changed:true}
@@ -320,6 +338,7 @@ function saveOne(trips,buses,input,drivers,time) {
     return conflict('The seat count must match the registered bus. Select it from Registered bus.')
   const next={id,status,revision:input.revision+1,name,city,plate:unchangedLegacy?plate:bus?.plate??plate,capacity,fareCents,departsAt,stops,stopIndex:0,tickets:[],
     ...(input.segmentCents && {segmentCents:input.segmentCents}),
+    ...(bus && bus.capacity===capacity && standingFields(bus.standingCapacity)),
     ...(old?.series && {series:old.series}),
     ...(old?.driverChanges && {driverChanges:old.driverChanges}),
     ...(bus && !unchangedLegacy && {busId:bus.id,busRevision:bus.revision}),
@@ -374,7 +393,13 @@ export function expireBuses(office,time) {
 
 // Rider reservations and driver sales share both the fare and seat inventory.
 // Check for a retried request before treating its own seats as occupied.
-function selection(trip,{from,to,seats,requestId}) {
+function selection(trip,{from,to,seats,requestId,standingCount},walkIn=false) {
+  if(standingCount!==undefined) {
+    if(!walkIn || !between(standingCount,1,6) || !Array.isArray(seats) || seats.length ||
+       !validToken(requestId) || !between(from,0,trip.stops.length-2) || !between(to,from+1,trip.stops.length-1))
+      return invalid('Choose a valid stop and 1–6 standing passengers without seat numbers.')
+    return {sorted:[],totalCents:seatFare(trip,from,to)*standingCount}
+  }
   if(!validToken(requestId) || !between(from,0,trip.stops.length-2) || !between(to,from+1,trip.stops.length-1) ||
       !Array.isArray(seats) || !between(seats.length,1,6) || new Set(seats).size!==seats.length ||
       seats.some(s=>!between(s,1,trip.capacity)))return invalid('Choose two stops in route order and 1–6 available seats.')
@@ -440,20 +465,27 @@ function walkIn(trip,body,time,office) {
   const {from,to,requestId,cashCents}=body
   const name=label(clean(body.name,60))
   if(!name)return invalid('Enter a passenger name of 2–60 characters without contact details.')
-  const quote=selection(trip,body)
+  const quote=selection(trip,body,true)
   if(quote.error)return quote
   const {sorted,totalCents}=quote
   if(cashCents!==totalCents || body.useWallet || body.expectedWalletCents)
     return invalid('Confirm the full walk-in fare collected in cash.')
   const prior=trip.tickets.find(t=>t.walkIn && t.requestId===requestId)
   if(prior)return prior.from===from && prior.to===to && prior.seats.join()===sorted.join() &&
-    prior.name===name && prior.totalCents===totalCents && prior.collectorHash===trip.driverHash
+    prior.standingCount===body.standingCount && prior.name===name && prior.totalCents===totalCents && prior.collectorHash===trip.driverHash
     ? {sale:prior} : conflict('This request was used for another sale.')
   if(!running(trip) || trip.stopIndex!==from || overdue(trip,time))
     return conflict('Sell seats only while boarding at the current stop.')
-  const occupied=checkSeats(trip,body)
-  if(occupied)return occupied
-  const ticket={id:randomBytes(12).toString('hex'),walkIn:true,requestId,name,
+  const {standingCount}=body
+  if(standingCount) {
+    const {seatsFull,freeStanding}=boardingSpace(trip)
+    if(!seatsFull)return conflict('Choose a seat first. Standing is available only when all seats are taken at this stop.')
+    if(standingCount>freeStanding)return conflict('Not enough approved standing places remain. Refresh and check capacity.')
+  } else {
+    const occupied=checkSeats(trip,body)
+    if(occupied)return occupied
+  }
+  const ticket={id:randomBytes(12).toString('hex'),walkIn:true,requestId,name,...(standingCount && {standingCount}),
     from,to,seats:sorted,totalCents,bookedAt:time,collectorHash:trip.driverHash}
   collect(trip,ticket,time,office)
   trip.tickets.push(ticket)

@@ -16,3 +16,8 @@
 .bd-action-form .bd-confirm input {flex:none}
 .bd-action-form .primary.bd-cancel-submit {background:#af3026;color:white}
 .bd-action-form .primary.bd-cancel-submit:hover:enabled {background:#872119}
+.bd-standing-form{display:grid;gap:8px;padding:14px;border:1px solid #edd791;background:#fff9e8;border-radius:13px}
+.bd-standing-form label{display:grid;gap:6px;font-weight:650}
+.bd-standing-count{display:block;font-size:14px;color:#365649;font-weight:650}
+.bd-current .bd-standing-count{margin-top:8px}
+.bd-panel .bd-sell:disabled{background:#edece8;color:#474844;border-color:#d6d5d0;opacity:1}
