@@ -66,6 +66,24 @@ export function saveBusiness(office,b,identity) {
   else (office.businesses??=[]).unshift(store)
 }
 
+// Count occupied nights, including unconfirmed holds and cancellations
+// still awaiting the provider. Adjacent stays share a checkout boundary.
+function reservedRooms(office,store,id,time) {
+  const changes=new Map()
+  const add=(at,n)=>changes.set(at,(changes.get(at)??0)+n)
+  for(const o of office.serviceOrders??[]) {
+    if(o.businessId!==store.id||o.productId!==id||['cancelled','declined'].includes(o.status)||!(o.end>time))continue
+    add(Math.max(o.at,time),o.rooms)
+    add(o.end,-o.rooms)
+  }
+  let peak=0,count=0
+  for(const t of [...changes.keys()].sort((a,b)=>a-b)){
+    count+=changes.get(t)
+    peak=Math.max(peak,count)
+  }
+  return peak
+}
+
 export function saveListing(office,b,identity,merchant,time) {
   const store=businessFor(office,b.businessId)
   if(!store||store.kind!==b.kind||(merchant&&!managedBy(store,identity)))return invalid('Business unavailable.',403)
@@ -81,6 +99,10 @@ export function saveListing(office,b,identity,merchant,time) {
     product.prescription=b.prescription
   }
   if(b.kind==='home'&&!trades.includes(category))return invalid('Choose the maintenance service for this listing.')
+  if(b.kind==='hotel' && old && b.stock<old.stock) {
+    const held=reservedRooms(office,store,old.id,time)
+    if(b.stock<held)return invalid('Existing reservations need '+held+' rooms on the busiest night. Keep at least that many or hide this listing.',409)
+  }
   if(b.kind==='flight') {
     const origin=text(b.origin,80),destination=text(b.destination,80)
     if(!origin||!destination||origin.toLowerCase()===destination.toLowerCase()||

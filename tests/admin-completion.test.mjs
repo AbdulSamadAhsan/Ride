@@ -55,6 +55,7 @@ function fixture() {
     return {id,token,quoteCents,drive,start,issue,finish,riderCode,status}
   }
   return {auth,historyToken,admin,send,book,now:()=>time,advance:ms=>{time+=ms},
+    legacyDeadline(id,at){rides.find(r=>r.id===id).expiresAt=at;version++},
     reads:()=>reads,writes:()=>version,stored:()=>JSON.stringify(rides)}
 }
 
@@ -100,16 +101,17 @@ test('admin OTP rotation leaves rider verification independent and keeps codes o
   assert.equal((await f.admin('adminOverview')).rides[0].adminCompletedAt,undefined)
 })
 
-test('admin codes expire at five minutes or at ride expiry, whichever comes first',async()=>{
+test('admin codes expire at five minutes and never reopen an expired legacy trip',async()=>{
   const f=fixture(),r=await f.book()
   await r.start()
   const {otp}=await r.issue()
   f.advance(300_000)
   await r.finish(otp,'denied')
-  const {expiresAt}=await r.status()
-  f.advance(expiresAt-f.now()-1000)
+  f.advance(10*3600000)
   const last=await r.issue()
-  assert.equal(last.expiresAt,expiresAt)
+  assert.equal(last.expiresAt,f.now()+300_000)
+  assert.equal((await r.status()).status,'riding')
+  f.legacyDeadline(r.id,f.now()+1000)
   f.advance(1000)
   await r.finish(last.otp,'denied')
   await r.issue('denied')

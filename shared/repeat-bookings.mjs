@@ -83,7 +83,7 @@ export async function advanceRepeats({snapshot,due,time,activeRider,history,book
   const {rides}=snapshot
   const live=rides.filter(r=>isLiveRide(r,time))
   const assigned=new Set(live.map(r=>r.historyOwner))
-  let changed=false,checks=0,capacity=100-live.length
+  let changed=false,checks=0
   for(const s of due) {
     while(s.dates.length && s.dates[0]+lateLimit<time) {
       s.dates.shift()
@@ -91,7 +91,7 @@ export async function advanceRepeats({snapshot,due,time,activeRider,history,book
     }
     const when=s.dates[0]
     if(!when || when>time+lead || assigned.has(s.profile))continue
-    if(checks>=5 || capacity<=0)break
+    if(checks>=5)break
     const access=await activeRider(s.profile)
     if(access==='paused') {
       // Leave future dates intact during a timed suspension. Early
@@ -138,7 +138,6 @@ export async function advanceRepeats({snapshot,due,time,activeRider,history,book
     if(s.driverBonusCents || s.loyaltyCents)ride.rewards={driverBonusCents:s.driverBonusCents,loyaltyCents:s.loyaltyCents}
     rides.push(ride)
     assigned.add(profile)
-    capacity--
     s.dates.shift()
     changed=true
   }

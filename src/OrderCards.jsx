@@ -113,7 +113,13 @@ export function OrderCard({o,children,courier=false}) {
     {o.fee!=null&&<div className="svc-row"><span>Delivery fee</span><b>{amount(o.fee)}</b></div>}
     {o.kind!=='property'&&o.total!=null&&<div className="svc-row svc-total"><strong>{booking?'Pay provider directly':medical?'Provider quote':o.cash?'Cash collected':finished(o)?'Order total':'Cash on delivery'}</strong><strong>{amount(o.total)}</strong></div>}
     {o.courier&&<p>Driver · {o.courier} · {o.plate}</p>}
-    {o.provider&&<p><b>{o.provider}</b> · {o.vehicle} <a href={'tel:'+o.contact}><Phone size={15}/> {o.contact}</a></p>}
+    {o.recovery?.map((entry,i)=><div className="svc-info" key={i}>
+      <strong>{entry.step==='handoff'?'Courier handoff':'Delivery and cash verified'}</strong>
+      <span>{entry.from} · {entry.plate}{entry.to&&<> → {entry.to} · {entry.toPlate}</>}</span>
+      <small>{entry.reference} · {stamp(entry.at)}</small>
+    </div>)}
+    {medical&&o.vehicle&&<p>Expected duration · {o.durationMinutes??60} min</p>}
+    {o.provider&&<p><b>{o.provider}</b> · {o.vehicle}{medical&&o.plate&&<> · {o.plate} </>} <a href={'tel:'+o.contact}><Phone size={15}/> {o.contact}</a></p>}
     {o.reason&&<p>{o.reason}</p>}
     {children}
   </article>

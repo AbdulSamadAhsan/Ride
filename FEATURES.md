@@ -2,13 +2,17 @@
 
 [Open Roam](https://roam-city-rides.vercel.app) · [Open the driver dashboard](https://roam-city-rides.vercel.app/#driver) · [Open Roam Admin](https://roam-fleet-admin.vercel.app)
 
+## Ride availability
+
+A busy queue of pending searches no longer stops other riders from requesting trips. Each rider’s booking limits and request rate limits still apply. Once a ride starts, the driver assignment and any wallet hold remain in place until verified completion, including journeys longer than ten hours.
+
 ## City-to-city rides
 
 In [Ride categories](https://roam-fleet-admin.vercel.app/#ride-categories), edit a car category. Under **City-to-city fares**, enable rides, select **Add city pair**, choose two cities, enter a one-way base fare in rupees and save. The fare works in either direction. Disable the category to pause new bookings without deleting its prices. Bikes and rickshaws are excluded. There are no preset fares.
 
 Riders can choose [City to city](https://roam-city-rides.vercel.app/#city-to-city), check the suggested landmarks, edit addresses within each city and book now or up to 30 days ahead. Roam matches its listed landmarks directly and other addresses to the nearest listed city centre within 30 km. Only direct trips with a configured fare are available. Distance and duration are estimates. Local per-km, per-minute, minimum and peak or area rates do not change the fixed fare. Normal rider charges, discounts, airport rules, pickup waiting, cancellation and payment rules still apply.
 
-The existing driver matching rules apply. Eligible drivers see the city pair, approximate duration, fare and earnings before accepting. Once booked the route and base fare are fixed. A started trip stays active until verified completion, even when it runs longer than ten hours.
+The existing driver matching rules apply. Eligible drivers see the city pair, approximate duration, fare and earnings before accepting. Once booked the route and base fare are fixed.
 
 ## Business dashboards, deliveries and reservations
 
@@ -23,6 +27,8 @@ Managers sign in at [Merchants](https://roam-city-rides.vercel.app/#merchant) wi
 - **Food** orders reserve portions. The restaurant starts preparation and marks the meal ready. The customer can cancel before preparation starts.
 - **Medicine** supports over-the-counter goods and prescription requests. Submit a callback request or choose a prescription item. Share the original directly with the pharmacy. The pharmacy verifies it outside Roam, then the manager or admin records the pharmacist’s name and approval. A prescription request cannot be assigned until reviewed. Roam does not validate licences or prescriptions automatically.
 - **Deliveries** use the existing dispatch controls. The assigned driver accepts, collects the order and records the exact cash amount on delivery. A returned meal or medicine does not go back on sale automatically. Cash settlement is separate.
+- **Courier changes** apply to groceries, food and medicine. From acceptance until delivery or release, the courier must keep the assigned vehicle. If the courier is suspended after pickup, open the order in Admin. Verify what happened before recording a return, a completed delivery with the exact cash amount, or a physical handoff to an eligible replacement. Record the reference for a delivery or handoff. The replacement continues the same order without repeating pickup.
+- **Hotel inventory** must cover the busiest reserved night, including pending bookings and cancellations awaiting the provider. A room can be used again on the checkout date. Mark stays complete only at or after checkout.
 - **Hotels, flights and home maintenance** accept fixed-price requests and custom quotes. Fixed prices apply per room per night, per passenger or per visit. Dates use Pakistan time. Customers accept custom quotes under **My bookings**. Verify availability directly with the provider before recording their confirmation reference. A confirmed booking requires provider cancellation before its reserved inventory is released. The customer pays the provider directly. Roam has no live airline or hotel ticketing connection.
 
 ## Scheduled appointments, viewings and rentals
@@ -227,5 +233,5 @@ If you owe more than the fleet limit, new requests and assignments pause. You ca
 
 - For emergencies call local emergency services immediately. The **Ambulance** screen links to Rescue 1122 where available in Pakistan. Roam cannot send emergency responders.
 - For a scheduled non-emergency transfer, sign in and enter pickup and destination addresses, a future date and time in PKT, and a contact number. Avoid entering medical records. Review the quote in **My bookings** and pay the provider directly.
-- In [Admin → Ambulance](https://roam-fleet-admin.vercel.app/#ambulance), quote the transfer. Once the rider accepts, verify the booking directly with the provider and confirm the vehicle, plate and phone number. The rider can see the confirmation and call the provider. The owner records pickup and completion. Coordinate changes and cancellations directly with the provider as well.
+- In [Admin → Ambulance](https://roam-fleet-admin.vercel.app/#ambulance), quote the transfer. Once the rider accepts, verify the booking directly with the provider and enter the vehicle, number plate, phone number and expected transfer duration in minutes. The default is 60 minutes. Roam blocks overlapping reservations for the same plate and keeps a vehicle in transit unavailable until completion. The rider can see the confirmation and call the provider. The owner records pickup and completion. Coordinate changes and cancellations directly with the provider as well.
 - Check open requests and history from either service on the homepage or in **My rides**. Active request lists refresh every 15 seconds while visible. No SMS, payment gateway or provider dispatch integration is required.

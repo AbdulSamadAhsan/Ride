@@ -60,6 +60,11 @@ async function reserve({load,key,now,unavailable},save) {
   return false
 }
 
+export function onDelivery(snapshot,owner) {
+  return snapshot.office?.serviceOrders?.some(o=>o.driverHash===owner &&
+    (o.status==='collecting'||o.status==='delivering'))??false
+}
+
 export function protectDriver(read,commit,now) {
   return (owner,checkRide,save)=>reserve({
     key:owner,now,
@@ -68,7 +73,8 @@ export function protectDriver(read,commit,now) {
       const record=source.office??={cases:[],payments:[]}
       return {record,source,write:()=>commit(source.rides,source.version,source)}
     },
-    unavailable:({rides},time)=>checkRide && rides.some(r=>r.driverHash===owner && isLiveRide(r,time)),
+    unavailable:(source,time)=>checkRide && (onDelivery(source,owner) ||
+      source.rides.some(r=>r.driverHash===owner && isLiveRide(r,time))),
   },save)
 }
 

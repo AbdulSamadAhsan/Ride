@@ -1,4 +1,4 @@
-import {BusinessDesk} from '../../src/BusinessDesk.jsx'
+import {BusinessDesk,DeliveryRecovery} from '../../src/BusinessDesk.jsx'
 import {marketKinds} from '../../shared/market-kinds.mjs'
 import {useState} from 'react'
 import {Ambulance,ShoppingBasket,Plus} from 'lucide-react'
@@ -64,6 +64,7 @@ function Operations({o,feed}) {
     event.preventDefault()
     const fields=Object.fromEntries(new FormData(event.currentTarget))
     if(step==='quote')fields.amount=cents(fields.amount)
+    if(step==='confirm')fields.durationMinutes=Number(fields.durationMinutes)
     move(step,fields)
   }
   return <OrderCard o={o}>
@@ -76,7 +77,12 @@ function Operations({o,feed}) {
       medical && o.status==='ready'?<form className="svc" onSubmit={submit('confirm')}>
         <label>Ambulance provider<input name="provider" required maxLength={100}/></label>
         <label>Provider phone<input type="tel" name="contact" required maxLength={25}/></label>
-        <label>Vehicle and number plate<input name="vehicle" required maxLength={60}/></label>
+        <label>Vehicle description<input name="vehicle" required maxLength={60} placeholder="White ambulance"/></label>
+        <div className="svc-split">
+          <label>Number plate<input name="plate" required minLength={2} maxLength={20} placeholder="ABC-123"/></label>
+          <label>Expected minutes<input type="number" name="durationMinutes" required min="1" max="1440" step="1" defaultValue="60"/></label>
+        </div>
+        <small>Reserve this vehicle for the full transfer. After pickup it stays unavailable until you mark the transfer complete.</small>
         <label className="svc-check"><input type="checkbox" required/>I verified the provider and confirmed vehicle availability for this pickup.</label>
         <button className="svc-btn" disabled={feed.busy}>Confirm transport</button>
       </form>:o.status==='confirmed'?<button className="svc-btn" disabled={feed.busy} onClick={()=>move('start')}>Mark passenger picked up</button>:
@@ -87,6 +93,7 @@ function Operations({o,feed}) {
         </select></label>
         <button className="svc-btn" disabled={feed.busy}>{o.status==='assigned'?'Reassign driver':'Assign driver'}</button>
       </form>:o.drivers?<p>No eligible ride drivers. Refresh after a driver is available.</p>:null}
+    <DeliveryRecovery o={o} move={move} busy={feed.busy}/>
     {o.status==='delivering'&&<details>
       <summary>Record return to store</summary>
       <form className="svc" onSubmit={submit('returned')}>

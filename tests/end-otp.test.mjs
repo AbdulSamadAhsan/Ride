@@ -56,6 +56,7 @@ function fixture() {
     return {id,quoteCents,issue,drive,finish,status,start}
   }
   return {auth,historyToken,send,book,now:()=>now,advance:ms=>{now+=ms},
+    legacyDeadline(id,at){rides.find(r=>r.id===id).expiresAt=at;version++},
     writes:()=>version,stored:()=>JSON.stringify(rides)}
 }
 
@@ -163,14 +164,14 @@ test('showing the same OTP does not extend its five-minute lifetime',async()=>{
   await r.finish(fresh.otp)
 })
 
-test('a code issued shortly before the ride timeout expires with that ride',async()=>{
+test('a valid end code cannot finish an already expired legacy ride',async()=>{
   const f = fixture()
   const r = await f.book()
   await r.start()
-  const {expiresAt} = await r.status()
-  f.advance(expiresAt-f.now()-1000)
+  f.advance(10*3600000-1000)
   const issued = await r.issue()
-  assert.equal(issued.expiresAt,expiresAt)
+  assert.equal(issued.expiresAt,f.now()+300_000)
+  f.legacyDeadline(r.id,f.now()+1000)
   f.advance(1000)
   await r.finish(issued.otp,409)
   await r.issue(409)

@@ -164,10 +164,7 @@ export function pendingOffer(ride,time) {
     && offer.routeVersion===(ride.routeVersion??0) ? offer : undefined
 }
 
-export function onDelivery(snapshot,owner) {
-  return snapshot.office?.serviceOrders?.some(o=>o.driverHash===owner &&
-    (o.status==='collecting'||o.status==='delivering'))??false
-}
+export {onDelivery} from './fleet-guard.mjs'
 
 // A bus run temporarily occupies its assigned driver, without discarding
 // their explicit shift preference when they reach the final stop.

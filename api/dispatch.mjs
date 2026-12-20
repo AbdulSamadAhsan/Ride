@@ -26,7 +26,7 @@ import { waitUntil } from '@vercel/functions'
 import {makeRideNotifier,prepareRequest,requestDue,rideAlertState} from '../shared/ride-push.mjs'
 import { pushService, sanitizeSubscription } from '../shared/call-push.mjs'
 import { cashCollector, withTips, cashPortion, confirmedDriverCash, hasWalletCredit, maxCashCents, paidTotals, walletReservation, walletState } from '../shared/totals.mjs'
-import { canCancelRide, chargeFor, cancellation, checkoutState, customerFare, withBookingTip, graceMs, isLiveRide, activeTimedTrip, offerFor, promotionActive, searchesContinuously, expiredRideTime } from '../shared/customer.mjs'
+import { canCancelRide, chargeFor, cancellation, checkoutState, customerFare, withBookingTip, graceMs, isLiveRide, offerFor, promotionActive, searchesContinuously, expiredRideTime } from '../shared/customer.mjs'
 import { cashEligible, creditWallet, transferView, validAmount, validCollector } from '../shared/top-ups.mjs'
 import { settleWaiting } from '../shared/waiting.mjs'
 import { noShowAt, noShowView } from '../shared/no-show.mjs'
@@ -280,7 +280,7 @@ async function adminCompletion({action,id,otp},read,write,now,accounts,notify) {
     if (beforeReturn(ride.service)) return fail('The driver must start the return leg before completion.',409)
     if (ride.adminEndLockedUntil>time) return locked()
     if (action==='adminEndOtp') {
-      if(activeTimedTrip(ride))delete ride.expiresAt
+      delete ride.expiresAt
       rotateEndCode(ride,time,true)
       if (!await write(rides,version,snapshot)) continue
       return Response.json({otp:endCode(ride,true),now:time,expiresAt:ride.adminEnd.expiresAt},
@@ -1088,14 +1088,14 @@ export function makeDispatch({read:load, write:save, bindDues, enqueue, accounts
         const catalog=action==='create' ? normalizeCatalog(snapshot.catalog) : snapshot.catalog ?? defaultCatalog
         const time = now()
         const rides = snapshot.rides
-        // Retire the old cutoff only for timed trips that are still live during
+        // Retire the old cutoff only for started trips that are still live during
         // the upgrade. Persist once on the next queue poll or normal write.
         // History pages combine multiple archives and must stay read-only.
-        const timedTrips=rides.filter(r=>activeTimedTrip(r) && r.expiresAt>time)
-        if(timedTrips.length) {
+        const legacyTrips=rides.filter(r=>r.status==='riding' && r.expiresAt>time)
+        if(legacyTrips.length) {
           const polling=action==='list' || action==='status'
           if(polling && !recordOffers) {recordOffers=true;continue}
-          for(const trip of timedTrips)delete trip.expiresAt
+          for(const trip of legacyTrips)delete trip.expiresAt
           if(polling) {
             await write(rides,snapshot.version,snapshot)
             continue
@@ -1438,9 +1438,8 @@ export function makeDispatch({read:load, write:save, bindDues, enqueue, accounts
           if (source && rides.filter(r => r.source === source && r.createdAt > time - minute * 10).length >= 12) {
             return fail('Several rides were requested recently. Try again in a few minutes.',429)
           }
-          if (rides.filter(r => !closed(r)).length >= 100 || rides.filter(r => searchesContinuously(r) || activeTimedTrip(r) || r.expiresAt + hour > time).length > 500) {
-            return fail('The fleet is busy. Please try again later.',503)
-          }
+          // Continuous searches do not expire. Never make one rider's
+          // admission depend on other people's unresolved bookings.
           const history = body.historyToken ?? token
           const legacyOwner = riderAccount ? identity.owner : hash('rider:' + history)
           const historyOwner = riderAccount ? profile : hash('history:' + history)
@@ -1905,10 +1904,8 @@ export function makeDispatch({read:load, write:save, bindDues, enqueue, accounts
             if (next === 'completed') reopened=await completeRide(ride,time,snapshot,accounts)
             else ride.status = next
             if (next === 'riding') {
-              if(activeTimedTrip(ride)) {
-                delete ride.expiresAt
-                if(ride.service)ride.service.startedAt=time
-              } else ride.expiresAt = time + 10*hour
+              delete ride.expiresAt
+              if(['rental','roundTrip'].includes(ride.service?.type))ride.service.startedAt=time
             }
             if(ride.pool && (next==='arrived'||next==='riding'))advancePool(snapshot,ride,time,clearCoordination)
             if (next==='arrived') {

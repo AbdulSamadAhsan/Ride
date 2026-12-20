@@ -17,7 +17,7 @@ export const rentalModes={self:'Self-drive',chauffeur:'Chauffeur-driven'}
 export const weekdays=['Sun','Mon','Tue','Wed','Thu','Fri','Sat']
 export const dayMs=86400000
 export const overlaps=(ranges,at,end)=>ranges.some(([a,b])=>at<b && end>a)
-export const completeAfter=o=>calendarKinds.includes(o.kind)?o.end:o.at
+export const completeAfter=o=>o.kind==='hotel'?(o.end??o.at):calendarKinds.includes(o.kind)?o.end:o.at
 
 // Each business publishes office hours in Pakistan time. Use the same grid
 // in the customer picker and when checking a request in the queue transaction.

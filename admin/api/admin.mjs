@@ -20,7 +20,7 @@ const operations={
     'resource','area','bedrooms','selfPrice','chauffeurPrice','opens','closes','duration','days','checked'],
   saveGroceryShop:['kind','revision','fee','address','enabled'],
   saveGroceryProduct:['kind','revision','id','price','stock','unit','name','category','enabled'],
-  manageService:['kind','revision','id','step','driverId','reason','amount','provider','vehicle','contact','details','reference','verified','pharmacist'],
+  manageService:['kind','revision','id','step','driverId','reason','amount','provider','vehicle','plate','durationMinutes','contact','details','reference','verified','pharmacist','cash'],
   deleteBus:['id','revision'],deleteBusTrip:['id','scope','expected'],
   reassignBusDriver:['id','revision','expectedStatus','stopIndex','expectedTicketCount','expectedBoardedCount','driverId'],
   reviewPassengerReport:['id','decision','resolution'],setGuestBlock:['id','blocked','reason'],

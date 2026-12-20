@@ -127,6 +127,12 @@ function fixture(existing = []) {
       ride.expiresAt = ride.createdAt + 180_000
       version++
     },
+    legacyDeadline(id) {
+      const ride=rides.find(r=>r.id===id)
+      assert.equal(ride.status,'riding')
+      ride.expiresAt=now+10*hour
+      version++
+    },
     advance: ms => { now += ms },
     clock: () => now,
     snapshot: () => structuredClone(rides),
@@ -911,7 +917,7 @@ test('repeated offers keep one reservation and one fare until a free rider cance
 
 test('cancellation and expiry release wallet holds without debiting or refunding twice', async () => {
   const {f,profile,amount} = await fundedWallet(()=>257)
-  for (const event of ['cancel search','search timeout','cancel','cancelDriver','assigned timeout','riding timeout']) {
+  for (const event of ['cancel search','search timeout','cancel','cancelDriver','assigned timeout','legacy riding timeout']) {
     const request = book(profile)
     const {ride} = await f.ok(request)
     if (event === 'search timeout') f.legacySearch(ride.id)
@@ -925,8 +931,9 @@ test('cancellation and expiry release wallet holds without debiting or refunding
       await f.ok({action:'cancel',token:request.token})
     }
     else {
-      if (event === 'riding timeout') {
+      if (event === 'legacy riding timeout') {
         for (const action of ['arrive','start']) await f.ok({action,...driver,id:ride.id})
+        f.legacyDeadline(ride.id)
       }
       f.advance(11*hour)
     }
@@ -2515,4 +2522,42 @@ test('shared phones disappear on cancellation, expiry or completion, including f
     await f.denied(contactRider(id), 409)
     await f.denied(contactDriver(id), action==='cancelDriver'?403:409)
   }
+})
+
+test('standard trips keep their wallet hold and require an end OTP beyond ten hours, including live upgrades',async()=>{
+  for(const legacy of [false,true]){
+    const {f,profile,total}=await fundedWallet(v=>v)
+    const request=book(profile,{useWallet:true,expectedWalletCents:total})
+    const {ride:{id}}=await f.ok(request)
+    await f.ok(accept(id))
+    for(const action of ['arrive','start'])await f.ok({action,...driver,id})
+    if(legacy)f.legacyDeadline(id)
+    const status=async()=>(await f.ok({action:'status',token:request.token})).ride
+    assert.equal((await status()).expiresAt,undefined)
+    f.advance(11*hour)
+    assert.equal((await status()).status,'riding')
+    assert.equal((await f.list()).ride.id,id)
+    assert.deepEqual(await f.ok(wallet(profile)),funds(0,total))
+    await f.denied({action:'finish',...driver,id})
+    const finish=await f.authorizeFinish(id)
+    const {ride}=await f.ok(finish)
+    assert.equal(ride.status,'completed')
+    assert.equal(ride.fare.walletPaidCents,total)
+    await f.ok(finish)
+    assert.deepEqual(await f.ok(wallet(profile)),funds(0))
+  }
+})
+
+test('unrelated searches never prevent booking and remain available after a day',async()=>{
+  const seed=fixture()
+  await seed.create()
+  const [sample]=seed.snapshot()
+  const waiting=Array.from({length:501},()=>({...sample,id:token().slice(0,24),owner:token(),historyOwner:token()}))
+  const f=fixture(waiting)
+  f.advance(24*hour)
+  const booking=await f.create(secondRider)
+  assert.equal(booking.status,'searching')
+  assert.equal(f.snapshot().filter(r=>r.status==='searching').length,502)
+  await f.ok(accept(booking.id))
+  assert.equal((await f.list()).ride.id,booking.id)
 })

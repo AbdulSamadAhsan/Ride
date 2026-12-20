@@ -15,12 +15,11 @@ export const searchesContinuously = r => r.status==='searching' && Number.isSafe
 // An unassigned round trip expires at its return time. Older expired
 // searches can lack a stored timestamp, even after a later queue write.
 export const expiredRideTime = r => r.expiresAt ?? (r.service?.type==='roundTrip' ? r.service.returnAt : undefined)
-// Started intercity rides, metered rides, rentals and round trips keep the hold and assignment until verified
-// completion. An expired or otherwise closed record can never be reopened.
-export const activeTimedTrip = r => r.status==='riding' && (r.plan?.pickupOnly===true || r.plan?.intercity===true || r.service?.type==='rental' || r.service?.type==='roundTrip')
+// Once started, every ride keeps its assignment and wallet hold until
+// verified completion. Respect already elapsed deadlines on legacy rows.
 export const isLiveRide = (r,now) => searchesContinuously(r) ?
   (r.service?.type!=='roundTrip' || now<r.service.returnAt) :
-  (r.expiresAt===undefined ? activeTimedTrip(r) :
+  (r.expiresAt===undefined ? r.status==='riding' :
     ['accepted','arrived','riding','searching'].includes(r.status) && r.expiresAt>now)
 
 // Choose the rules in force at booking, independent of a scheduled pickup.

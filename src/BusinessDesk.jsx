@@ -134,6 +134,43 @@ function ListingEditor({store,record,feed,merchant,close}) {
   </form>
 }
 
+export function DeliveryRecovery({o,move,busy}) {
+  if(!o.replacements)return null
+  function resolve(step) {
+    return e=>{
+      e.preventDefault()
+      const f=new FormData(e.currentTarget)
+      move(step,{reference:f.get('reference'),verified:f.has('verified'),
+        ...(step==='handoff'?{driverId:f.get('driverId')}:{cash:cents(f.get('cash'))})})
+    }
+  }
+  return <section className="svc-info">
+    <strong>Courier unavailable after pickup</strong>
+    <p>Contact the courier and customer first. Record only what has already happened.</p>
+    {o.replacements.length?<details>
+      <summary>Record courier handoff</summary>
+      <form className="svc" onSubmit={resolve('handoff')}>
+        <label>Replacement courier<select name="driverId" required defaultValue="">
+          <option value="">Choose driver</option>
+          {o.replacements.map(d=><option key={d.id} value={d.id}>{d.name} · {d.plate}</option>)}
+        </select></label>
+        <label>Handoff reference<input name="reference" required minLength={3} maxLength={80}/></label>
+        <label className="svc-check"><input type="checkbox" name="verified" required/>I verified the replacement received the goods and no cash was collected.</label>
+        <button className="svc-btn" disabled={busy}>Confirm physical handoff</button>
+      </form>
+    </details>:<small>No eligible replacement. Refresh to check again.</small>}
+    <details>
+      <summary>Verify completed delivery</summary>
+      <form className="svc" onSubmit={resolve('verifyDelivery')}>
+        <label>Cash received (Rs)<input name="cash" type="number" required step=".01" min=".01"/></label>
+        <label>Delivery reference<input name="reference" required minLength={3} maxLength={80}/></label>
+        <label className="svc-check"><input type="checkbox" name="verified" required/>I verified customer receipt and full cash collection of {amount(o.total)}.</label>
+        <button className="svc-btn" disabled={busy}>Record delivery and cash</button>
+      </form>
+    </details>
+  </section>
+}
+
 function Work({o,feed,merchant}) {
   const move=(step,fields={})=>feed.run({action:merchant?'merchantStep':'manageService',kind:o.kind,
     id:o.id,revision:o.revision,step,...fields},'Request updated.')
@@ -175,6 +212,7 @@ function Work({o,feed,merchant}) {
             {o.drivers.map(d=><option value={d.id} key={d.id}>{d.name} · {d.plate}{d.onRide?' · On a ride':''}</option>)}
           </select></label>{send(assigned?'Reassign driver':'Assign driver')}
         </form>:o.drivers?<p>No eligible drivers yet. Refresh to check again.</p>:null}
+      {!merchant&&<DeliveryRecovery o={o} move={move} busy={feed.busy}/>}
       {!merchant && assigned && button('release','Release driver','svc-alt')}
       {o.status==='cancellation'&&<form className="svc" onSubmit={submit('keep')}>
         <label>Reason if provider cannot cancel<input name="reason" maxLength={180} required/></label>

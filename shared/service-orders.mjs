@@ -34,6 +34,35 @@ function available(snapshot,owner,time,except) {
     !requests(snapshot.office).some(o=>o!==except && o.driverHash===owner && !terminal(o))
 }
 
+function eligibleCourier(snapshot,o,d,time) {
+  return !d.busOnly && !blocks(snapshot.office,o,d.owner) && available(snapshot,d.owner,time,o) &&
+    !onBusDuty(snapshot,d.owner,d.plate)
+}
+const missingCourier=(o,drivers)=>o.status==='delivering' && !!o.driverHash && !drivers.some(d=>d.owner===o.driverHash)
+const courierChoice=({id,name,plate})=>({id,name,plate})
+
+// Older confirmations stored a free-form vehicle and plate together.
+// Prefer the explicit plate on new entries, falling back to the trailing
+// registration on older descriptions such as "White van ABC-431".
+const plateKey=value=>value.normalize('NFKC').toUpperCase().replace(/[^\p{L}\p{N}]/gu,'')
+function ambulancePlate(o) {
+  if(o.plate)return plateKey(o.plate)
+  const raw=o.vehicle.trim()
+  return plateKey(raw.match(/[a-z]{1,5}[ -]*[0-9]{1,6}[a-z]?$/i)?.[0]??raw)
+}
+function ambulanceConflict(office,order,vehicle,time,starting=false) {
+  const plate=ambulancePlate(vehicle)
+  const start=starting?time:order.pickupAt
+  const end=start+(vehicle.durationMinutes??60)*60000
+  return requests(office).some(t=>{
+    if(t===order || t.kind!=='ambulance' || !['confirmed','transporting'].includes(t.status) ||
+        ambulancePlate(t)!==plate)return false
+    if(t.status==='transporting')return true
+    // A delayed pickup must not start on top of the next reservation.
+    return start<t.pickupAt+(t.durationMinutes??60)*60000 && t.pickupAt<end
+  })
+}
+
 function catalog(office) {
   const {enabled,revision,fee}=shop(office)
   return {shop:{enabled,revision,fee},products:enabled?items(office).filter(i=>i.enabled).map(p=>({...p,revision:p.listing})):[]}
@@ -51,9 +80,13 @@ function view(snapshot,role,identity,time,kind,drivers) {
        role==='driver' ? !deliveryKind(o.kind) : o.kind!==kind)continue
     if((role==='rider' && o.profile!==identity.profile) ||
       (role==='driver' && o.driverHash!==identity.owner))continue
-    const {driverHash,profile,driverId,resourceKey,...data}=o
+    const {driverHash,profile,driverId,resourceKey,recovery,...data}=o
+    if(role==='admin' && deliveryKind(kind)) {
+      if(recovery)data.recovery=recovery
+      if(missingCourier(o,drivers))data.replacements=drivers.filter(d=>eligibleCourier(snapshot,o,d,time)).map(courierChoice)
+    }
     if(role==='admin' && deliveryKind(kind) && ['ready','assigned'].includes(o.status))
-      data.drivers=drivers.filter(d=>!d.busOnly && !onBusDuty(snapshot,d.owner,d.plate) && !blocks(office,o,d.owner) && available(snapshot,d.owner,time,o))
+      data.drivers=drivers.filter(d=>eligibleCourier(snapshot,o,d,time))
         .map(({id,name,plate,owner})=>({id,name,plate,...(riding.has(owner)&&{onRide:true})}))
     if(role==='driver' && (o.status==='assigned'||terminal(o))) {
       delete data.phone
@@ -182,6 +215,25 @@ function update(snapshot,role,identity,drivers,b,time) {
     restoreStock(office,o)
     o.status='cancelled'
     clearDriver()
+  } else if(role==='admin' && delivery && ['handoff','verifyDelivery'].includes(step) && old==='delivering') {
+    if(!missingCourier(o,drivers) || changingDriver(snapshot,o.driverHash,time))
+      return reject('Refresh the order. Only unavailable couriers need a fleet resolution.',409)
+    const reference=clean(b.reference,80,3)
+    if(!reference||b.verified!==true)return reject('Verify the physical handover and enter a reference.')
+    const record={step,reference,at:time,from:o.courier,plate:o.plate,driverId:o.driverId}
+    if(step==='handoff') {
+      const d=drivers.find(d=>d.id===b.driverId)
+      if(!d || !eligibleCourier(snapshot,o,d,time))return reject('Choose an eligible replacement courier.',409)
+      Object.assign(record,{to:d.name,toPlate:d.plate,toId:d.id})
+      // The replacement has the goods already. Never reserve inventory again.
+      Object.assign(o,{driverHash:d.owner,driverId:d.id,courier:d.name,plate:d.plate})
+    } else {
+      if(b.cash!==o.total)return reject('Confirm the exact cash total before completing this order.')
+      o.cash=b.cash
+      o.status='delivered'
+    }
+    o.recovery??=[]
+    o.recovery.push(record)
   } else if(role==='admin' && delivery && step==='returned' && old==='delivering') {
     if(!clean(b.reason,180))return reject('Explain why this delivery was returned.')
     o.reason=clean(b.reason,180)
@@ -232,17 +284,22 @@ function update(snapshot,role,identity,drivers,b,time) {
   } else if(o.kind==='ambulance' && role==='admin' && step==='confirm' && old==='ready') {
     const provider=clean(b.provider),vehicle=clean(b.vehicle,60),contact=phone(b.contact)
     if(!provider || !contact || !vehicle)return reject('Enter the confirmed provider, contact number and vehicle details.')
-    const duplicate=requests(office).some(t=>t!==o && t.status==='confirmed' &&
-      t.pickupAt===o.pickupAt && t.vehicle.toLowerCase()===vehicle.toLowerCase())
-    if(duplicate)return reject('This vehicle is already confirmed for that time.',409)
-    Object.assign(o,{provider,contact,vehicle,status:'confirmed'})
+    const durationMinutes=b.durationMinutes===undefined?60:b.durationMinutes
+    const plate=b.plate===undefined?undefined:clean(b.plate,20)
+    if(!integer(durationMinutes,1,1440))return reject('Enter an expected duration of 1–1440 minutes.')
+    if(b.plate!==undefined && (!plate || plateKey(plate).length<2))return reject('Enter the ambulance number plate.')
+    const booking={provider,contact,vehicle,durationMinutes,...(plate&&{plate})}
+    if(ambulanceConflict(office,o,booking,time))return reject('This ambulance is in transit or reserved for an overlapping time.',409)
+    Object.assign(o,booking,{status:'confirmed'})
   } else if(o.kind==='ambulance' && role==='admin' && step==='start' && old==='confirmed') {
+    if(ambulanceConflict(office,o,o,time,true))
+      return reject('This ambulance is in transit or the transfer would overlap another booking.',409)
     o.status='transporting'
   } else if(o.kind==='ambulance' && role==='admin' && step==='complete' && old==='transporting') {
     o.status='completed'
   } else if(delivery && role==='admin' && step==='assign' && ['ready','assigned'].includes(old)) {
     const d=drivers.find(d=>d.id===b.driverId && !d.busOnly)
-    if(!d || blocks(office,o,d.owner) || !available(snapshot,d.owner,time,o) || onBusDuty(snapshot,d.owner,d.plate))
+    if(!d || !eligibleCourier(snapshot,o,d,time))
       return reject('Choose an eligible driver who is free for delivery.',409)
     Object.assign(o,{driverHash:d.owner,driverId:d.id,courier:d.name,plate:d.plate,status:'assigned'})
   } else if(delivery && ((role==='driver' && step==='pass') || (role==='admin' && step==='release')) &&
@@ -297,8 +354,14 @@ export async function handleServices({body:b,request,accounts,read,write,now,fai
       const error=await riderBookingError({snapshot,identity,body:b,request,accounts,time,fail})
       if(error)return error
     }
-    if(role==='driver' && (changingDriver(snapshot,identity.owner,time)||!await accounts.busDriverActive(identity.owner)))
-      return fail('This driver is unavailable.',409)
+    if(role==='driver') {
+      if(changingDriver(snapshot,identity.owner,time))return fail('This driver is unavailable.',409)
+      // Re-read after the queue snapshot so a vehicle change just before
+      // acceptance cannot attach a stale plate to this delivery.
+      const current=await accounts.activeDriver(identity.owner)
+      if(!current)return fail('This driver is unavailable.',409)
+      identity={...identity,driver:current}
+    }
     const result=action==='approveMerchant'?approveMerchant(office,b,identity):
       action==='saveBusiness'?saveBusiness(office,b,identity):
       ['saveMarketItem','merchantItem'].includes(action)?saveListing(office,b,identity,role==='merchant',time):

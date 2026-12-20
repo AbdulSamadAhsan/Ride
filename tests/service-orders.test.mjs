@@ -15,9 +15,9 @@ async function post(fn,body,expected=200) {
   if(json.orders)assert.doesNotMatch(JSON.stringify(json),/"(profile|owner|driverHash|riderKey|token|password)":/)
   return json
 }
-async function fixture(kind='grocery',clock=now) {
+async function fixture(kind='grocery',clock=now,accountClock=clock) {
   const password=id(),email='admin@example.test'
-  const accounts=makeAccounts({now:clock,storage:memoryAccounts(),adminEmail:email,adminPassword:await passwordRecord(password)})
+  const accounts=makeAccounts({now:accountClock,storage:memoryAccounts(),adminEmail:email,adminPassword:await passwordRecord(password)})
   let state={version:0,rides:[],archives:[]}
   const api=makeDispatch({accounts,now:clock,read:async()=>structuredClone(state),write:async(rides,version,snapshot)=>{
     if(version!==state.version)return false
@@ -173,7 +173,7 @@ async function combinedJobs() {
     assert.ok(receipt.fare.paidAt)
     assert.equal(receipt.fare.totalCents,ride.quoteCents)
   }
-  return {start,finish,delivery,assignDelivery,order,list,admin,ride,rideStep}
+  return {start,finish,delivery,assignDelivery,order,list,admin,ride,rideStep,drive,driver,api,ref}
 }
 
 test('a driver can accept a grocery order mid-ride and collect its cash without changing the ride',async()=>{
@@ -221,8 +221,8 @@ test('concurrent acceptances keep both jobs and returning a delivery leaves the 
   assert.equal((await f.list()).ride.status,'accepted')
 })
 
-async function market(kind) {
-  const f=await fixture(kind)
+async function market(kind,clock,accountClock) {
+  const f=await fixture(kind,clock,accountClock)
   const merchant=await f.rider('Nida')
   const store={id:id(),revision:0,enabled:true,...contact,name:'City centre',email:'nida@example.test',fee:5000,licence:'ABC-5',verified:true}
   await f.admin('saveBusiness',{...store,email:'unknown@example.test'},400)
@@ -476,4 +476,151 @@ for(const category of ['Car','Bike'])test(category+' rental modes share one vehi
   await customer('orderService',{...after,mode:'self'},400)
   await customer('orderService',after)
   assert.equal((await admin('adminServices')).orders.find(o=>o.id===order.id).total,order.total)
+})
+
+test('ambulance reservations use the plate, duration, actual start and in-transit status',async()=>{
+  let time=now()
+  const {customer,admin,rider}=await fixture('ambulance',()=>time)
+  async function request(who,minutes) {
+    const ref=id()
+    await who('orderService',{id:ref,...contact,nonEmergency:true,destination:'Clifton Hospital',pickupAt:now()+minutes*60000})
+    await admin('manageService',{id:ref,step:'quote',revision:1,amount:120000,details:'Scheduled transport'})
+    await who('riderServiceStep',{id:ref,revision:2,step:'approve',total:120000})
+    return ref
+  }
+  const a=await request(customer,60),b=await request(await rider('Other'),149),c=await request(await rider('Third'),150)
+  const confirm=(id,extra={},status)=>admin('manageService',{id,revision:3,...confirmFields,vehicle:'Van',plate:'abc 431',...extra},status)
+  await confirm(a,{durationMinutes:0},400)
+  await confirm(a,{durationMinutes:90,plate:'ABC-431'})
+  await confirm(b,{},409)
+  await confirm(c)
+  assert.equal((await admin('adminServices')).orders.find(o=>o.id===c).durationMinutes,60)
+  const start=(id,status)=>admin('manageService',{id,revision:4,step:'start'},status)
+  time=now()+61*60000
+  await start(a,409)
+  await confirm(b,{plate:'ABC-432'})
+  await start(b)
+  await admin('manageService',{id:b,revision:5,step:'complete'})
+  time=now()+150*60000
+  await start(c)
+  time+=61*60000
+  await start(a,409)
+  await admin('manageService',{id:c,revision:5,step:'complete'})
+  await start(a)
+})
+
+test('legacy ambulance descriptions reserve an hour and an in-transit vehicle stays unavailable',async()=>{
+  const {customer,admin,rider}=await fixture('ambulance')
+  const confirm=(id,extra={},status)=>admin('manageService',{id,revision:3,...confirmFields,vehicle:'Van ABC-431',...extra},status)
+  for(const [i,who] of [customer,await rider('Second')].entries()){
+    const ref=id()
+    await who('orderService',{id:ref,...contact,nonEmergency:true,destination:'Clifton Hospital',pickupAt:now()+(60+i*30)*60000})
+    await admin('manageService',{id:ref,step:'quote',revision:1,amount:120000,details:'Scheduled transport'})
+    await who('riderServiceStep',{id:ref,revision:2,step:'approve',total:120000})
+    if(!i)await confirm(ref)
+    else {
+      await confirm(ref,{plate:'abc431'},409)
+      const first=(await customer('riderServices')).orders[0]
+      await admin('manageService',{id:first.id,revision:4,step:'start'})
+      await confirm(ref,{plate:'abc431'},409)
+    }
+  }
+})
+
+async function suspendedCourier(){
+  const f=await combinedJobs()
+  await f.assignDelivery(false)
+  await f.delivery('accept',2)
+  await f.delivery('pickup',3)
+  const target=(await f.admin('adminAccounts')).accounts.find(a=>a.role==='driver')
+  const resolve=(step,fields={},status)=>f.admin('manageService',{id:f.ref,revision:4,step,reference:'REC-123',verified:true,...fields},status)
+  await resolve('verifyDelivery',{cash:30000},409)
+  await f.admin('setSuspension',{role:'driver',accountId:target.id,suspended:true,reason:'Temporary review'})
+  await f.drive('deliveryStep',{id:f.ref,kind:'grocery',step:'deliver',revision:4,cash:30000},[401,403])
+  return {...f,resolve}
+}
+
+test('verified delivery requires exact cash and can only settle once after suspension',async()=>{
+  const f=await suspendedCourier()
+  await f.resolve('verifyDelivery',{cash:30001},400)
+  await f.resolve('verifyDelivery',{cash:30000,verified:false},400)
+  const settle=()=>f.resolve('verifyDelivery',{cash:30000},[200,409])
+  const results=await Promise.all([settle(),settle()])
+  assert.equal(results.filter(r=>r.error).length,1)
+  const o=await f.order()
+  assert.equal(o.status,'delivered')
+  assert.equal(o.cash,30000)
+  assert.equal(o.recovery,undefined)
+  const {orders:[admin]}=await f.admin('adminServices')
+  assert.equal(admin.recovery.length,1)
+  assert.equal(admin.recovery[0].reference,'REC-123')
+})
+
+test('fleet can transfer collected goods to an eligible driver without a second pickup or new stock hold',async()=>{
+  const f=await suspendedCourier()
+  const driver={name:'Bilal',car:'Red sedan',plate:'TEST-980',vehicle:0}
+  const {key,token}=await post(f.api,{action:'registerDriver',driver,email:'bilal@example.test',password:id(),cnic:'12345-1234567-2'})
+  const {orders:[{replacements}]}=await f.admin('adminServices')
+  assert.deepEqual(replacements.map(d=>d.name),['Bilal'])
+  const driverId=replacements[0].id
+  await f.resolve('handoff',{driverId,verified:false},400)
+  await f.resolve('handoff',{driverId,reference:''},400)
+  await f.resolve('handoff',{driverId:'unavailable'},409)
+  await f.resolve('handoff',{driverId})
+  const o=await f.order()
+  assert.equal(o.status,'delivering')
+  assert.equal(o.plate,driver.plate)
+  assert.equal(o.recovery,undefined)
+  assert.equal(o.replacements,undefined)
+  await f.resolve('returned',{reason:'Stale'},409)
+  await post(f.api,{action:'deliveryStep',kind:'grocery',id:f.ref,revision:5,step:'deliver',cash:30000,key,token})
+  assert.equal((await f.order()).status,'delivered')
+  assert.equal((await f.admin('adminServices')).products[0].stock,4)
+})
+
+test('accepted courier cannot change plate until delivery is resolved',async()=>{
+  const f=await combinedJobs()
+  await f.assignDelivery(false)
+  const driver={...f.driver,plate:'XYZ-771'},expectedPlate=f.driver.plate
+  await f.drive('addVehicle',{expectedPlate,driver})
+  await f.delivery('accept',2)
+  const change=status=>f.drive('switchVehicle',{expectedPlate,plate:driver.plate},status)
+  await change(409)
+  await f.drive('updateDriver',{driver:{...driver,plate:'XYZ-772'},expectedPlate},409)
+  await f.delivery('pickup',3)
+  await change(409)
+  assert.equal((await f.order()).plate,expectedPlate)
+  await f.delivery('deliver',4,{cash:30000})
+  await change()
+})
+
+test('hotel completion waits for checkout, including the final night',async()=>{
+  let time=now()
+  const {order,item,customer,merchant,admin}=await market('hotel',()=>time,now)
+  const {orders:[stay]}=await customer('orderService',{...order,productId:item.id,listing:1,guests:2,rooms:2,checkIn:'2026-12-18',checkOut:'2026-12-20',total:40000})
+  await merchant('merchantStep',{id:order.id,revision:1,...confirmFields})
+  const complete={id:order.id,revision:2,step:'complete'}
+  time=stay.at
+  await merchant('merchantStep',complete,409)
+  time=stay.end-1
+  await admin('manageService',complete,409)
+  time=stay.end
+  await merchant('merchantStep',complete)
+  assert.equal((await customer('riderServices')).orders[0].status,'completed')
+  await merchant('merchantItem',{...item,stock:1,revision:1})
+})
+
+test('hotel capacity accounts for concurrent holds and pending cancellation, allowing back-to-back stays',async()=>{
+  const {order,item,customer,merchant,admin,rider}=await market('hotel')
+  const fixed={...order,productId:item.id,listing:1,guests:1,rooms:1,checkIn:'2026-12-20',checkOut:'2026-12-22',total:20000}
+  await customer('orderService',fixed)
+  await merchant('merchantStep',{id:order.id,revision:1,...confirmFields})
+  await (await rider('Guest'))('orderService',{...fixed,id:id(),checkIn:'2026-12-21',checkOut:'2026-12-23'})
+  const edit={...item,stock:1,revision:1}
+  await merchant('merchantItem',edit,409)
+  await customer('riderServiceStep',{id:order.id,revision:2,step:'cancel'})
+  await admin('saveMarketItem',edit,409)
+  await admin('manageService',{id:order.id,revision:3,step:'decline',verified:true,reason:'Provider cancelled'})
+  await customer('orderService',{...fixed,id:id(),checkIn:'2026-12-19',checkOut:'2026-12-21'})
+  await merchant('merchantItem',edit)
 })

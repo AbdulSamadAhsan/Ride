@@ -516,7 +516,7 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
       }
       const save=()=>storage.write(data,version)
       const saved=action==='switchVehicle' && protect ? await protect(user.owner,true,save) : await save()
-      if(saved==='unavailable')return fail('Your assignment changed. Refresh before switching cars.',409)
+      if(saved==='unavailable')return fail('Finish or release your current ride or delivery before switching vehicles.',409)
       if (saved) {
         if (removed) await discardDocument(archive,removed)
         return respond(vehicleList(user))
@@ -996,7 +996,7 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
       }
       const save=()=>storage.write(data,version)
       const saved=editedDriver && protect ? await protect(editedDriver,true,save) : await save()
-      if(saved==='unavailable')return fail('Your assignment changed. Refresh before editing your vehicle.',409)
+      if(saved==='unavailable')return fail('Finish or release your current ride or delivery before editing your vehicle.',409)
       if(saved) {
         if(removedDocument) await discardDocument(archive,removedDocument)
         return result
