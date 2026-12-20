@@ -55,9 +55,13 @@ function routeError(plan) {
   return plan.stops?.length ? 'Choose different places for consecutive stops.' : 'Choose two different locations.'
 }
 
+// Keep both driver views in the same session and preserve any active rider trip.
+const driverRoute=()=>['#driver','#bus-driver'].includes(location.hash) ? location.hash : ''
+
 function App({busReturn}) {
   const [panel, setPanel] = useState(() => readToken() ? 'tracking' : null)
-  const [driverMode, setDriverMode] = useState(location.hash === '#driver')
+  const [driverPage,setDriverPage] = useState(driverRoute)
+  const driverMode=!!driverPage
   const overlay = useRef(null)
   const current = overlay.current ?? panel
   const comparing = current==='prices' || current==='details'
@@ -113,9 +117,9 @@ function App({busReturn}) {
   const [menu, setMenu] = useState(false)
   useEffect(() => {
     const change = () => {
-      const next = location.hash === '#driver'
+      const next = driverRoute()
       const registering = location.hash === '#register'
-      if (!registering && next === driverMode) return
+      if (!registering && next === driverPage) return
       // Consume the shortcut once so sign-out or a refresh won't reopen the form.
       if (registering) window.history.replaceState(window.history.state,'','#ride')
       setMenu(false)
@@ -123,14 +127,14 @@ function App({busReturn}) {
       setEditingProfile(false)
       setEmergency(false)
       setShareFor('')
-      setDriverMode(next)
+      setDriverPage(next)
       if (!next && readToken()) setPanel('tracking')
       window.scrollTo({top:0,behavior:'instant'})
     }
     change()
     window.addEventListener('hashchange',change)
     return () => window.removeEventListener('hashchange',change)
-  },[driverMode])
+  },[driverPage])
   const [pickup, setPickup] = useState({text:''})
   const addresses = useAddresses()
   const [destination, setDestination] = useState({text:''})
@@ -451,7 +455,7 @@ function App({busReturn}) {
   </div> : statusShortcut
 
   if (driverMode) return <VoiceProvider ride={driver.trip} role="driver" auth={driver.auth ?? undefined} signal={driver.signal} share={driver.share} phone={driver.profile?.phone}>
-    <Driver account={driver} riding={request.active}
+    <Driver account={driver} riding={request.active} busPanel={driverPage==='#bus-driver'}
     suggested={request.ride?.status === 'searching' ? request.ride.plan.vehicle : undefined}/>
 
   </VoiceProvider>

@@ -1,0 +1,23 @@
+.bd-sign-icon,.bd-sign-link,.bd-sign-return {
+  display:flex;align-items:center;gap:10px;font-size:15px;font-weight:700;
+}
+.bd-sign-icon {
+  width:48px;height:48px;justify-content:center;border-radius:15px;margin-bottom:14px;
+  background:#fff2c9;color:#805205;
+}
+.bd-sign-link {
+  min-height:48px;border-radius:14px;background:#eaf5f9;color:#18495d;
+  margin-bottom:14px;padding:11px 14px;
+}
+.bd-sign-link:hover {background:#d9edf4}
+.bd-sign-link svg:last-child {margin-inline-start:auto}
+.bd-sign-return {
+  min-height:44px;justify-content:center;color:#18495d;margin-top:10px;
+}
+.bd-sign-return:hover {text-decoration:underline;text-underline-offset:4px}
+:is(.bd-sign-link,.bd-sign-return) svg {flex:none}
+:is(.bd-sign-link,.bd-sign-return)[aria-disabled=true] {cursor:progress;opacity:.6}
+:dir(rtl) .bd-sign-link svg:last-child,:dir(rtl) .bd-sign-return svg {transform:scaleX(-1)}
+@media(max-width:760px) {
+  .dr-welcome:has(.bd-sign-icon)::before {display:none}
+}

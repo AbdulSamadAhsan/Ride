@@ -54,7 +54,7 @@ export function ServiceNotice({server,retry,checking}) {
       <p>{vehicle.story}</p>
       <p className="note">{tr('Check live availability and pricing when service resumes.')}</p>
     </Modal>}
-    {panel==='help' && <Modal title="Help & privacy" close={close}><Help role={location.hash==='#driver'?'driver':'rider'}/></Modal>}
+    {panel==='help' && <Modal title="Help & privacy" close={close}><Help role={['#driver','#bus-driver'].includes(location.hash)?'driver':'rider'}/></Modal>}
     {panel==='safety' && <Modal title="Ride safety" close={close}>
       <button className="trip-sos" onClick={()=>open('sos')}><Siren size={18}/>{tr('Emergency SOS')}</button>
       <Safety/>

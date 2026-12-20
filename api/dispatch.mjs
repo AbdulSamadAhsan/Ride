@@ -1,7 +1,7 @@
 import {guestBlocked} from '../shared/passenger-safety.mjs'
 import {protectDriver,changingDriver,changingRider,riderBookingError} from '../shared/fleet-guard.mjs'
 import {beforeReturn,isRoundTrip,roundTripRoute} from '../shared/round-trip.mjs'
-import {startMeter,updateMeter,meterPreview,meterView,checkMeterEnd} from '../shared/meter.mjs'
+import {startMeter,updateMeter,decideMeter,meterPreview,meterView,checkMeterEnd} from '../shared/meter.mjs'
 import {previewOvertime,settleTimedFare,startReturn} from '../shared/timed-settlement.mjs'
 import {serviceError,normalizeService,serviceFare,serviceView} from '../shared/services.mjs'
 import {validBid,bidFare} from '../shared/bids.mjs'
@@ -340,7 +340,7 @@ function view(r, isRider = false, serverNow) {
   const waiting = status === 'accepted' || status === 'arrived'
   const showPickup = waiting || (isRider && status === 'searching')
   return {id, plan, status, createdAt, expiresAt, driver, riderName:driver ? r.riderName : undefined,
-    ...(r.meter && status==='riding' && {meter:meterView(r,serverNow)}),
+    ...(r.meter && status==='riding' && {meter:meterView(r,serverNow,isRider)}),
     service:serviceView(r,isRider?'rider':'driver',serverNow),
     ...splitView(r,isRider,serverNow),
     ...poolView(r,isRider),
@@ -938,7 +938,7 @@ export function makeDispatch({read:load, write:save, bindDues, enqueue, accounts
       && (body?.riderId!==undefined || body?.riderKey!==undefined)
     const byProfile=riderProfileActions.includes(action)
     if (!accountAction && !company && action!=='alertState' && !validToken(token)) return fail('Invalid session.',401)
-    if (!accountAction && !officeAction && !isDriver && !alerts && !fromAlert && ![...splitRiderActions,'nearbyDrivers','findPools','takeCounter','declineCounter','repeatBookings','cancelRepeat',...riderRouteActions,'create','status','cancel','cancelQuote','wallet','riderHistory','cashTopUpStatus','requestCashTopUp','rate','messageRider','callRider','contactRider','shareTrip','followTrip','endOtp'].includes(action)) return fail('Unknown action.')
+    if (!accountAction && !officeAction && !isDriver && !alerts && !fromAlert && ![...splitRiderActions,'nearbyDrivers','findPools','takeCounter','declineCounter','repeatBookings','cancelRepeat',...riderRouteActions,'decideMeter','create','status','cancel','cancelQuote','wallet','riderHistory','cashTopUpStatus','requestCashTopUp','rate','messageRider','callRider','contactRider','shareTrip','followTrip','endOtp'].includes(action)) return fail('Unknown action.')
     if (action === 'create' && body.historyToken !== undefined && !validToken(body.historyToken)) return fail('Invalid history session.',401)
     let identity
     const write=async(rides,version,snapshot)=>{
@@ -1370,7 +1370,7 @@ export function makeDispatch({read:load, write:save, bindDues, enqueue, accounts
           })
         }
         let ride = rides.find(r => ['rate','requestCashTopUp','cashTopUpStatus'].includes(action) ? r.id === id && inRiderHistory(r) :
-          isDriver ? r.id === id : r.owner === owner && (!(alerts || sharing || signalling || action==='takeCounter' || action==='declineCounter' || riderRouteActions.includes(action) || action === 'messageRider' || action === 'shareTrip' || action === 'endOtp') || r.id === id))
+          isDriver ? r.id === id : r.owner === owner && (!(alerts || sharing || signalling || action==='takeCounter' || action==='declineCounter' || riderRouteActions.includes(action) || action==='decideMeter' || action === 'messageRider' || action === 'shareTrip' || action === 'endOtp') || r.id === id))
         if (action === 'create') {
           if (ride) return reply({ride:receiptView(ride)})
           if (riderAccount) {
@@ -1548,7 +1548,10 @@ export function makeDispatch({read:load, write:save, bindDues, enqueue, accounts
             if(action==='takeCounter')await notify?.(snapshot,[{ride,kind:'assigned'}])
             return reply(isDriver?{sent:true}:{ride:riderView(ride,time)})
           }
-          if (action==='meterFix' || action==='stopMeter') {
+          if(action==='decideMeter') {
+            const error=decideMeter(ride,body,time,bookedEarnings,fail)
+            if(error)return error
+          } else if (action==='meterFix' || action==='stopMeter') {
             if(ride.driverHash!==owner)return fail('You are not assigned to this ride.',403)
             const error=updateMeter(ride,body,time,bookedEarnings,fail)
             if(error)return error

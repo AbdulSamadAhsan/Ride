@@ -148,6 +148,10 @@ export function useRequest(showingReceipt,catalogRevision) {
     // Switching roles in one tab gets immediate status updates. Keep the two
     // roles' private fields separate, including ratings submitted before payment.
     const {earnings:_,call:_driverCall,riderRating:_riderRating,...publicRide} = updated
+    if(updated.meter?.proposal) {
+      const {netCents,...proposal}=updated.meter.proposal
+      publicRide.meter={...updated.meter,proposal}
+    }
     if(updated.routeChange) {
       const {netCents,...proposal}=updated.routeChange
       publicRide.routeChange=proposal

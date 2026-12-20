@@ -130,7 +130,7 @@ function PickupAction({ride,act,pending}) {
   if(locked)return <p className="dr-hint" role="status">
     You can mark arrival and start the ride from {timeLabel(opens)}, 15 minutes before pickup.
   </p>
-  if(status==='arrived' && plan.pickupOnly)return <MeterStart ride={ride} act={act} pending={pending}/>
+  if(status==='arrived' && plan.pickupOnly)return <MeterStart key={ride.id} ride={ride} act={act} pending={pending}/>
   if(status==='arrived' && ride.pinRequired)return <StartPin pending={pending} start={pin=>act('start',id,pin)}/>
   return <button className="primary" disabled={pending} onClick={()=>act(steps[status].command,id)}>
     {pending ? 'Updating…' : <>{tr(steps[status].label)} <ArrowRight size={19}/></>}
@@ -145,6 +145,7 @@ function RequestCard({ ride:bookedRide, savedUpdates, pending, act, chat, auth, 
   const step = steps[status]
   const open = status === 'searching'
   const parcel = ride.service?.type==='parcel'
+  const readingPending=ride.meter?.mode==='odometer' && !ride.meter.confirmed
   const vehicle = vehicleFor(plan.vehicle,ride.category)
   const reached = ride.reachedStops ?? 0
   const nextStop = status === 'riding' && plan.stops?.[reached]
@@ -188,7 +189,7 @@ function RequestCard({ ride:bookedRide, savedUpdates, pending, act, chat, auth, 
     {!open && <PickupInfo ride={ride} driver/>}
     {!open && chat && <RideChat role="driver" ride={ride} disabled={pending} {...chat}/>}
     {(estimate || ride.quoteCents !== undefined) && <div className="dr-estimate">
-      <span>{plan.pickupOnly ? tr(status!=='riding' ? 'Minimum rider fare' : ride.meter?.stoppedAt ? 'Meter stopped' : 'Meter so far') :
+      <span>{plan.pickupOnly ? tr(status!=='riding' ? 'Minimum rider fare' : readingPending ? ride.meter.proposal ? 'Proposed fare':'Before distance' : ride.meter?.stoppedAt ? 'Meter stopped' : 'Meter so far') :
         estimate ? 'Estimated ' + estimate.minutes + ' min · ' + estimate.km + ' km' :
         ride.service?.type==='rental' ? 'Rental estimate' : isRoundTrip(ride.service) ? 'Travel fare' : 'Rider total'}
         {ride.quoteCommissionCents !== undefined && <small>Rider commission {money(ride.quoteCommissionCents)}</small>}
@@ -224,7 +225,7 @@ function RequestCard({ ride:bookedRide, savedUpdates, pending, act, chat, auth, 
       </button>
     </>}
     {status === 'arrived' && !ride.pinRequired && !plan.pickupOnly && <p className="dr-hint">{parcel?'Check the contents and delivery address with the sender before pickup.':'Check the rider’s destination before you start the ride.'}</p>}
-    {status==='riding' && plan.pickupOnly && auth && <DriverMeter ride={ride} auth={auth} act={act} pending={pending}/>}
+    {status==='riding' && plan.pickupOnly && auth && <DriverMeter key={ride.id} ride={ride} auth={auth} act={act} pending={pending}/>}
     {open && !asNext && auth && <DriverCounter ride={ride} auth={auth} plate={plate} disabled={pending||ride.renewing} refresh={refresh}/>}
     {asNext==='reserved' ? null : asNext==='offer' ?
       <button type="button" className="primary" disabled={pending || ride.renewing} onClick={()=>act('acceptNext',ride.id)}>
@@ -237,7 +238,7 @@ function RequestCard({ ride:bookedRide, savedUpdates, pending, act, chat, auth, 
       <button className="primary" disabled={pending} onClick={()=>act('startReturn',ride.id)}>
         Start return trip <ArrowRight size={19}/>
       </button>) : status === 'riding'
-      ? (!plan.pickupOnly || ride.meter?.stoppedAt) && <FinishRide parcel={parcel} key={ride.routeVersion??0} pending={pending} finish={otp=>act('finish',ride.id,otp)}/>
+      ? (!plan.pickupOnly || (ride.meter?.stoppedAt && (ride.meter.mode!=='odometer' || ride.meter.confirmed))) && <FinishRide parcel={parcel} key={ride.routeVersion??0} pending={pending} finish={otp=>act('finish',ride.id,otp)}/>
       : <PickupAction ride={ride} act={act} pending={pending}/>}
     {status==='arrived' && <NoShow key={ride.id} ride={bookedRide} pending={pending} act={act}/>}
     {!open && status !== 'riding' && <button className="dr-cancel" disabled={pending} onClick={() => setConfirm('cancelDriver')}>{tr('Cancel ride')}</button>}
@@ -575,7 +576,7 @@ export function useDriver(driverMode, riderRide, onChange) {
     refresh()
   }
 
-  async function act(command, id, code) {
+  async function act(command, id, code, reading) {
     if (!session || pending || (offline && !tripId)) return
     const offer=offers.find(r=>r.id===id)
     if (command==='acceptNext' && (!offer || performance.now()>=offer.until)) {
@@ -614,7 +615,7 @@ export function useDriver(driverMode, riderRide, onChange) {
         return
       }
       let fix
-      if(meterStep) {
+      if(meterStep && !reading) {
         // Never replay a stale start. A missing final sample can be handled
         // by the meter without running up extra time at the destination.
         fix=command==='start' ? await meterPosition() : await meterPosition(4000).catch(()=>undefined)
@@ -629,7 +630,7 @@ export function useDriver(driverMode, riderRide, onChange) {
           ? {action:command,id,key,token,routeVersion:trip?.routeVersion,stopNumber:(trip?.reachedStops ?? 0)+1}
           : command === 'finish'
             ? {action:command,id,key,token,routeVersion:trip?.routeVersion,otp:code ?? '',includeScore:true}
-            : { action: command, id, key, token, pin:code, fix })
+            : { action: command, id, key, token, pin:code, fix, ...reading })
       if (command==='accept' || command==='cancelDriver') tools.record(command,id)
       onChange(ride)
       setOffers([])
@@ -784,7 +785,7 @@ export function useDriver(driverMode, riderRide, onChange) {
     auth:session && {token:session.token,key:session.key},availabilityError,checkout,dismiss:()=>setCheckout(undefined),onPaid,vehicleRequest}
 }
 
-export function Driver({account, riding, suggested}) {
+export function Driver({account, riding, suggested, busPanel=false}) {
   const {profile,trip,busDuty,offers,loading,pending,notice,connectionError,act,offline,toggleAvailability,logout,signingOut,connect,changeCategory,updateProfile,refresh,auth,checkout,dismiss,onPaid} = account
   const [history,setHistory] = useState(false)
   const [documents,setDocuments] = useState(false)
@@ -797,6 +798,8 @@ export function Driver({account, riding, suggested}) {
     if(!account.saveProgress(step))refresh()
   }} retry={refresh} discard={account.discardProgress} busy={pending||account.syncing}/>
   const suspended = /account is suspended/i.test(connectionError)
+  // An assigned car trip must remain accessible if a combined driver opens a bus link.
+  const busDashboard=profile?.busOnly || (busPanel && !trip)
   const {duesStatus}=account
   const paused=duesStatus?.paused===true
   const vehicle = vehicleFor(trip?.plan.vehicle ?? profile?.vehicle ?? 0, trip?.category)
@@ -815,13 +818,13 @@ export function Driver({account, riding, suggested}) {
     </header>
     <Bulletin audience="driver"/>
     {helpOpen && <Modal title="Driver help" close={()=>setHelpOpen(false)}><Help role="driver"/></Modal>}
-    {!profile ? <DriverSignIn onConnect={(current,historyOnly)=>{
+    {!profile ? <DriverSignIn key={busPanel?'bus':'ride'} busPanel={busPanel} onConnect={(current,historyOnly)=>{
       connect(current,historyOnly)
-      setHistory(historyOnly)
-    }} suggested={suggested} initialError={account.signInError}/> : <main className={'dr-view'+(profile.busOnly?' bd-dashboard':'')}>
+      setHistory(!busPanel && historyOnly)
+    }} suggested={suggested} initialError={account.signInError}/> : <main className={'dr-view'+(busDashboard?' bd-dashboard':'')}>
       <div className="dr-heading">
-        <h1>{profile.busOnly ? (currentLanguage()==='ur'?'بس ڈرائیور ڈیش بورڈ':'Bus driver dashboard') : tr('Driver dashboard')}</h1>
-        {!trip && !profile.busOnly && <div className="dr-availability">
+        <h1>{busDashboard ? (currentLanguage()==='ur'?'بس ڈرائیور ڈیش بورڈ':'Bus driver dashboard') : tr('Driver dashboard')}</h1>
+        {!trip && !busDashboard && <div className="dr-availability">
           {account.rideBell}
           <button disabled={pending || loading} onClick={toggleAvailability} className={'dr-off'+(offline?' dr-online':'')}>
             <Power size={17}/>{tr(offline?'Go online':'Go offline')}
@@ -832,13 +835,15 @@ export function Driver({account, riding, suggested}) {
         </button>
       </div>
       {account.availabilityError && <p className="dr-warning dr-shift-error" role="alert">{account.availabilityError}</p>}
-      {profile.busOnly ? <>
+      {busDashboard ? <>
+        {!profile.busOnly && <a className="bd-ride-link" href="#driver">{tr('Driver dashboard')} <ArrowRight size={16} aria-hidden/></a>}
         {notice && <p className="dr-message" role="status">{notice}</p>}
+        <BusDriver key={auth.token} auth={auth} dedicated initialHistory={profile.busOnly && history} onChange={refresh}/>
         <div className="bd-work">
           <DriverShifts key={'shifts-'+auth.token} auth={auth}/>
           <Incidents key={'reports-'+auth.token} auth={auth}/>
         </div>
-        <BusDriver key={auth.token} auth={auth} dedicated initialHistory={history} onChange={refresh}/>
+
       </> : <div className="dr-grid">
         {(trip || offers.length>0) && <button className="dr-jump" type="button"
           onClick={()=>feed.current?.scrollIntoView({block:'start'})}>
@@ -952,7 +957,7 @@ export function Driver({account, riding, suggested}) {
       activePlate={profile.plate} busy={loading || pending} close={()=>setShowVehicles(false)}
       documents={()=>{setShowVehicles(false);setDocuments(true)}} edit={()=>{setShowVehicles(false);setEditing(profile)}}/>}
     {auth && documents && <DriverDocuments key={auth.token} auth={auth} plate={profile.plate} close={()=>setDocuments(false)}/>}
-    {auth && !profile.busOnly && history && <Modal title="Ride history" close={()=>setHistory(false)}>
+    {auth && !busDashboard && history && <Modal title="Ride history" close={()=>setHistory(false)}>
       <RideHistory driver={auth} onUpdate={onPaid}/>
     </Modal>}
     {auth && checkout && <ReceiptDialog key={checkout.id} driver={auth} ride={checkout} close={dismiss} onUpdate={onPaid}/>}

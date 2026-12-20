@@ -172,6 +172,7 @@ function Journey({ticket}) {
     {trip.plate&&<div className="rb-line rb-bus"><span>Bus · {trip.plate}</span>{trip.driverName&&<span>Driver · {trip.driverName}</span>}</div>}
     <div className="rb-line rb-cost"><b>{seatText(seats)}</b><strong>{price(totalCents)}</strong></div>
     <div className="rb-date">{seats.length} × {price(totalCents/seats.length)} per seat</div>
+    {ticket.cancelledByDriver&&<div className="rb-date">Booking cancelled by the bus driver.</div>}
     {ticket.status&&<TicketPayment ticket={ticket}/>}
   </div>
 }
@@ -248,6 +249,7 @@ function MyTickets({account,initial,findBus}) {
           <span className="rb-line"><b>{t.trip.name}</b><span className={'rb-status '+t.status}>{statusLabels[t.status]}</span></span>
           <span className="rb-date">{dayLabel.format(timeAt(t.trip,t.from))} · {t.trip.city}</span>
           <Route trip={t.trip} from={t.from} to={t.to}/>
+          {t.cancelledByDriver&&<span className="rb-date">Cancelled by driver</span>}
           {!!t.walletPaidCents&&<span className="rb-wallet-note">
             {t.walletRefundedAt?'Refunded to wallet':'Paid by wallet'} · {price(t.walletPaidCents)}
             {t.status==='booked'&&t.walletPaidCents<t.totalCents&&<span>Cash due at boarding · {price(t.totalCents-t.walletPaidCents)}</span>}

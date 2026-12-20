@@ -344,6 +344,8 @@ function Manifest({trip,now,edit,cancel,advance,reassign,close}) {
         <div className="bus-between"><strong>{t.name||'Rider'} · {ref(t.id)}</strong><Status value={t.status}/></div>
         <p>{stops[t.from].name} <ArrowRight size={14} aria-label="to"/> {stops[t.to].name}</p>
         <p>{t.seats.length===1?'Seat':'Seats'} {t.seats.join(', ')} · {money(t.totalCents)}</p>
+        {t.walkIn&&<p>Walk-in · Cash sale</p>}
+        {t.cancelledByDriver&&<p>Cancelled by driver · <bdi>{t.cancelReason}</bdi></p>}
         <Payment ticket={t}/>
       </section>)}
       <div className="bus-actions">

@@ -50,6 +50,10 @@ function TimeSummary({fare,driver=false}) {
     <strong>{tr('Metered ride')}</strong>
     <div><span>{tr(fare.meterSource==='odometer' ? 'Odometer distance' : 'GPS distance')}</span><b>{fare.km} km</b></div>
     <div><span>{tr('Trip time billed')}</span><b>{fare.minutes} min</b></div>
+    {fare.meterSource==='odometer' && Number.isInteger(fare.odometerStart) && Number.isInteger(fare.odometerEnd) && <>
+      <div><span>{tr('Start reading')}</span><b dir="ltr">{(fare.odometerStart/10).toFixed(1)} km</b></div>
+      <div><span>{tr('End reading')}</span><b dir="ltr">{(fare.odometerEnd/10).toFixed(1)} km</b></div>
+    </>}
     {fare.meterGap && <p>{tr('GPS coverage was incomplete.')}</p>}
   </section>
   if(fare.rentalAdjustment) {

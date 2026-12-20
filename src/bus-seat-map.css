@@ -1,0 +1,45 @@
+.bd-seat-map{border:1px solid var(--line);border-radius:16px;min-width:0}
+.bd-seat-map summary{
+  display:flex;align-items:center;gap:8px;padding:12px;min-height:50px;
+  list-style:none;cursor:pointer;border-radius:16px
+}
+.bd-seat-map summary::-webkit-details-marker{display:none}
+.bd-seat-map summary span{
+  margin-inline-start:auto;border-radius:20px;background:var(--surface);
+  padding:5px 9px;font-weight:650;font-size:12px
+}
+.bd-seat-map[open] summary svg:last-child{transform:rotate(180deg)}
+.bd-seats-body{padding:0 12px 14px;display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.bd-seats-body label{font-size:13px;font-weight:650}
+.bd-seats-body select{
+  display:block;width:100%;margin-top:4px;min-height:44px;border:1px solid var(--line);
+  padding-inline:8px;border-radius:10px;font:inherit;font-size:16px;color:inherit;
+  background:white;text-overflow:ellipsis
+}
+.bd-seats-body select:focus-visible{outline:3px solid #1883ac;outline-offset:2px}
+.bd-seat-legend,.bd-seat-legend span,.bd-seat-map [data-seat]{display:flex;align-items:center;justify-content:center}
+.bd-seat-legend{gap:6px 12px;flex-wrap:wrap;font-size:12px;font-weight:600}
+.bd-seat-legend span{gap:4px}
+.bd-seat-legend i{width:16px;height:16px;border-radius:5px}
+.bd-seat-cabin{
+  width:min(100%,278px);margin:auto;padding:10px;background:var(--surface);
+  border:1px solid var(--line);border-radius:26px 26px 14px 14px
+}
+.bd-seat-cabin>div{
+  padding:4px;border-radius:18px 18px 4px 4px;color:#354950;background:#dfe6e8;
+  font-size:12px;font-weight:650;text-align:center
+}
+.bd-seat-cabin ol{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) .3fr repeat(2,minmax(0,1fr));
+  gap:6px;list-style:none;margin:10px 0 0;padding:0
+}
+.bd-seat-cabin li{gap:2px;min-height:32px;line-height:1;font-size:13px;font-weight:700;border-radius:8px}
+.bd-seat-cabin li:nth-child(4n+3){grid-column:4}
+.bd-seat-map [data-seat]{color:#444e53;background:white;border:1px solid #b8c0c5}
+.bd-seat-map [data-seat=reserved]{background:#fff1c9;color:#745009;border-color:#e5c261}
+.bd-seat-map :is([data-seat=boarded],[data-seat=used]){background:#126044;color:white;border-color:#126044}
+@media(max-width:360px){
+  .bd-seat-map summary{gap:6px;padding:10px}
+  .bd-seat-cabin{padding:8px}
+  .bd-seat-cabin ol{gap:5px}
+}

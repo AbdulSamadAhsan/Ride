@@ -295,3 +295,12 @@ test('round-trip help distinguishes booking from driving the return',async()=>{
   assert.match(customer.data.answer,/return early.*reserved minutes.*shorter driving time.*unused wallet credit/)
   assert.match(captain.data.answer,/Start return trip.*end OTP.*final balance/)
 })
+
+test('bus drivers and metered riders get the right booking or odometer instructions',async()=>{
+  const {send}=fixture({env:{}})
+  const ask=async(person,question)=>(await send({...person,question})).data.answer
+  assert.match(await ask(driver,'Can I sell walk-in seats?'),/Bookings.*Cancel booking.*Sell walk-in seats/)
+  assert.match(await ask(driver,'How do I cancel a bus ticket?'),/returns any wallet payment/)
+  assert.match(await ask(driver,'How can I use the odometer?'),/Use odometer instead.*final reading/)
+  assert.match(await ask(rider,'How do I check the odometer reading?'),/check both readings.*request a correction/)
+})

@@ -93,7 +93,7 @@ function MeteredTerms({plan,vehicle,edit,disabled}) {
   const airport=canServeAirport(plan.vehicle,vehicle)
   return <section className="pickup-only-terms" aria-label={tr('Metered ride')}>
     <h2><Gauge size={20} aria-hidden/>{tr('No destination set')}</h2>
-    <p>{tr('The meter counts distance from the driver’s GPS and each started minute of the ride. The minimum fare applies.')}</p>
+    <p>{tr('Pay for distance and each started minute, subject to the minimum fare. If GPS is unavailable, you’ll review the driver’s odometer readings before being charged for distance.')}</p>
     {!airport ? <p>{tr('This category cannot drop you off at the airport.')}</p> :
       !!vehicle.riderAirportPercent && !isAirport(plan.pickup) && <p>{tr('Airport drop-off fee')} · {vehicle.riderAirportPercent}%</p>}
     <button type="button" className="text-link" disabled={disabled} onClick={edit}>{tr('Add destination')} <ArrowRight size={16} aria-hidden/></button>
@@ -106,7 +106,8 @@ export function RideScreen({kind:requestedKind='ride',initialBooking,match,setMa
   const status=ride?.status
   const metered=!!outbound.pickupOnly
   const kind=metered?'ride':requestedKind
-  const showEndOtp=status==='riding' && !beforeReturn(ride.service) && (!metered || !!ride.meter?.stoppedAt)
+  const readingPending=ride?.meter?.mode==='odometer' && !ride.meter.confirmed
+  const showEndOtp=status==='riding' && !beforeReturn(ride.service) && (!metered || (ride.meter?.stoppedAt && !readingPending))
   const canRetry = status === 'expired' || status === 'cancelled'
   const roundBooking=(!ride || canRetry) && kind==='roundTrip'
   const plan=roundBooking ? roundTripRoute(outbound) : outbound
@@ -192,7 +193,7 @@ export function RideScreen({kind:requestedKind='ride',initialBooking,match,setMa
     (searching && !ride.queuedDriver && !waitingForPool && !(ride.dispatchAt>Date.now()))
   const canCancel = canCancelRide(status)
   const validTime = !plan.when || plan.when > Date.now()
-  const priceLabel = metered ? tr(status==='riding' ? ride.meter?.stoppedAt ? 'Meter stopped' : 'Meter so far' : 'Minimum total') :
+  const priceLabel = metered ? tr(status!=='riding' ? 'Minimum total' : readingPending ? ride.meter.proposal ? 'Proposed fare':'Before distance' : ride.meter?.stoppedAt ? 'Meter stopped' : 'Meter so far') :
     roundBooking ? 'Travel fare' : hourly ? 'Estimate' : canRetry ? 'New fare' : isRoundTrip(ride?.service) ? 'Estimate' : status==='arrived' && vehicle.waitPerMinuteCents ? 'Fare so far' : 'Trip fare'
 
   useEffect(() => {
@@ -242,7 +243,7 @@ export function RideScreen({kind:requestedKind='ride',initialBooking,match,setMa
         </>}
         {ride?.repeat && <p className="rs-note">{ride.repeat.frequency==='daily'?'Daily':'Weekly'} ride {ride.repeat.number} of {ride.repeat.count} · <button className="text-link" onClick={showRides}>Manage upcoming rides</button></p>}
         {ride && activeRide(ride) && <TripSafety key={ride.id+':'+(ride.matchRound??0)} ride={ride} change={request.shareTrip} emergency={emergency} dialog={shareDialog}/>}
-        {metered && status==='riding' && <MeterPanel ride={request.ride}/>}
+        {metered && status==='riding' && <MeterPanel ride={request.ride} token={request.token} refresh={request.retry} disabled={request.busy}/>}
         {driver && !metered && !ride.pool && !sending && !isRoundTrip(ride.service) && !ride.bidPercent && <RiderRouteChange key={'route-'+ride.id+':'+(ride.matchRound??0)} ride={request.ride} token={request.token} refresh={request.retry} disabled={request.busy}/>}
         {driver && <DriverMapStatus tracking={driverMap} riding={!metered && status==='riding'}/>}
         {waitingNotice}

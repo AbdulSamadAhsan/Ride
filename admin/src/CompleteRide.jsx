@@ -90,7 +90,7 @@ export function CompleteRide({ride,clockOffset=0,generate,save,close}) {
   }
   const busy=!!pending
   if(waitingForMeter)return <Dialog title={'Complete ride '+ref(ride.id)} close={close}>
-    <p>The driver must stop the meter at drop-off. Then refresh Rides to review the final fare and issue an admin OTP.</p>
+    <p>{ride.awaitingReading?'Waiting for the rider to confirm the odometer distance.':'The driver must stop the meter at drop-off.'} Then refresh Rides to review the final fare and issue an admin OTP.</p>
   </Dialog>
   return <Dialog title={'Complete ride '+ref(ride.id)} close={close} busy={busy}>
     <div className="review-panel">

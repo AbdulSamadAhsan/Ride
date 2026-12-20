@@ -1,15 +1,18 @@
 import {currentLanguage,tr} from './language.mjs'
 import { useEffect, useState } from 'react'
-import { ArrowRight, Eye, EyeOff, History, LockKeyhole, Mail, RefreshCw } from 'lucide-react'
+import { ArrowLeft, ArrowRight, BusFront, ChevronRight, Eye, EyeOff, History, LockKeyhole, Mail, RefreshCw } from 'lucide-react'
 import { dispatch } from './dispatch.js'
 import { driverToken, loadDriver, publicDriver, validPlate } from './profiles.js'
 import { LegacyDriverKey } from './HistoryAccess.jsx'
 import { GenderSelect } from './GenderSelect.jsx'
 import { vehicles } from './rides.js'
 import { normalizeCNIC } from '../shared/cnic.mjs'
+import './bus-sign-in.css'
 
-export function DriverSignIn({onConnect,suggested,initialError}) {
-  const [register,setRegister]=useState(false)
+export function DriverSignIn({onConnect,suggested,initialError,busPanel=false}) {
+  const ur=currentLanguage()==='ur'
+  const [signUp,setRegister]=useState(false)
+  const register=!busPanel && signUp
   const [showPassword,setShowPassword]=useState(false)
   const [pending,setPending]=useState()
   const [error,setError]=useState(initialError)
@@ -76,7 +79,8 @@ export function DriverSignIn({onConnect,suggested,initialError}) {
       // Only device-local fields come from the old profile. All details
       // visible to riders come from the newly authenticated account.
       const local=loadDriver(result.token) ?? (legacyToken ? loadDriver(legacyToken) : undefined)
-      onConnect({...result,driver:{...local,...publicDriver(result.driver)}},historyOnly)
+      // A bus sign-in must not start a new shift for regular ride requests.
+      onConnect({...result,driver:{...local,...publicDriver(result.driver)}},historyOnly || (busPanel && !result.driver.busOnly))
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Couldn’t sign in. Please try again.')
     } finally {
@@ -87,15 +91,22 @@ export function DriverSignIn({onConnect,suggested,initialError}) {
   return <main className="dr-welcome">
     <div className="wrap">
       <form className="dr-sign-in" onSubmit={submit} onChange={()=>setError('')} aria-busy={!!pending}>
-        <h1>{tr('Drive with Roam')}</h1>
-        <p>{tr(register?'Create a driver account for your vehicle.':'Sign in to receive ride requests or view past trips.')}
-          {!register && (currentLanguage()==='ur'
-            ? ' بس ڈرائیور یہاں منتظم کا دیا ہوا اکاؤنٹ استعمال کریں۔'
-            : ' Bus drivers, use the account your admin created.')}</p>
-        <div className="dr-auth-switch" role="group" aria-label={tr('Driver account')}>
-          <button type="button" disabled={!!pending} aria-pressed={!register} onClick={()=>switchMode(false)}>{tr('Sign in')}</button>
-          <button type="button" disabled={!!pending} aria-pressed={register} onClick={()=>switchMode(true)}>{tr('Register')}</button>
-        </div>
+        {busPanel ? <>
+          <span className="bd-sign-icon"><BusFront size={25} aria-hidden/></span>
+          <h1>{ur?'بس ڈرائیور سائن ان':'Bus driver sign in'}</h1>
+          <p>{ur?'اپنی بس کی بکنگ دیکھنے اور ٹکٹ چیک کرنے کے لیے منتظم کا دیا ہوا ای میل اور پاس ورڈ استعمال کریں۔':
+            'Use the email and password from your fleet admin to manage bus bookings and check tickets.'}</p>
+        </> : <>
+          <h1>{tr('Drive with Roam')}</h1>
+          <p>{tr(register?'Create a driver account for your vehicle.':'Sign in to receive ride requests or view past trips.')}</p>
+          <a className="bd-sign-link" href="#bus-driver" aria-disabled={!!pending} onClick={e=>{if(pending)e.preventDefault()}}>
+            <BusFront size={20} aria-hidden/>{ur?'بس ڈرائیور سائن ان':'Bus driver sign in'}<ChevronRight size={18} aria-hidden/>
+          </a>
+          <div className="dr-auth-switch" role="group" aria-label={tr('Driver account')}>
+            <button type="button" disabled={!!pending} aria-pressed={!register} onClick={()=>switchMode(false)}>{tr('Sign in')}</button>
+            <button type="button" disabled={!!pending} aria-pressed={register} onClick={()=>switchMode(true)}>{tr('Register')}</button>
+          </div>
+        </>}
         <label>{tr('Email address')}
           <span className="dr-credential"><Mail size={18} aria-hidden/>
             <input name="email" required type="email" autoComplete="username" autoCapitalize="none"
@@ -146,12 +157,16 @@ export function DriverSignIn({onConnect,suggested,initialError}) {
           <p className="dr-note">Driven with Roam before? Register in your original browser with the same number plate to keep your ride history.</p>
           <LegacyDriverKey onChange={setFileToken}/>
         </>}
-        <p className="dr-note">{tr('While online, you can receive assignments even if you close this tab. Go offline when you finish work. Sign out on shared devices.')}</p>
+        <p className="dr-note">{busPanel ? (ur?'اس سائن ان سے کار کی نئی درخواستیں شروع نہیں ہوں گی۔ انہیں وصول کرنے کے لیے ڈرائیور ڈیش بورڈ سے آن لائن جائیں۔':
+          'Also drive a car? New ride requests stay off until you choose Go online in the driver dashboard.')
+          : tr('While online, you can receive assignments even if you close this tab. Go offline when you finish work. Sign out on shared devices.')}</p>
         {error && <p className="error" role="alert">{tr(error)}</p>}
         <button className="primary" type="submit" disabled={!!pending}>
-          {pending==='online'?'Connecting…':<>{tr(register?'Create account & go online':'Sign in & go online')} <ArrowRight size={19}/></>}
+          {pending==='online'?(ur?'رابطہ ہو رہا ہے…':'Connecting…'):<>{tr(busPanel?'Sign in':register?'Create account & go online':'Sign in & go online')} <ArrowRight size={19}/></>}
         </button>
-        {!register && <button className="secondary" type="submit" value="history" disabled={!!pending}>
+        {busPanel ? <a className="bd-sign-return" href="#driver" aria-disabled={!!pending} onClick={e=>{if(pending)e.preventDefault()}}>
+          <ArrowLeft size={17} aria-hidden/>{ur?'ڈرائیور سائن ان پر واپس جائیں':'Back to driver sign in'}
+        </a> : !register && <button className="secondary" type="submit" value="history" disabled={!!pending}>
           <History size={18}/>{pending==='history'?'Opening…':tr('View ride history offline')}
         </button>}
       </form>

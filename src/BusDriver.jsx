@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Banknote, BusFront, Check, ChevronRight, Clock3, RefreshCw, TicketCheck } from 'lucide-react'
+import { Banknote, BusFront, ChevronRight, Clock3, Plus, RefreshCw, TicketCheck } from 'lucide-react'
 import { asciiDigits } from '../shared/phone.mjs'
 import { dispatch } from './dispatch.js'
 import { money } from './Earnings.jsx'
@@ -7,13 +7,17 @@ import { Modal } from './Shared.jsx'
 import { clock, dateStamp } from './time.js'
 import { BusLocation, useBusLocation } from './BusLocation.jsx'
 import { TicketScanner } from './BusQR.jsx'
+import {currentLanguage} from './language.mjs'
+import {BookingDirectory,BookingCounts,PassengerCard} from './BusBookings.jsx'
+import {BusSeatMap} from './BusSeatMap.jsx'
+import {WalkInSale,CancelBooking} from './BusTicketActions.jsx'
 import './bus-driver.css'
 
+const text=(en,ur)=>currentLanguage()==='ur'?ur:en
+
 const tripLabels={scheduled:'Scheduled',boarding:'Boarding',completed:'Completed',cancelled:'Cancelled'}
-const ticketLabels={booked:'Expected',boarded:'On board',completed:'Completed',cancelled:'Cancelled',missed:'Missed'}
 const stopTime=(trip,index)=>trip.departsAt+trip.stops[index].minutes*60000
 const seats=ticket=>(ticket.seats.length===1 ? 'Seat ' : 'Seats ')+ticket.seats.join(', ')
-const reference=ticket=>'#'+ticket.id.slice(0,8).toUpperCase()
 const ended=trip=>trip.status==='completed'||trip.status==='cancelled'
 
 function BusPay({pay}) {
@@ -48,15 +52,11 @@ function AssignedBuses({buses=[]}) {
   </section>
 }
 
-function Schedule({trips,history,setHistory,select}) {
+function Schedule({trips,history,select}) {
   const items=trips.filter(trip=>ended(trip)===history)
     .sort((a,b)=>Number(b.status==='boarding')-Number(a.status==='boarding') ||
       (history ? b.departsAt-a.departsAt : a.departsAt-b.departsAt))
   return <>
-    <div className="bd-switch" role="group" aria-label="Bus departures">
-      {[false,true].map(past=><button type="button" key={String(past)}
-        aria-pressed={past===history} onClick={()=>setHistory(past)}>{past?'History':'Schedule'}</button>)}
-    </div>
     {!items.length && <div className="bd-empty">
       <BusFront size={30} aria-hidden/>
       <h3>{history?'No past departures':'No departures assigned'}</h3>
@@ -72,29 +72,13 @@ function Schedule({trips,history,setHistory,select}) {
         <span>{trip.stops[0].name} → {trip.stops.at(-1).name}</span>
         <ChevronRight size={19} aria-hidden/>
       </span>
-      <span className="bd-sub">{trip.city} · {trip.plate}
+      <span className="bd-sub">{trip.city} · {trip.plate} · {trip.tickets.length} {text(trip.tickets.length===1?'booking':'bookings','بکنگ')}
         {trip.status==='completed' && ' · '+money(trip.collectedCents)+' collected'}</span>
     </button>)}
   </>
 }
 
-function Passenger({ticket,trip,verify}) {
-  return <div className="bd-passenger">
-    <div className="bd-row">
-      <strong>{ticket.name || 'Passenger'}</strong>
-      <span className="bd-badge" data-state={ticket.status}>{ticketLabels[ticket.status]}</span>
-    </div>
-    <span>{seats(ticket)} · {reference(ticket)}</span>
-    <span className="bd-sub">To {trip.stops[ticket.to].name}</span>
-    {!!ticket.walletPaidCents && <span className="bd-sub">{ticket.walletRefundedAt?'Wallet refunded':'Paid by wallet'} · {money(ticket.walletPaidCents)}</span>}
-    {ticket.paidAt && <span className="bd-paid"><Check size={16} aria-hidden/> {money(ticket.totalCents)} total received</span>}
-    {verify && ticket.status==='booked' && <button type="button" className="secondary" onClick={()=>verify(ticket.id)}>
-      <TicketCheck size={18} aria-hidden/> Check ticket
-    </button>}
-  </div>
-}
-
-function Boarding({trip,verify,advance,ready,busy}) {
+function Boarding({trip,verify,advance,ready,busy,cancel,sell}) {
   const index=trip.stopIndex
   const waiting=trip.tickets.filter(t=>t.from===index && t.status==='booked')
   const next=trip.stops[index+1]
@@ -104,8 +88,9 @@ function Boarding({trip,verify,advance,ready,busy}) {
       <span className="bd-sub">Current stop · {index+1} of {trip.stops.length}</span>
       <h3>{trip.stops[index].name}</h3>
       <span>{clock.format(stopTime(trip,index))} PKT · {waiting.length} {waiting.length===1?'ticket':'tickets'} waiting</span>
+      <button className="bd-sell" type="button" disabled={busy} onClick={sell}><Plus size={18} aria-hidden/>{text('Sell walk-in seats','موقع پر نشستیں فروخت کریں')}</button>
       {waiting.length>0 && <TicketScanner key={index} trip={trip} busy={busy} onScan={verify}/>}
-      {waiting.map(ticket=><Passenger key={ticket.id} ticket={ticket} trip={trip} verify={verify}/>)}
+      {waiting.map(ticket=><PassengerCard key={ticket.id} ticket={ticket} trip={trip} check={()=>verify(ticket.id)} cancel={()=>cancel(ticket.id)}/>)}
     </section>
     <section className="bd-next">
       <span className="bd-sub">{index+2===trip.stops.length?'Final':'Next'} stop · {clock.format(stopTime(trip,index+1))} PKT</span>
@@ -119,7 +104,7 @@ function Boarding({trip,verify,advance,ready,busy}) {
   </>
 }
 
-function Manifest({trip}) {
+function Manifest({trip,cancel,verify}) {
   return <section className="bd-manifest">
     <h3>Stops and passengers</h3>
     {trip.stops.map(({name},i)=>{
@@ -136,13 +121,13 @@ function Manifest({trip}) {
           <ChevronRight size={18} aria-hidden/>
         </summary>
         {!tickets.length && <p>{i===trip.stops.length-1?'Final stop':'No pickups booked.'}</p>}
-        {tickets.map(t=><Passenger key={t.id} ticket={t} trip={trip}/>)}
+        {tickets.map(t=><PassengerCard key={t.id} ticket={t} trip={trip} check={()=>verify(t.id)} cancel={()=>cancel(t.id)}/>)}
       </details>
     })}
   </section>
 }
 
-function Trip({trip,now,busy,submit,verify,advance}) {
+function Trip({trip,now,busy,submit,verify,advance,cancel,sell}) {
   const opening=trip.departsAt-30*60000
   const late=now>trip.departsAt+120*60000
   return <>
@@ -170,9 +155,10 @@ function Trip({trip,now,busy,submit,verify,advance}) {
         <BusFront size={18} aria-hidden/> Start boarding
       </button>
     </>}
-    {trip.status==='boarding' && <Boarding trip={trip} verify={verify} busy={busy} advance={advance}
+    <BusSeatMap trip={trip}/>
+    {trip.status==='boarding' && <Boarding trip={trip} verify={verify} busy={busy} advance={advance} cancel={cancel} sell={sell}
       ready={now>=stopTime(trip,trip.stopIndex)}/>}
-    <Manifest trip={trip}/>
+    <Manifest trip={trip} cancel={cancel} verify={verify}/>
   </>
 }
 
@@ -188,7 +174,7 @@ function Verify({trip,ticket,busy,submit,scannedCode}) {
     submit('boardBus',{ticketId:ticket.id,code,cashCents},
       seats(ticket)+' boarded. '+(cashCents?money(cashCents)+' received in cash.':'Paid in full by wallet.'))
   }}>
-    <Passenger trip={trip} ticket={ticket}/>
+    <PassengerCard trip={trip} ticket={ticket}/>
     <div className="bd-total">
       <span>{cashCents?'Collect in cash':'No cash due'}</span>
       <strong>{money(cashCents)}</strong>
@@ -241,7 +227,9 @@ function Advance({trip,busy,submit,back}) {
 function DriverSchedule({auth,close,onChange,location,dedicated,initialHistory=false}) {
   const [data,setData]=useState()
   const [selected,setSelected]=useState()
-  const [history,setHistory]=useState(initialHistory)
+  const [tab,setTab]=useState(initialHistory?'history':'schedule')
+  const [search,setSearch]=useState({})
+  const history=tab==='history'
   const [task,setTask]=useState()
   const [saving,setSaving]=useState(false)
   const [error,setError]=useState('')
@@ -307,24 +295,35 @@ function DriverSchedule({auth,close,onChange,location,dedicated,initialHistory=f
     }
   }
 
-  function changeTask(next) {
+  function manage(departure,next) {
+    if(writing.current)return
+    setSelected(departure.id)
+    changeTask(next,departure)
+  }
+  function changeTask(next,departure=trip) {
     if (writing.current) return
-    setTask(next && {...next,index:trip.stopIndex,revision:trip.revision})
+    setTask(next && {...next,index:departure.stopIndex,revision:departure.revision})
     setError('')
     setMessage('')
   }
   function back() {
     if (writing.current) return
     if (!task || !trip) {
-      if (trip) setHistory(ended(trip))
+      if (trip && tab!=='bookings') setTab(ended(trip)?'history':'schedule')
       setSelected(undefined)
     }
     changeTask()
   }
-  const title=task?.ticketId?'Check ticket':task?'Confirm stop':selected?'Bus trip':'Bus departures'
+  const selling=task?.kind==='sale'
+  const cancelling=task?.kind==='cancel'
+  const title=selling?text('Sell walk-in seats','موقع پر نشستیں فروخت کریں'):cancelling?text('Cancel booking','بکنگ منسوخ کریں'):
+    task?.ticketId?'Check ticket':task?'Confirm stop':selected?'Bus trip':'Bus departures'
   const ticket=task?.ticketId && trip?.tickets.find(t=>t.id===task.ticketId)
-  const changed=task && (trip?.status!=='boarding' || trip.stopIndex!==task.index || trip.revision!==task.revision ||
-    (task.ticketId && (ticket?.status!=='booked' || ticket.from!==task.index)))
+  // A refresh can revoke the assignment or move the bus while a ticket
+  // action is open. Never apply an old passenger choice at a later stop.
+  const changed=task && (!trip || trip.stopIndex!==task.index || trip.revision!==task.revision ||
+    (cancelling ? ended(trip) : trip.status!=='boarding') ||
+    (task.ticketId && (ticket?.status!=='booked' || (!cancelling && ticket.from!==task.index))))
   useEffect(()=>{
     panel.current.closest('dialog')?.scrollTo(0,0)
   },[selected,task,error,message])
@@ -340,28 +339,40 @@ function DriverSchedule({auth,close,onChange,location,dedicated,initialHistory=f
       {loadError && <p role="alert" className="bd-warning">{loadError} Refresh to check the latest schedule.</p>}
       {error && <p role="alert" className="bd-warning">{error}</p>}
       {message && <p role="status" className="bd-success">{message}</p>}
-      {data?.payroll && !selected && <BusPay pay={data.payroll}/>}
-      {dedicated && data && !selected && <AssignedBuses buses={data.buses}/>}
+      {data && !selected && <>
+        <BookingCounts trips={data.trips}/>
+        <div className="bd-switch" role="group" aria-label="Bus departures">
+          {[['schedule','Schedule','شیڈول'],['bookings','Bookings','بکنگ'],['history','History','سابقہ']].map(([page,en,ur])=>
+            <button key={page} type="button" aria-pressed={tab===page} onClick={()=>setTab(page)}>{text(en,ur)}</button>)}
+        </div>
+      </>}
       {!data ? !loadError && !error && <p role="status">Loading departures…</p>
-        : !selected ? <Schedule trips={data.trips} select={setSelected} history={history} setHistory={setHistory}/>
+        : !selected ? tab==='bookings'
+          ? <BookingDirectory trips={data.trips} search={search} setSearch={setSearch} manage={manage}/>
+          : <Schedule trips={data.trips} select={setSelected} history={history}/>
         : !trip || changed ? <>
           <p role="status">This departure or ticket changed. Check the passenger list before collecting cash.</p>
           <button type="button" className="secondary" onClick={back}>Go back</button>
         </>
+        : selling ? <WalkInSale key={trip.id+':'+trip.stopIndex} trip={trip} busy={saving} submit={submit} back={back}/>
+        : cancelling ? <CancelBooking key={ticket.id} trip={trip} ticket={ticket} busy={saving} submit={submit} back={back}/>
         : task?.ticketId ? <Verify key={ticket.id} scannedCode={task.scannedCode} trip={trip} ticket={ticket} busy={saving} submit={submit}/>
         : task ? <Advance trip={trip} busy={saving} submit={submit} back={back}/>
         : <Trip trip={trip} now={data.now} busy={saving} submit={submit}
-          verify={(ticketId,scannedCode)=>changeTask({ticketId,scannedCode})} advance={()=>changeTask({})}/>}
+          cancel={ticketId=>changeTask({kind:'cancel',ticketId})} sell={()=>changeTask({kind:'sale'})}
+          verify={(ticketId,scannedCode)=>changeTask({kind:'verify',ticketId,scannedCode})} advance={()=>changeTask({kind:'advance'})}/>}
+      {dedicated && data && !selected && tab!=='bookings' && <AssignedBuses buses={data.buses}/>}
+      {data?.payroll && !selected && tab!=='bookings' && <BusPay pay={data.payroll}/>}
     </div>
   if (dedicated && !selected) return <section className="bd-desk">
-    <h2><BusFront size={22} aria-hidden/>Bus departures</h2>
+    <h2><BusFront size={22} aria-hidden/>{text('Bus bookings','بس کی بکنگ')}</h2>
     {content}
   </section>
   return <Modal title={title} close={()=>{
     if (writing.current) return
     if (!dedicated) return close()
     changeTask()
-    if (trip) setHistory(ended(trip))
+    if (trip && tab!=='bookings') setTab(ended(trip)?'history':'schedule')
     setSelected(undefined)
   }} back={selected?back:undefined}>{content}</Modal>
 }
@@ -377,6 +388,7 @@ export function BusDriver({auth,onChange,active,dedicated,initialHistory}) {
       {active && <span>On route</span>}
       <ChevronRight size={18} aria-hidden/>
     </button>
+    <a href="#bus-driver" className="bd-panel-link">{text('Manage bus bookings','بس کی بکنگ سنبھالیں')}<ChevronRight size={16} aria-hidden/></a>
     {!open && <BusLocation location={location}/>}
     {open && <DriverSchedule key={auth.token} auth={auth} location={location} onChange={onChange} close={()=>setOpen(false)}/>}
   </>

@@ -23,7 +23,7 @@ function guide(role,question) {
   const rideAlerts = role==='driver' && /\b(?:rides?|requests?|offers?|bookings?|push)\b/i.test(question)
     && !/\b(?:calls?|calling|ringtone|ringback)\b/i.test(question)
   const choices = [
-    [/\bmeter(?:ed)?\b|pickup[ -]?only|(?:without|no|skip)(?: adding| entering)?(?: a| the)? (?:destination|drop[ -]?off)/i,
+    [/\bmeter(?:ed)?\b|odometer|pickup[ -]?only|(?:without|no|skip)(?: adding| entering)?(?: a| the)? (?:destination|drop[ -]?off)/i,
       role==='driver'?/drivers use the meter/:/book without a destination/],
     [/no[ -]?show|passenger (?:never arrived|did(n’t|n't| not) show)/i,/passenger no-show/],
     ...(role==='driver'?[
@@ -32,6 +32,7 @@ function guide(role,question) {
       [/\b(?:tolls?|parking|reimbursement)\b/i,/claim tolls and parking/],
       [/(?:daily|weekly|category|performance) (?:ride )?(?:challenge|reward|target|bonus)|(?:paid )?ride target/i,/weekly challenges/],
       [/\bshifts?\b/i,/plan driver shifts/],
+      [/walk[ -]?in|sell (?:bus )?seats|cancel (?:a |an |the )?(?:bus |passenger |unboarded )+(?:ticket|booking)|bus (?:driver )?(?:panel|bookings)/i,/bus drivers manage bookings/],
       [/bus (?:driver )?(?:salary|commission|pay)|salary/i,/my bus pay/],
       [/driver wallet|reward wallet|my wallet balance|(?:negative|minus) (?:wallet|balance)|my wallet (?:is |goes )?(?:negative|minus)|(?:bonus|reward).*wallet|wallet.*(?:bonus|reward)/i,/my driver wallet/],
       [/commission wallet|(?:unpaid|pay|cash ride) (?:my )?commission/i,/pay cash ride commission/],

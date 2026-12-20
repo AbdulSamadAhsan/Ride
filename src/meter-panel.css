@@ -12,3 +12,10 @@
 .rs-meter dd {margin:2px 0 0;font-size:17px;font-weight:700}
 .rs-meter p {margin:0;font-size:14px;line-height:1.5}
 .rs-meter p.rs-meter-gap {background:#fff2cd;color:#694108;padding:10px;border-radius:10px;margin-block:10px}
+.rs-meter h3,.rs-meter dd {overflow-wrap:anywhere}
+.rs-meter-review{padding-top:12px;border-top:1px solid #bcdfd0}
+.rs-meter-review p{margin-top:6px}
+.rs-side .rs-meter-review :is(.primary,.secondary) {
+  height:auto;min-height:48px;margin-top:10px;padding:10px;font-size:16px;line-height:1.35;white-space:normal
+}
+.rs-meter-review .secondary{background:white}

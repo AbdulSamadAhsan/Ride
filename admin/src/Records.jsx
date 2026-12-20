@@ -307,7 +307,7 @@ export function Details({selection,data,drivers,close,select,track}) {
       <Radio size={18} aria-hidden/> {r.status==='riding'?'Track live ride':'Track ride and manage driver'}
     </button>}
     {r.status==='riding'&&r.driverId&&(unpriced?
-      <p className="footnote">The driver must stop the meter at drop-off. Then refresh Rides to review the final fare and issue an admin OTP.</p>:
+      <p className="footnote">{r.awaitingReading?'Waiting for the rider to confirm the odometer distance.':'The driver must stop the meter at drop-off.'} Then refresh Rides to review the final fare and issue an admin OTP.</p>:
       r.roundTrip&&!r.roundTrip.returnStartedAt?
       <p className="footnote">Admin completion becomes available when the driver starts the return trip.</p>:
       <button className="primary complete-trigger" onClick={()=>select({kind:'complete',item:r})}>
