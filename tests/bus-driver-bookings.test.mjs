@@ -616,3 +616,19 @@ test('standing sales use the normal segment fare, release at drop-off and cannot
   assert.equal(payroll.commissionCents,18000)
   await f.sell({...next,requestId:secret()},409)
 })
+
+test('bus driver panel can finish early with a walk-in and keeps the actual arrival in history',async()=>{
+  const f=await fixture(),{access}=await signInBus(f)
+  await access('startBusTrip')
+  await access('nextBusStop',{stopIndex:0},409)
+  f.advance(15)
+  await access('nextBusStop',{stopIndex:0})
+  await access('sellBusSeats',f.sale({from:1,cashCents:13000}))
+  f.advance(3)
+  await access('nextBusStop',{stopIndex:1,expectedTicketCount:1})
+  const [done]=(await access('driverBusTrips')).trips
+  assert.equal(done.arrivedAt,start+18*minute)
+  assert.equal(done.status,'completed')
+  assert.equal(done.tickets[0].status,'completed')
+  assert.equal(done.collectedCents,13000)
+})

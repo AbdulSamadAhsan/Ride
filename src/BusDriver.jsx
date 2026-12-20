@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Banknote, BusFront, ChevronRight, Clock3, RefreshCw, TicketCheck } from 'lucide-react'
+import {canFinishBusEarly} from '../shared/bus-departure.mjs'
 import { asciiDigits } from '../shared/phone.mjs'
 import { dispatch } from './dispatch.js'
 import { money } from './Earnings.jsx'
@@ -84,8 +85,10 @@ function Schedule({trips,history,manage,now,start,busy}) {
   </>
 }
 
-function Boarding({trip,verify,advance,ready,busy,cancel,sell}) {
+function Boarding({trip,verify,advance,now,busy,cancel,sell}) {
   const index=trip.stopIndex
+  const final=index===trip.stops.length-2
+  const ready=now>=stopTime(trip,index) || canFinishBusEarly(trip)
   const waiting=trip.tickets.filter(t=>t.from===index && t.status==='booked')
   const next=trip.stops[index+1]
   const leaving=trip.tickets.filter(t=>t.to===index+1 && t.status==='boarded')
@@ -99,13 +102,14 @@ function Boarding({trip,verify,advance,ready,busy,cancel,sell}) {
       {waiting.map(ticket=><PassengerCard key={ticket.id} ticket={ticket} trip={trip} check={()=>verify(ticket.id)} cancel={()=>cancel(ticket.id)}/>)}
     </section>
     <section className="bd-next">
-      <span className="bd-sub">{index+2===trip.stops.length?'Final':'Next'} stop · {clock.format(stopTime(trip,index+1))} PKT</span>
+      <span className="bd-sub">{final?'Final':'Next'} stop · {clock.format(stopTime(trip,index+1))} PKT</span>
       <h3>{next.name}</h3>
       {!!leaving.length && <p>Getting off here · {leaving.map(t=>seats(t)).join(' · ')}</p>}
       <button className="primary" type="button" disabled={busy || !ready} onClick={advance}>
-        {index+2===trip.stops.length?'Arrived at final stop':'Arrived at next stop'}
+        {final?'Arrived at final stop':'Arrived at next stop'}
       </button>
-      {!ready && <p>Available after the current stop’s scheduled time.</p>}
+      {!ready && <p>{final?text('Check in all waiting passengers or wait until the scheduled pickup time.',
+        'تمام منتظر مسافروں کو سوار کریں یا مقررہ وقت تک انتظار کریں۔'):'Available after the current stop’s scheduled time.'}</p>}
     </section>
   </>
 }
@@ -143,6 +147,7 @@ function Trip({trip,now,busy,manage,start,verify,advance,cancel,sell}) {
       </div>
       <h3>{trip.name}</h3>
       <span>{dateStamp(trip.departsAt)}</span>
+      {trip.arrivedAt && <span>{text('Arrived at final stop','آخری اسٹاپ پر آمد')} · {dateStamp(trip.arrivedAt)}</span>}
       {trip.status!=='boarding' && <span className="bd-sub">{trip.capacity} seats · {money(trip.fareCents)} per seat{trip.segmentCents?' for the full route':''}</span>}
       <div className="bd-row"><span><Banknote size={17} aria-hidden/> {trip.reassigned?'Cash collected · all drivers':'Cash collected'}</span><b>{money(trip.collectedCents-(trip.walletCollectedCents??0))}</b></div>
       {!!trip.walletCollectedCents && <div className="bd-row"><span>Wallet payments</span><b>{money(trip.walletCollectedCents)}</b></div>}
@@ -157,7 +162,7 @@ function Trip({trip,now,busy,manage,start,verify,advance,cancel,sell}) {
       </button>
     </>}
     {trip.status==='boarding' && <Boarding trip={trip} verify={verify} busy={busy} advance={advance} cancel={cancel} sell={sell}
-      ready={now>=stopTime(trip,trip.stopIndex)}/>}
+      now={now}/>}
     <BusSeatMap trip={trip}/>
     <Manifest trip={trip} cancel={cancel} verify={verify}/>
   </>
@@ -203,13 +208,16 @@ function Verify({trip,ticket,busy,submit,scannedCode}) {
   </form>
 }
 
-function Advance({trip,busy,submit,back}) {
+function Advance({trip,now,busy,submit,back}) {
   const index=trip.stopIndex
   const missing=trip.tickets.filter(t=>t.from===index && t.status==='booked')
   const final=index+2===trip.stops.length
   return <>
     <div className="bd-instructions">
       <strong>Arrived at {trip.stops[index+1].name}?</strong>
+      {final && now<stopTime(trip,index+1) && <p>{text(
+        'You’re ahead of schedule. Confirm only when the bus has reached the final stop.',
+        'آپ مقررہ وقت سے پہلے پہنچ رہے ہیں۔ آخری اسٹاپ پر پہنچ کر ہی تصدیق کریں۔')}</p>}
       <p>{final?'Confirming ends this bus trip.':'Confirming opens boarding here.'} You can’t return to the previous stop.</p>
     </div>
     {!!missing.length && <div className="bd-warning" role="alert">
@@ -332,6 +340,7 @@ function DriverSchedule({send=dispatch,auth,close,onChange,location,dedicated,in
   // A refresh can revoke the assignment or move the bus while a ticket
   // action is open. Never apply an old passenger choice at a later stop.
   const changed=task && (!trip || trip.stopIndex!==task.index || trip.revision!==task.revision ||
+    (task.kind==='advance' && task.ticketCount!==trip.tickets.length) ||
     (cancelling ? ended(trip) : trip.status!=='boarding') ||
     (task.ticketId && (ticket?.status!=='booked' || (!cancelling && ticket.from!==task.index))))
   useEffect(()=>{
@@ -370,10 +379,10 @@ function DriverSchedule({send=dispatch,auth,close,onChange,location,dedicated,in
         : selling ? <WalkInSale standing={task.standing} key={trip.id+':'+trip.stopIndex} trip={trip} busy={saving} submit={submit} back={back}/>
         : cancelling ? <CancelBooking key={ticket.id} trip={trip} ticket={ticket} busy={saving} submit={submit} back={back}/>
         : task?.ticketId ? <Verify key={ticket.id} scannedCode={task.scannedCode} trip={trip} ticket={ticket} busy={saving} submit={submit}/>
-        : task ? <Advance trip={trip} busy={saving} submit={submit} back={back}/>
+        : task ? <Advance trip={trip} now={data.now} busy={saving} submit={submit} back={back}/>
         : <Trip trip={trip} now={data.now} busy={saving} manage={manage} start={start}
           cancel={ticketId=>changeTask({kind:'cancel',ticketId})} sell={standing=>changeTask({kind:'sale',standing})}
-          verify={(ticketId,scannedCode)=>changeTask({kind:'verify',ticketId,scannedCode})} advance={()=>changeTask({kind:'advance'})}/>}
+          verify={(ticketId,scannedCode)=>changeTask({kind:'verify',ticketId,scannedCode})} advance={()=>changeTask({kind:'advance',ticketCount:trip.tickets.length})}/>}
       {dedicated && data && !selected && !salary && tab!=='bookings' && <AssignedBuses buses={data.buses}/>}
       {data?.payroll && !selected && !salary && tab!=='bookings' && <BusPay pay={data.payroll}/>}
     </div>

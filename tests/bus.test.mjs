@@ -1724,3 +1724,43 @@ test('simultaneous booking and route deletion never lose a confirmed reservation
     assert.equal((await f.tickets(f.riders[0]))[0].id,booking.id)
   }else assert.deepEqual(deletionResult.trips,[])
 })
+
+test('a driver can record an early two-stop arrival once all passengers board, preserving fare and schedule',async()=>{
+  const f=await fixture(),[rider]=f.riders
+  const trip=await f.publish({stops:stops.slice(0,2)})
+  await fund(f,rider,11223)
+  const ticket=await f.book(rider,trip,{...payWallet(11223),to:1})
+  await f.begin(trip)
+  await f.next(trip,0,409)
+  assert.equal((await f.tickets(rider))[0].status,'booked')
+  assert.equal(await balance(f,rider),0)
+  await f.board(ticket,{cashCents:7327})
+  f.advance(4)
+  const [done]=(await f.next(trip,0)).trips
+  assert.equal(done.arrivedAt,f.now())
+  assert.equal(done.departsAt,trip.departsAt)
+  assert.equal(done.status,'completed')
+  assert.equal(done.collectedCents,18550)
+  assert.equal(done.walletCollectedCents,11223)
+  assert.equal((await f.tickets(rider))[0].status,'completed')
+  await f.next(trip,0,409)
+  assert.equal(await balance(f,rider),0)
+})
+
+test('an empty bus may finish early only on the final leg, with new reservations protected',async()=>{
+  const f=await fixture()
+  const trip=await f.publish()
+  await f.begin(trip)
+  await f.next(trip,0,409)
+  await f.next(trip,1,409)
+  f.advance(20)
+  await f.next(trip,0)
+  const ticket=await f.book(f.riders[0],trip,{from:1})
+  await f.drive(f.crew[0],'nextBusStop',{id:trip.id,stopIndex:1,expectedTicketCount:0},409)
+  await f.next(trip,1,409)
+  await f.rider(f.riders[0],'cancelBusTicket',{id:ticket.id})
+  const [done]=(await f.next(trip,1)).trips
+  assert.equal(done.status,'completed')
+  assert.equal(done.collectedCents,0)
+  assert.equal(done.tickets[0].status,'cancelled')
+})

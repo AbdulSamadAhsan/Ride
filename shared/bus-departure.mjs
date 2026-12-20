@@ -15,3 +15,10 @@ export function departureIssue(when,now,{draft=false,last=when}={}) {
 export function tomorrowAt(now,time) {
   return pickupTimestamp(pickupFields(now+day).slice(0,10),time)
 }
+
+// The last leg has no more pickups after this one. Never mark a reservation
+// missed or trigger its refund before its scheduled boarding time.
+export function canFinishBusEarly(trip) {
+  return trip.status==='boarding' && trip.stopIndex===trip.stops.length-2 &&
+    !trip.tickets.some(t=>t.status==='booked')
+}

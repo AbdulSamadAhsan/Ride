@@ -4,7 +4,7 @@ import {busRefund} from './top-ups.mjs'
 import {walletState} from './totals.mjs'
 import {boardingSpace,standingOnLeg} from './bus-standing.mjs'
 import {busAssignments,matchesRemoval,removalBlock,removalTargets} from './bus-removal.mjs'
-import {departureIssue} from './bus-departure.mjs'
+import {canFinishBusEarly,departureIssue} from './bus-departure.mjs'
 import {seatFare,validSegments} from './bus-fares.mjs'
 import {freshFix,sharingLead} from './arrival.mjs'
 import {pickupEstimate,revokeLocation,trackingSession,updateLocation} from './bus-tracking.mjs'
@@ -152,6 +152,7 @@ function manifest(trip,owner,time,session,walletTickets) {
       ...(trip.autoCancelledAt && {autoCancelledAt:trip.autoCancelledAt})}
     : {...(trip.driverChanges?.length && {reassigned:true}),locationVersion:trip.locationVersion??0,sharingLocation:freshFix(trip.busPosition,time),
       ...(trip.locationSession && trip.locationSession!==session && {locationOnOtherDevice:true})}),
+    ...(trip.status==='completed' && trip.stopReportedAt && {arrivedAt:trip.stopReportedAt}),
     tickets,
     walletCollectedCents:tickets.reduce((sum,t)=>sum+(t.paidAt?t.walletPaidCents??0:0),0),
     collectedCents:tickets.reduce((sum,t)=>sum+(t.paidAt?t.totalCents:0),0)}
@@ -531,7 +532,12 @@ function board(trip,body,time,office) {
 
 function advance(trip,body,time,office) {
   if(!running(trip) || body.stopIndex!==trip.stopIndex)return conflict('The stop changed. Refresh your departure.')
-  if(time<stamp(trip,trip.stopIndex))return conflict('Wait until the scheduled time at the current stop.')
+  if(time<stamp(trip,trip.stopIndex)) {
+    if(body.action!=='nextBusStop' || trip.stopIndex!==trip.stops.length-2)
+      return conflict('Wait until the scheduled time at the current stop.')
+    if(!canFinishBusEarly(trip))
+      return conflict('Check in all waiting passengers or wait until the scheduled pickup time.')
+  }
   for(const t of trip.tickets) {
     if(t.status==='booked' && t.from===trip.stopIndex) {
       refundWallet(t,time,office)
