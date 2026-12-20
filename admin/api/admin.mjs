@@ -14,7 +14,8 @@ const bookingActions={
 const operations={
   ...bookingActions,
   adminServices:['kind'],
-  saveBusiness:['kind','id','revision','name','address','phone','email','fee','enabled','licence','verified'],
+  approveMerchant:['kind','id','revision','candidateId','verified'],
+  saveBusiness:['kind','id','revision','name','address','phone','email','invite','fee','enabled','licence','verified'],
   saveMarketItem:['kind','businessId','id','revision','name','unit','category','price','stock','enabled','prescription','origin','destination','at'],
   saveGroceryShop:['kind','revision','fee','address','enabled'],
   saveGroceryProduct:['kind','revision','id','price','stock','unit','name','category','enabled'],

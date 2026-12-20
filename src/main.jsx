@@ -673,12 +673,13 @@ function App({busReturn,serviceReturn}) {
       </RideLibrary>
     </Modal>}
     {service&&<ServicePanel key={service.kind} {...service} account={account} close={()=>setService(null)}
+      register={()=>{serviceReturn.current=service;openAccount('register')}}
       signIn={()=>{serviceReturn.current=service;openAccount('signin')}}/>}
     {bus && <Modal title="Roam Bus" close={()=>setBus(null)}>
       <BusBooking account={account} initialTickets={bus==='tickets'} resumeSignin={bus==='resume'}
         signIn={()=>{busReturn.current=true;openAccount('signin')}}/>
     </Modal>}
-    {accountMode && <RiderAccount initialMode={accountMode} profile={rider} active={request.active} close={()=>{busReturn.current=false;serviceReturn.current=null;setAccountMode(null)}} edit={editProfile}
+    {accountMode && <RiderAccount merchant={serviceReturn.current?.kind==='merchant'} initialMode={accountMode} profile={rider} active={request.active} close={()=>{busReturn.current=false;serviceReturn.current=null;setAccountMode(null)}} edit={editProfile}
       viewRide={()=>{setAccountMode(null);enterRide()}}/>}
     {editingProfile && <ProfileEditor value={rider} loginEmail={account?.email} close={()=>setEditingProfile(false)}
       save={async next=>{

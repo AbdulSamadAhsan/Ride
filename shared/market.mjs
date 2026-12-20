@@ -14,11 +14,28 @@ export const businesses=office=>office.businesses??[]
 export const businessFor=(office,id)=>businesses(office).find(s=>s.id===id)
 export const managedBy=(s,identity)=>!!s?.manager && s.manager===identity?.profile
 
+function pendingManager(identity,email) {
+  // Never serialize the account profile used to authorize merchant actions.
+  const {status,id,name}=identity.merchantCandidate(email)
+  return {pendingManager:{status,id,name}}
+}
+
+export function approveMerchant(office,b,identity) {
+  const store=businessFor(office,b.id)
+  if(!store || store.kind!==b.kind || store.revision!==b.revision || !store.email || store.manager)return stale()
+  const candidate=identity.merchantCandidate(store.email)
+  if(candidate.status!=='registered' || !candidate.profile || candidate.id!==b.candidateId)
+    return invalid('Refresh and check the registered merchant account before granting access.',409)
+  if(b.verified!==true)return invalid('Verify the merchant’s identity before granting access.')
+  store.manager=candidate.profile
+  store.revision++
+}
+
 export function businessView(office,role,kind,identity,time) {
   const customer=['public','rider'].includes(role)
   return businesses(office).filter(s=>role==='merchant'?managedBy(s,identity):s.kind===kind && (!customer||s.enabled))
     .map(({manager,email,licence,products,...s})=>({...s,
-      ...(role==='admin' && {email,licence}),
+      ...(role==='admin' && {email,licence,...(email&&!manager&&pendingManager(identity,email))}),
       products:customer?products.filter(p=>p.enabled && (!p.at||p.at>time)).map(p=>({...p,revision:p.listing})):products}))
 }
 
@@ -30,8 +47,15 @@ export function saveBusiness(office,b,identity) {
   if(!name||!address||!phone||!integer(fee,0,10000000)||typeof b.enabled!=='boolean'||typeof b.email!=='string')
     return invalid('Enter the business name, address, contact number and delivery fee.')
   const email=b.email.trim().toLowerCase()
-  const manager=email?identity.merchantProfile:null
-  if(email&&!manager)return invalid('Choose the email of an active Roam rider account.')
+  if(b.invite!==undefined && typeof b.invite!=='boolean')return invalid('Choose a valid manager option.')
+  if(b.invite&&!email)return invalid('Enter the merchant’s registration email.')
+  const candidate=email?identity.merchantCandidate(email):null
+  if(candidate?.status==='invalid')return invalid('Enter a valid merchant email address.')
+  if(candidate?.status==='reserved')return invalid('This email belongs to the fleet owner. Choose Admin only or use another email for the merchant.')
+  if(candidate?.status==='suspended')return invalid('This account is suspended. Restore it under Accounts or choose Admin only.')
+  if(email&&!b.invite&&!candidate?.profile)
+    return invalid('This email has no rider account yet. Choose New merchant to save now and approve access after registration.')
+  const manager=b.invite?null:candidate?.profile??null
   const licence=text(b.licence,80)
   if(b.kind==='medicine' && (!licence || b.verified!==true))
     return invalid('Verify the pharmacy licence before saving this business.')

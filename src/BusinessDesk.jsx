@@ -19,13 +19,48 @@ function EditorActions({feed,close,label}) {
   </>
 }
 
+const merchantUrl='https://roam-city-rides.vercel.app/#merchant'
+function PendingManager({store,feed}) {
+  const [copied,setCopied]=useState(false)
+  const {status,id,name}=store.pendingManager
+  const approve=e=>{
+    e.preventDefault()
+    feed.run({action:'approveMerchant',id:store.id,revision:store.revision,
+      candidateId:id,verified:new FormData(e.currentTarget).has('verified')},'Merchant access approved.')
+  }
+  return <section className="svc-form">
+    <strong>{status==='registered'?'Ready for approval':status==='waiting'?'Waiting for registration':'Account unavailable'}</strong>
+    <span dir="auto">{store.email}</span>
+    {status==='registered'?<form className="svc" onSubmit={approve}>
+      <p>Registered name · <b dir="auto">{name||'Not provided'}</b></p>
+      <small>Roam does not verify email ownership. Confirm this person directly before sharing listings, orders and customer information.</small>
+      <label className="svc-check"><input type="checkbox" name="verified" required/>I verified this merchant and their account.</label>
+      <button className="svc-btn" disabled={feed.busy}>Approve merchant access</button>
+    </form>:status==='waiting'?<>
+      <p>Share this link with the merchant. Ask them to choose Register as merchant using the email above. No email is sent automatically.</p>
+      <a href={merchantUrl} target="_blank" rel="noopener noreferrer">{merchantUrl}</a>
+      <div className="svc-actions">
+        <button type="button" className="svc-alt" onClick={async()=>{
+          try{await navigator.clipboard.writeText(merchantUrl);setCopied(true)}
+          catch{setCopied('manual')}
+        }}>{copied===true?'Link copied':'Copy link'}</button>
+        <button type="button" className="svc-btn" disabled={feed.busy} onClick={feed.refresh}>Check registration</button>
+      </div>
+      {copied==='manual'&&<small>Select the link above to copy it.</small>}
+    </>:<p>Check the account under Accounts or change the merchant email under Business.</p>}
+    <small>Only the admin can manage this business until approval. Choose Admin only under Business to cancel this request.</small>
+  </section>
+}
+
 function BusinessEditor({kind,record,feed,close}) {
+  const [mode,setMode]=useState(record.pendingManager?'invite':record.email?'link':'admin')
   async function submit(e) {
     e.preventDefault()
     const f=new FormData(e.currentTarget)
     const body={...Object.fromEntries(f),action:'saveBusiness',kind,id:record.id,revision:record.revision,
+      email:mode==='admin'?'':f.get('email'),invite:mode==='invite',
       enabled:f.has('enabled'),verified:f.has('verified'),fee:cents(f.get('fee'))}
-    if(await feed.run(body,'Business saved.'))close()
+    if(await feed.run(body,mode==='invite'?'Business saved. Merchant access is pending.':'Business saved.'))close()
   }
   return <form className="svc-form" onSubmit={submit}>
     <h3>{record.revision?'Edit':'New'} {businessNames[kind].toLowerCase()}</h3>
@@ -35,8 +70,20 @@ function BusinessEditor({kind,record,feed,close}) {
       <label>{deliveryKind(kind)?'Pickup address':'Business address'}<input name="address" minLength={5} maxLength={180} defaultValue={record.address} required/></label>
       {deliveryKind(kind)&&<label>Delivery fee (Rs)<input name="fee" min="0" max="100000" type="number" step=".01" defaultValue={(record.fee??0)/100} required/></label>}
     </div>
-    <label>Manager’s Roam rider email<input name="email" type="email" maxLength={254} defaultValue={record.email} placeholder="Optional for admin-managed businesses"/></label>
-    <small>Verify account ownership before granting access. This account can manage the business’s listings and view its orders and history. Clear the email to revoke access.</small>
+    <label>Who manages this business?
+      <select name="management" value={mode} onChange={e=>{setMode(e.target.value);feed.clear()}}>
+        <option value="admin">Admin only</option>
+        <option value="invite">New merchant</option>
+        <option value="link">Existing rider account</option>
+      </select>
+    </label>
+    {mode==='admin'?<small>You can assign a merchant later under Business.</small>:<>
+      <label>{mode==='invite'?'New merchant email':'Manager’s Roam rider email'}
+        <input name="email" type="email" autoComplete="off" autoCapitalize="none" maxLength={254} defaultValue={record.email} required/>
+      </label>
+      <small>{mode==='invite'?'Save now, then share the registration link. Approve the merchant here after they register.':'Verify account ownership first. Saving gives this rider access to listings, orders and history.'}</small>
+    </>}
+    {mode!=='link' && record.email&&!record.pendingManager&&<p className="svc-error">Saving will revoke the current manager’s access.</p>}
     {kind==='medicine'&&<>
       <label>Pharmacy licence reference<input name="licence" maxLength={80} defaultValue={record.licence} required/></label>
       <label className="svc-check"><input name="verified" type="checkbox" required/>I verified the licence and the pharmacy’s authority to dispense medicines.</label>
@@ -162,7 +209,8 @@ export function BusinessDesk({kind,feed,merchant=false}) {
     {!merchant&&<div className="svc-row"><span>Businesses · {stores.length}</span><button className="svc-btn" disabled={!feed.data||feed.busy} onClick={create}><Plus size={16}/>Add business</button></div>}
     <FeedStatus feed={feed}/>
     {selected&&!store&&stores.length>0&&<button className="svc-alt" onClick={()=>{select('');change('Active')}}>View available businesses</button>}
-    {feed.data&&!store&&!newBusiness&&<p className="svc-info">{merchant?'No businesses linked. Ask the fleet admin to add your Roam rider email to your business.':'Add a business to start. You can manage it yourself or give access to a registered rider account.'}</p>}
+    {merchant&&feed.data?.pendingApproval&&<p className="svc-info" role="status"><strong>Waiting for admin approval</strong>Your Roam account is registered. Contact the fleet admin to confirm your identity. The business will appear here after approval.</p>}
+    {feed.data&&!store&&!newBusiness&&!feed.data.pendingApproval&&<p className="svc-info">{merchant?'Your Roam account is ready. Ask the fleet admin to link your account email to your business.':'Add a business to start. You can manage it yourself or give access to a registered rider account.'}</p>}
     {newBusiness?<BusinessEditor kind={kind} record={editing} feed={feed} close={()=>{select('');edit(null);setTab('Active')}}/>:store&&<>
       <label>Business<select value={store.id} disabled={feed.busy} onChange={e=>{change('Active');select(e.target.value)}}>
         {stores.map(s=><option key={s.id} value={s.id}>{s.name} · {businessNames[s.kind]} · {s.enabled?'Open':'Closed'}</option>)}
@@ -170,9 +218,10 @@ export function BusinessDesk({kind,feed,merchant=false}) {
       <div className="svc-info">
         <strong>{store.name} · {store.enabled?'Open':'Closed'}</strong>
         <span>{store.address} · {store.phone}</span>
-        {!merchant&&<small>{store.email?'Manager · '+store.email:'Managed by admin'}</small>}
+        {!merchant&&<small>{store.pendingManager?'Merchant access pending':store.email?'Manager · '+store.email:'Managed by admin'}</small>}
         <div className="svc-row"><span>{current.length} active · {history.length} past</span><b>{amount(history.filter(o=>['delivered','completed'].includes(o.status)).reduce((a,o)=>a+o.total,0))} fulfilled</b></div>
       </div>
+      {!merchant&&store.pendingManager&&tab==='Active'&&<PendingManager key={store.id+':'+store.revision+':'+store.pendingManager.id} store={store} feed={feed}/>}
       <div className="svc-tabs">{['Active','History',menu,...(!merchant?['Business']:[])].map(t=>
         <button key={t} disabled={feed.busy} aria-pressed={tab===t} onClick={()=>change(t)}>{t}</button>)}</div>
       {tab==='Business'?<BusinessEditor key={store.id+store.revision} kind={kind} record={store} feed={feed} close={()=>{edit(null);setTab('Active')}}/>:

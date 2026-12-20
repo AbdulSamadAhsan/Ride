@@ -147,7 +147,7 @@ function Browse({kind,feed,guest,signIn,sent}) {
   </>
 }
 
-export function Marketplace({kind,account,close,signIn,history}) {
+export function Marketplace({kind,account,close,signIn,register,history}) {
   const merchant=kind==='merchant'
   const [past,show]=useState(!!history&&!merchant)
   const top=useRef(null)
@@ -156,7 +156,15 @@ export function Marketplace({kind,account,close,signIn,history}) {
   const historyName=deliveryKind(kind)?'My orders':'My bookings'
   return <Modal title={serviceNames[kind]} close={close}>
     <section className="svc marketplace" ref={top}>
-      {merchant?!account?<><p>Sign in with the rider account your fleet admin linked to your business.</p><button className="svc-btn" onClick={signIn}>Merchant sign in</button></>:
+      {merchant?!account?<>
+        <div className="svc-info">
+          <strong>New to Roam?</strong>
+          <p>Register using the email your fleet admin entered for your business. The admin must approve access before you can manage orders.</p>
+          <button className="svc-btn" onClick={register}>Register as merchant</button>
+        </div>
+        <p>Already have a Roam rider account? Use the same email and password.</p>
+        <button className="svc-alt" onClick={signIn}>Merchant sign in</button>
+      </>:
         <BusinessDesk feed={feed} merchant/>:<>
         <div className="svc-row">
           <div className="svc-tabs">{['Browse',historyName].map((label,i)=><button key={label} disabled={feed.busy} aria-pressed={past===!!i} onClick={()=>{feed.clear();show(!!i)}}>{label}</button>)}</div>

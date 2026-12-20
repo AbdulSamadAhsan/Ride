@@ -318,3 +318,58 @@ for(const kind of ['hotel','flight','home'])test(kind+' fixed offers, inventory,
   await admin('manageService',{...confirmation,id:request.id,revision:3,verified:true,reference:'PK-234'})
   assert.equal((await customer('riderServices')).orders[0].reference,'PK-234')
 })
+
+test('a new merchant can register after business creation but only owner approval grants order access',async()=>{
+  const {api,customer,admin,rider,state}=await fixture('food')
+  const store={id:id(),revision:0,enabled:true,...contact,name:'River Kitchen',email:'  NEWMANAGER@example.test ',fee:5000,invite:true}
+  for(const email of ['','wrong','admin@example.test'])await admin('saveBusiness',{...store,email},400)
+  const saved=await admin('saveBusiness',store)
+  assert.equal(saved.stores[0].pendingManager.status,'waiting')
+  assert.equal(saved.stores[0].email,'newmanager@example.test')
+  const request={id:store.id,revision:1,candidateId:'does-not-exist',verified:true}
+  await admin('approveMerchant',request,409)
+  const listing={businessId:store.id,id:id(),name:'Biryani',unit:'Plate',category:'Meals',price:10000,stock:5,enabled:true,revision:0}
+  await admin('saveMarketItem',listing)
+  await customer('orderService',{...contact,id:id(),businessId:store.id,shopRevision:1,
+    items:[{id:listing.id,quantity:1,revision:1}],total:15000})
+  const merchant=await rider('newmanager')
+  const desk=()=>merchant('merchantServices',{kind:'merchant'})
+  const waiting=await desk()
+  assert.equal(waiting.pendingApproval,true)
+  assert.deepEqual(waiting.stores,[])
+  assert.deepEqual(waiting.orders,[])
+  assert.equal((await customer('merchantServices',{kind:'merchant'})).pendingApproval,undefined)
+  await merchant('merchantItem',{...listing,revision:2},403)
+  const {pendingManager}= (await admin('adminServices')).stores[0]
+  assert.equal(pendingManager.status,'registered')
+  assert.equal(pendingManager.name,'newmanager')
+  const approval={...request,candidateId:pendingManager.id}
+  for(const view of [await post(api,{action:'serviceCatalog',kind:'food'}),await customer('riderServices'),waiting])
+    assert.doesNotMatch(JSON.stringify(view),/pendingManager|newmanager|candidateId|merchantEmail/i)
+  await admin('approveMerchant',{...approval,verified:false},400)
+  await admin('approveMerchant',{...approval,kind:'medicine'},409)
+  await admin('approveMerchant',request,409)
+  await merchant('approveMerchant',approval,401)
+  assert.equal((await desk()).orders.length,0)
+  await admin('approveMerchant',approval)
+  await admin('approveMerchant',approval,409)
+  assert.equal((await desk()).orders.length,1)
+  await admin('saveBusiness',{...store,invite:false,email:'',revision:2})
+  assert.equal((await desk()).orders.length,0)
+  assert.equal(state().office.serviceOrders.length,1)
+})
+
+test('changing or cancelling a pending registration invalidates an earlier approval',async()=>{
+  const {admin,rider}=await fixture('hotel')
+  const person=await rider('first')
+  const store={id:id(),revision:0,enabled:true,...contact,name:'City Hotel',email:'first@example.test',invite:true}
+  const saved=await admin('saveBusiness',store)
+  const request={id:store.id,revision:1,candidateId:saved.stores[0].pendingManager.id,verified:true}
+  await admin('saveBusiness',{...store,revision:1,email:'second@example.test'})
+  await admin('approveMerchant',request,409)
+  await admin('saveBusiness',{...store,invite:false,revision:2,email:''})
+  await admin('approveMerchant',{...request,revision:3},409)
+  const {stores,pendingApproval}=await person('merchantServices',{kind:'merchant'})
+  assert.equal(stores.length,0)
+  assert.equal(pendingApproval,undefined)
+})

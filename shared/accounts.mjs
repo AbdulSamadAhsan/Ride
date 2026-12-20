@@ -642,16 +642,25 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
     if (!auth) return expired()
     if(auth.busDriver)return {staffRole:'busDriver',owner:auth.busDriver.owner,driver:auth.busDriver.driver,sessionHash:auth.hash}
     if(auth.staffRole)return {staffRole:auth.staffRole,staffId:auth.staffId}
-    if(role==='admin' && body.action==='saveBusiness') {
-      const email=normalizeEmail(body.email)
-      const member=email && data.riders.find(u=>u.email===email)
-      return member && !isSuspended(member,now()) ? {merchantProfile:member.profile} : {}
+    // Look up only business contacts in an owner-authorized request. A
+    // pending email is never itself a grant of access to a shop.
+    if(role==='admin' && ['saveBusiness','approveMerchant','adminServices','saveMarketItem','manageService'].includes(body.action)) {
+      return {merchantCandidate(value) {
+        const email=normalizeEmail(value)
+        if(!email)return {status:'invalid'}
+        if(email===admin)return {status:'reserved'}
+        const member=data.riders.find(u=>u.email===email)
+        if(!member)return {status:'waiting'}
+        if(isSuspended(member,now()))return {status:'suspended'}
+        return {status:'registered',id:fleetId('rider',member),name:member.name,profile:member.profile}
+      }}
     }
     if(role==='admin' && body.action==='adminLiveBuses')return {canTrackBus:busVisibility(data)}
     if(role==='admin' && body.action==='adminOverview')return {pendingDocuments:pendingDocuments(data),accountActivity:data.audit}
     const restriction=isSuspended(auth.user,now()) ? {suspended:true} : {}
     if(role==='rider') {
       const rider={...restriction,owner:auth.user.owner,profile:auth.user.profile,name:auth.user.name}
+      if(body.action==='merchantServices')rider.merchantEmail=auth.user.email
       if(body.action==='busTickets' && !rider.suspended)rider.canTrackBus=busVisibility(data)
       if(body.action==='status')rider.offerDrivers=()=>dispatchDirectory(data,now())
       return rider

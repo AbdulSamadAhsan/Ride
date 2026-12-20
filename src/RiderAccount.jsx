@@ -8,7 +8,7 @@ import { GenderSelect } from './GenderSelect.jsx'
 import { Modal } from './Shared.jsx'
 import { currentRider, hasGuestHistory, registerRider, signInRider, signOutRider } from './rider-session.js'
 
-export function RiderAccount({initialMode,profile,active,close,edit,viewRide}) {
+export function RiderAccount({merchant=false,initialMode,profile,active,close,edit,viewRide}) {
   const account=currentRider()
   const [register,setRegister]=useState(initialMode==='register')
   const [hasHistory]=useState(()=>!account && hasGuestHistory())
@@ -53,7 +53,7 @@ export function RiderAccount({initialMode,profile,active,close,edit,viewRide}) {
     finally {setBusy(false)}
   }
 
-  return <Modal title="Rider account" close={()=>{if (!busy) close()}}>
+  return <Modal title={merchant?(register?'Merchant registration':'Merchant sign in'):'Rider account'} close={()=>{if (!busy) close()}}>
     {account ? <div className="ra-details">
       <div className="ra-identity">
         <Avatar name={profile.name} photo={profile.photo} size={48}/>
@@ -74,6 +74,7 @@ export function RiderAccount({initialMode,profile,active,close,edit,viewRide}) {
         <button type="button" aria-pressed={register} disabled={busy} onClick={()=>mode(true)}>{tr('Register')}</button>
       </div>
       <form className="ra-form" aria-busy={busy} onSubmit={submit} onChange={()=>setError('')}>
+        {merchant&&<p>Use the email on file with the fleet admin. The same Roam account works for rides and merchant access.</p>}
         <p>{tr('You’ll stay signed in on this browser. Sign out if you’re using a shared device.')}</p>
         <label>{tr('Email address')}
           <span className="ra-field"><Mail size={18} aria-hidden/>
