@@ -14,9 +14,11 @@ const bookingActions={
 const operations={
   ...bookingActions,
   adminServices:['kind'],
+  saveBusiness:['kind','id','revision','name','address','phone','email','fee','enabled','licence','verified'],
+  saveMarketItem:['kind','businessId','id','revision','name','unit','category','price','stock','enabled','prescription','origin','destination','at'],
   saveGroceryShop:['kind','revision','fee','address','enabled'],
   saveGroceryProduct:['kind','revision','id','price','stock','unit','name','category','enabled'],
-  manageService:['kind','revision','id','step','driverId','reason','amount','provider','vehicle','contact','details'],
+  manageService:['kind','revision','id','step','driverId','reason','amount','provider','vehicle','contact','details','reference','verified','pharmacist'],
   deleteBus:['id','revision'],deleteBusTrip:['id','scope','expected'],
   reassignBusDriver:['id','revision','expectedStatus','stopIndex','expectedTicketCount','expectedBoardedCount','driverId'],
   reviewPassengerReport:['id','decision','resolution'],setGuestBlock:['id','blocked','reason'],

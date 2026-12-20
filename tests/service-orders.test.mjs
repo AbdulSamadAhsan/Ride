@@ -220,3 +220,101 @@ test('concurrent acceptances keep both jobs and returning a delivery leaves the 
   assert.equal((await f.order()).status,'ready')
   assert.equal((await f.list()).ride.status,'accepted')
 })
+
+async function market(kind) {
+  const f=await fixture(kind)
+  const merchant=await f.rider('Nida')
+  const store={id:id(),revision:0,enabled:true,...contact,name:'City centre',email:'nida@example.test',fee:5000,licence:'ABC-5',verified:true}
+  await f.admin('saveBusiness',{...store,email:'unknown@example.test'},400)
+  await f.admin('saveBusiness',store)
+  const item={businessId:store.id,id:id(),name:'Option A',unit:'Standard',category:kind==='home'?'Plumbing':'Main',stock:2,
+    price:10000,enabled:true,revision:0,prescription:true,origin:'Karachi',destination:'Lahore',at:now()+86400000}
+  const order={id:id(),businessId:store.id,shopRevision:1,...contact}
+  await f.customer('merchantItem',item,403)
+  await merchant('merchantItem',item)
+  return {...f,merchant,store,item,order}
+}
+
+test('restaurant access is scoped and revocable, meal preparation precedes driver assignment',async()=>{
+  const {api,admin,customer,merchant,store,item,order}=await market('food')
+  const publicView=await post(api,{action:'serviceCatalog',kind:'food'})
+  assert.doesNotMatch(JSON.stringify(publicView),/nida|manager|licence|profile/i)
+  const body={...order,items:[{id:item.id,revision:1,quantity:2}],total:25000}
+  await customer('orderService',{...body,total:1},409)
+  await customer('orderService',body)
+  await customer('orderService',body)
+  assert.equal((await merchant('merchantServices',{kind:'merchant'})).orders.length,1)
+  await customer('orderService',{...body,id:id()},409)
+  const op={id:order.id,revision:1,step:'prepare'}
+  await customer('merchantStep',op,403)
+  await admin('manageService',{...op,step:'assign'},409)
+  await merchant('merchantStep',op)
+  await customer('riderServiceStep',{...op,revision:2,step:'cancel'},409)
+  await admin('saveBusiness',{...store,revision:1,email:''})
+  assert.equal((await merchant('merchantServices',{kind:'merchant'})).orders.length,0)
+  await merchant('merchantStep',{...op,step:'pack',revision:2},403)
+  const {orders}=await admin('manageService',{...op,revision:2,step:'pack'})
+  assert.equal(orders[0].status,'ready')
+  assert.equal(orders[0].total,25000)
+})
+
+test('prescriptions need reviewed approval, stay hidden from couriers and collect exact cash',async()=>{
+  const {api,admin,customer,merchant,store,item,order}=await market('medicine')
+  await admin('saveBusiness',{...store,revision:1,verified:false},400)
+  const {key,token}=await post(api,{action:'registerDriver',driver:{name:'Amir',car:'Silver sedan',plate:'TEST-456',vehicle:0},
+    email:'amir@example.test',password:id(),cnic:'12345-1234567-1'})
+  const orderId=order.id
+  const body={...order,items:[{id:item.id,revision:1,quantity:1}],total:15000}
+  await customer('orderService',body,400)
+  await customer('orderService',{...body,consent:true})
+  const op={id:orderId,revision:1,step:'pack'}
+  await admin('manageService',{...op,step:'assign'},409)
+  await merchant('merchantStep',op,400)
+  await merchant('merchantStep',{...op,verified:true,pharmacist:'Nida'})
+  const {orders:[{drivers}]}=await admin('adminServices')
+  await admin('manageService',{...op,step:'assign',driverId:drivers[0].id,revision:2})
+  const drive=(step,revision,extra={},s)=>post(api,{action:'deliveryStep',kind:'medicine',token,key,id:orderId,step,revision,...extra},s)
+  const {orders}=await post(api,{action:'driverDeliveries',kind:'grocery',token,key})
+  assert.equal(orders[0].kind,'medicine')
+  assert.equal(orders[0].phone,undefined)
+  assert.doesNotMatch(JSON.stringify(await drive('accept',3)),/Option A|prescription|pharmacist|reviewedAt/)
+  await drive('pickup',4)
+  await drive('deliver',5,{cash:5},400)
+  await drive('deliver',5,{cash:15000})
+  const next=id()
+  await customer('orderService',{...order,id:next,list:'Private request',consent:true})
+  await merchant('merchantStep',{id:next,revision:1,step:'quote',amount:30000,details:'Sealed order'})
+  await customer('riderServiceStep',{id:next,revision:2,step:'approve',total:35000})
+  await admin('manageService',{id:next,revision:3,step:'assign',driverId:drivers[0].id},409)
+  await admin('saveMarketItem',{...item,revision:2,prescription:false})
+  const otc=await customer('orderService',{...body,id:id(),items:[{id:item.id,revision:3,quantity:1}]})
+  assert.equal(otc.orders[0].prescription,undefined)
+  await merchant('merchantStep',{...op,id:otc.orders[0].id})
+})
+
+for(const kind of ['hotel','flight','home'])test(kind+' fixed offers, inventory, provider confirmation and quote approval',async()=>{
+  const {customer,admin,merchant,order,item}=await market(kind)
+  const fixed={...order,productId:item.id,listing:1,guests:2,rooms:2,checkIn:'2026-12-20',checkOut:'2026-12-22',
+    passengers:2,trade:'Plumbing',at:now()+3600000,total:kind==='hotel'?40000:kind==='flight'?20000:10000}
+  await customer('orderService',{...fixed,total:1},409)
+  const {orders:[submitted]}=await customer('orderService',fixed)
+  assert.equal(submitted.status,'ready')
+  if(kind==='flight')await merchant('merchantItem',{...item,revision:2,at:item.at+60000},409)
+  if(kind==='home')await customer('orderService',{...fixed,id:id(),trade:'Painting'},400)
+  if(kind!=='home')await customer('orderService',{...fixed,id:id()},409)
+  const confirmation={id:order.id,revision:1,step:'confirm',provider:'Company',contact:contact.phone,reference:'PK-123'}
+  await merchant('merchantStep',confirmation,400)
+  await merchant('merchantStep',{...confirmation,verified:true})
+  await admin('manageService',{id:order.id,revision:2,step:'complete'},409)
+  const result=await customer('riderServiceStep',{id:order.id,revision:2,step:'cancel'})
+  assert.equal(result.orders[0].status,'cancellation')
+  await admin('manageService',{id:order.id,revision:3,step:'decline',verified:true,reason:'Provider cancelled'})
+  await customer('orderService',{...fixed,id:id()})
+  const request={...fixed,id:id(),productId:undefined,origin:'Lahore',destination:'Karachi',notes:'Please quote'}
+  await customer('orderService',request)
+  await admin('manageService',{id:request.id,step:'quote',revision:1,amount:55000,details:'All fees included'})
+  await customer('riderServiceStep',{id:request.id,step:'approve',revision:2,total:1},409)
+  await customer('riderServiceStep',{id:request.id,step:'approve',revision:2,total:55000})
+  await admin('manageService',{...confirmation,id:request.id,revision:3,verified:true,reference:'PK-234'})
+  assert.equal((await customer('riderServices')).orders[0].reference,'PK-234')
+})

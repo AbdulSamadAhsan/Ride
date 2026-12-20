@@ -642,6 +642,11 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
     if (!auth) return expired()
     if(auth.busDriver)return {staffRole:'busDriver',owner:auth.busDriver.owner,driver:auth.busDriver.driver,sessionHash:auth.hash}
     if(auth.staffRole)return {staffRole:auth.staffRole,staffId:auth.staffId}
+    if(role==='admin' && body.action==='saveBusiness') {
+      const email=normalizeEmail(body.email)
+      const member=email && data.riders.find(u=>u.email===email)
+      return member && !isSuspended(member,now()) ? {merchantProfile:member.profile} : {}
+    }
     if(role==='admin' && body.action==='adminLiveBuses')return {canTrackBus:busVisibility(data)}
     if(role==='admin' && body.action==='adminOverview')return {pendingDocuments:pendingDocuments(data),accountActivity:data.audit}
     const restriction=isSuspended(auth.user,now()) ? {suspended:true} : {}

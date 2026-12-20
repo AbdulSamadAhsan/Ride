@@ -21,6 +21,8 @@ import { FollowTrip } from './FollowTrip.jsx'
 import { Office } from './Office.jsx'
 import { Emergency } from './Emergency.jsx'
 import { canShareTrip, ShareTripButton } from './TripSafety.jsx'
+import { Marketplace } from './Marketplace.jsx'
+import {marketKinds} from '../shared/market-kinds.mjs'
 import { RiderServices,ServiceLinks } from './RoamServices.jsx'
 import { BookingKind,bookingHint } from './BookingKind.jsx'
 import {checkoutDraft,receiptBooking,retryBooking} from './booking-retry.mjs'
@@ -80,7 +82,12 @@ function App({busReturn,serviceReturn}) {
   const [rider, setRider] = useState(loadRider)
   const account=currentRider()
   const [accountMode,setAccountMode]=useState(null)
-  const [service,setService]=useState(()=>account?serviceReturn.current:null)
+  const [service,setService]=useState(()=>{
+    if(account&&serviceReturn.current)return serviceReturn.current
+    const kind=location.hash.slice(1)
+    return [...marketKinds,'merchant'].includes(kind)?{kind}:null
+  })
+  const ServicePanel=service&&['grocery','ambulance'].includes(service.kind)?RiderServices:Marketplace
   useEffect(()=>{serviceReturn.current=null},[serviceReturn])
   useEffect(()=>{if(driverMode)setService(null)},[driverMode])
   const [bus,setBus]=useState(()=>busReturn.current && account && !readToken()?'resume':null)
@@ -665,7 +672,7 @@ function App({busReturn,serviceReturn}) {
         }}/>
       </RideLibrary>
     </Modal>}
-    {service&&<RiderServices {...service} account={account} close={()=>setService(null)}
+    {service&&<ServicePanel key={service.kind} {...service} account={account} close={()=>setService(null)}
       signIn={()=>{serviceReturn.current=service;openAccount('signin')}}/>}
     {bus && <Modal title="Roam Bus" close={()=>setBus(null)}>
       <BusBooking account={account} initialTickets={bus==='tickets'} resumeSignin={bus==='resume'}

@@ -1,55 +1,67 @@
 import {useRef,useState} from 'react'
-import {Ambulance,ArrowRight,Minus,Phone,Plus,ShoppingBasket,Truck} from 'lucide-react'
+import {Ambulance,ArrowRight,Utensils,Cross,Hotel,Plane,Wrench,Store,Minus,Phone,Plus,ShoppingBasket,Truck} from 'lucide-react'
 import {pickupFields,pickupTimestamp} from '../shared/pakistan-time.mjs'
 import {newToken,dispatch} from './dispatch.js'
 import {Modal} from './Shared.jsx'
 import {amount,OrderCard,FeedStatus,RefreshOrders,useOrders,finished} from './OrderCards.jsx'
+import {deliveryKind,reservationKind} from '../shared/market-kinds.mjs'
 import './roam-services.css'
 
 const ref=()=>newToken().slice(0,32)
 export function ServiceLinks({open}) {
   return <div className="service-links">
     <button type="button" onClick={()=>open('grocery')} aria-haspopup="dialog"><ShoppingBasket size={19}/>Groceries</button>
+    <button type="button" onClick={()=>open('food')} aria-haspopup="dialog"><Utensils size={19}/>Food</button>
+    <button type="button" onClick={()=>open('medicine')} aria-haspopup="dialog"><Cross size={19}/>Medicine</button>
     <button type="button" onClick={()=>open('ambulance')} aria-haspopup="dialog"><Ambulance size={20}/>Ambulance</button>
+    <button type="button" onClick={()=>open('hotel')} aria-haspopup="dialog"><Hotel size={19}/>Hotels</button>
+    <button type="button" onClick={()=>open('flight')} aria-haspopup="dialog"><Plane size={19}/>Flights</button>
+    <button type="button" onClick={()=>open('home')} aria-haspopup="dialog"><Wrench size={19}/>Home repair</button>
+    <button type="button" onClick={()=>open('merchant')} aria-haspopup="dialog"><Store size={19}/>Merchants</button>
   </div>
 }
 
-function History({feed,kind}) {
+export function History({feed,kind}) {
   const [cancel,setCancel]=useState('')
   const step=(o,step)=>feed.run({action:'riderServiceStep',step,id:o.id,revision:o.revision,total:o.total},
-    step==='cancel'?'Request cancelled.':'Quote accepted. Waiting for assignment.')
-  if(!feed.data?.orders?.length)return feed.data&&<p className="svc-info">No {kind==='grocery'?'orders':'bookings'} yet.</p>
+    step==='cancel'?(reservationKind(kind)&&o.status==='confirmed'?'Cancellation requested. Wait for provider confirmation.':'Request cancelled.'):'Quote accepted. Waiting for confirmation.')
+  if(!feed.data?.orders?.length)return feed.data&&<p className="svc-info">No {deliveryKind(kind)?'orders':'bookings'} yet.</p>
   return feed.data.orders.map(o=>{
-    const late=o.pickupAt<=feed.data.now && ['requested','quoted','ready'].includes(o.status)
+    const late=(o.pickupAt??o.at)<=feed.data.now && ['requested','quoted','ready'].includes(o.status)
     return <OrderCard key={o.id} o={o}>
-      {late?<p className="svc-error">Pickup time passed without confirmation. Cancel and request another time.</p>:
+      {late?<p className="svc-error">Scheduled time passed without confirmation. Cancel and request another time.</p>:
         o.status==='quoted'?<button className="svc-btn" disabled={feed.busy} onClick={()=>step(o,'approve')}>Accept quote · {amount(o.total)}</button>:
         kind==='ambulance'&&['requested','ready'].includes(o.status)?<p>This request is pending. No ambulance is confirmed.</p>:null}
-      {['requested','quoted','ready','assigned','confirmed'].includes(o.status)&&
+      {reservationKind(kind)&&!finished(o)&&!o.reference&&<p>Awaiting provider confirmation. No reservation has been issued yet.</p>}
+      {o.status==='cancellation'&&<p>Your booking remains in place until the provider confirms cancellation.</p>}
+      {['requested','quoted','ready','assigned','confirmed','pending'].includes(o.status)&&
+        !(kind==='food'&&['ready','assigned'].includes(o.status))&&
         (cancel===o.id?<div className="svc-actions">
           <button className="svc-danger" disabled={feed.busy} onClick={()=>step(o,'cancel')}>Confirm cancellation</button>
           <button className="svc-alt" onClick={()=>setCancel('')}>Keep request</button>
-        </div>:<button className="svc-danger" onClick={()=>setCancel(o.id)}>Cancel request</button>)}
+        </div>:<button className="svc-danger" onClick={()=>setCancel(o.id)}>{reservationKind(kind)&&o.status==='confirmed'?'Request cancellation':'Cancel request'}</button>)}
     </OrderCard>
   })
 }
 
-function Shop({products,cart,setCart,guest}) {
+export function Shop({products,cart,setCart,guest,kind='grocery'}) {
   const [query,search]=useState('')
   const [category,filter]=useState('')
   const shown=products.filter(p=>(!category||category===p.category) && (p.name+' '+p.unit).toLowerCase().includes(query.trim().toLowerCase()))
+  const searchLabel=kind==='food'?'Search menu':kind==='medicine'?'Search medicines':'Search groceries'
+  if(kind!=='grocery'&&!products.length)return <p className="svc-info">No items available right now.</p>
   if(!products.length)return <p className="svc-info">No products listed yet. Send a custom shopping list to request a quote.</p>
   return <>
-    <input type="search" aria-label="Search groceries" placeholder="Search groceries" value={query} onChange={e=>search(e.target.value)}/>
+    <input type="search" aria-label={searchLabel} placeholder={searchLabel} value={query} onChange={e=>search(e.target.value)}/>
     <select aria-label="Product category" value={category} onChange={e=>filter(e.target.value)}>
       <option value="">All categories</option>
       {[...new Set(products.map(p=>p.category))].map(c=><option key={c}>{c}</option>)}
     </select>
-    {!shown.length&&<p>No matching groceries.</p>}
+    {!shown.length&&<p>No items match your search.</p>}
     {shown.map(p=>{
       const count=cart[p.id]??0
       return <div key={p.id} className="svc-product">
-        <div><small>{p.category}</small><h3>{p.name}</h3><span>{amount(p.price)} · {p.unit}</span></div>
+        <div><small>{p.category}{kind==='medicine'&&(p.prescription?' · Prescription required':' · Over the counter')}</small><h3>{p.name}</h3><span>{amount(p.price)} · {p.unit}</span></div>
         {!p.stock?<small>Sold out</small>:!guest&&<div className="svc-qty">
           {!!count&&<><button type="button" aria-label={'Remove one '+p.name} onClick={()=>setCart({...cart,[p.id]:count-1})}><Minus size={16}/></button><b>{count}</b></>}
           <button type="button" aria-label={'Add '+p.name} disabled={count>=Math.min(99,p.stock)} onClick={()=>setCart({...cart,[p.id]:count+1})}><Plus size={16}/></button>
@@ -148,16 +160,16 @@ export function RiderServices({kind,account,signIn,close,history}) {
 }
 
 function DeliveryList({auth,refresh,close,riding}) {
-  const feed=useOrders(body=>dispatch({...body,...auth,kind:'grocery'}),'driverDeliveries')
+  const feed=useOrders(body=>dispatch({kind:'grocery',...body,...auth}),'driverDeliveries')
   const [confirm,setConfirm]=useState('')
   async function step(o,step) {
-    if(await feed.run({action:'deliveryStep',id:o.id,revision:o.revision,step,...(step==='deliver'&&{cash:o.total})},
+    if(await feed.run({action:'deliveryStep',kind:o.kind,id:o.id,revision:o.revision,step,...(step==='deliver'&&{cash:o.total})},
       step==='deliver'?'Delivery and cash collection recorded.':'Delivery updated.')) {
       setConfirm('')
       refresh()
     }
   }
-  return <Modal title="Grocery deliveries" close={close}>
+  return <Modal title="Deliveries" close={close}>
     <div className="svc">
       <div className="svc-row"><strong>Assigned to you</strong><RefreshOrders feed={feed}/></div>
       {riding&&<p className="svc-info">Your ride stays active. Close this panel to return to the ride. Collect each payment separately.</p>}
@@ -166,10 +178,10 @@ function DeliveryList({auth,refresh,close,riding}) {
       {feed.data?.orders.map(o=><OrderCard key={o.id} o={o}>
         {!finished(o)&&<small>Collect the full total on delivery. Settle the cash with the fleet separately.</small>}
         {o.status==='assigned'&&<button className="svc-btn" disabled={feed.busy} onClick={()=>step(o,'accept')}>Accept delivery</button>}
-        {o.status==='collecting'&&<button className="svc-btn" disabled={feed.busy} onClick={()=>step(o,'pickup')}>Groceries picked up</button>}
+        {o.status==='collecting'&&<button className="svc-btn" disabled={feed.busy} onClick={()=>step(o,'pickup')}>{o.kind==='grocery'?'Groceries picked up':'Order picked up'}</button>}
         {['assigned','collecting'].includes(o.status)&&<button className="svc-alt" disabled={feed.busy} onClick={()=>step(o,'pass')}>Return to dispatcher</button>}
         {o.status==='delivering'&&<>
-          <label className="svc-check"><input type="checkbox" checked={confirm===o.id} onChange={e=>setConfirm(e.target.checked?o.id:'')}/>I handed over the groceries and collected {amount(o.total)} in cash.</label>
+          <label className="svc-check"><input type="checkbox" checked={confirm===o.id} onChange={e=>setConfirm(e.target.checked?o.id:'')}/>I handed over the order and collected {amount(o.total)} in cash.</label>
           <button className="svc-btn" disabled={feed.busy||confirm!==o.id} onClick={()=>step(o,'deliver')}>Complete delivery</button>
         </>}
       </OrderCard>)}
@@ -179,7 +191,7 @@ function DeliveryList({auth,refresh,close,riding}) {
 export function Deliveries({auth,refresh,status,riding}) {
   const [open,setOpen]=useState(false)
   return <>
-    <button className="svc-delivery" onClick={()=>setOpen(true)} aria-haspopup="dialog"><Truck size={19}/> Grocery deliveries {status&&<b>{status}</b>}<ArrowRight size={16}/></button>
+    <button className="svc-delivery" onClick={()=>setOpen(true)} aria-haspopup="dialog"><Truck size={19}/> Deliveries · Grocery, food & pharmacy {status&&<b>{status}</b>}<ArrowRight size={16}/></button>
     {open&&<DeliveryList auth={auth} riding={riding} refresh={refresh} close={()=>setOpen(false)}/>}
   </>
 }

@@ -8,7 +8,7 @@ await cp('api', 'dist/api', {recursive:true,dereference:true})
 await mkdir('dist/api/_lib',{recursive:true})
 // Default new modules to server-only. Keep the public import graph explicit.
 const shared=new Set(['programs','totals','help','customer','arrival','funds','rules','region','phone','pakistan-time',
-  'catalog','landmarks','waiting','change-recipient','fare','airport','airport-centers'])
+  'catalog','market-kinds','landmarks','waiting','change-recipient','fare','airport','airport-centers'])
 for (const file of await readdir('shared')) {
   if (!file.endsWith('.mjs')) continue
   if (shared.has(file.slice(0,-4))) {

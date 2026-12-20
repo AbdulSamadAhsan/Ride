@@ -1,5 +1,7 @@
 // Service requests share the conditional dispatch write with ride and bus
 // assignments. Only owner-controlled prices and stock are authoritative.
+import {deliveryKind,marketKinds,reservationKind} from './market-kinds.mjs'
+import {businessFor,businessView,managedBy,marketOrder,saveBusiness,saveListing,releaseMarketStock,confirmBooking} from './market.mjs'
 import {audit} from './audit.mjs'
 import {phoneInput} from './phone.mjs'
 import {riderBookingError,changingDriver} from './fleet-guard.mjs'
@@ -8,11 +10,12 @@ import {duesPaused} from './dues.mjs'
 import {isDriverBlocked} from './driver-safety.mjs'
 import {onBusDuty} from './live-dispatch.mjs'
 
-const admin=['adminServices','saveGroceryShop','saveGroceryProduct','manageService']
+const merchants=['merchantServices','merchantStep','merchantItem']
+const admin=['saveBusiness','saveMarketItem','adminServices','saveGroceryShop','saveGroceryProduct','manageService']
 const driver=['driverDeliveries','deliveryStep']
-const reads=['serviceCatalog','riderServices','adminServices','driverDeliveries']
-export const serviceActions=[...admin,...driver,'serviceCatalog','riderServices','orderService','riderServiceStep']
-const kinds=['grocery','ambulance']
+const reads=['merchantServices','serviceCatalog','riderServices','adminServices','driverDeliveries']
+export const serviceActions=[...merchants,...admin,...driver,'serviceCatalog','riderServices','orderService','riderServiceStep']
+const kinds=['grocery','ambulance',...marketKinds]
 const terminal=o=>['cancelled','declined','completed','delivered','returned'].includes(o.status)
 const integer=(n,min=0,max=100000000)=>Number.isSafeInteger(n)&&n>=min&&n<=max
 const validId=s=>typeof s==='string' && /^[a-f0-9]{32}$/.test(s)
@@ -37,15 +40,19 @@ function catalog(office) {
 }
 function view(snapshot,role,identity,time,kind,drivers) {
   const office=snapshot.office??{}
-  if(role==='public')return catalog(office)
+  const market=marketKinds.includes(kind)||role==='merchant'
+  const stores=market && role!=='driver' ? businessView(office,role,kind,identity,time) : []
+  if(role==='public')return market?{stores,now:time}:catalog(office)
   const orders=[]
-  const riding=role==='admin' && kind==='grocery'
+  const riding=role==='admin' && deliveryKind(kind)
     ? new Set(snapshot.rides.filter(r=>r.driverHash && isLiveRide(r,time)).map(r=>r.driverHash)) : null
   for(const o of requests(office)) {
-    if(o.kind!==kind || (role==='rider' && o.profile!==identity.profile) ||
+    if(role==='merchant' ? !stores.some(s=>s.id===o.businessId) :
+       role==='driver' ? !deliveryKind(o.kind) : o.kind!==kind)continue
+    if((role==='rider' && o.profile!==identity.profile) ||
       (role==='driver' && o.driverHash!==identity.owner))continue
     const {driverHash,profile,driverId,...data}=o
-    if(role==='admin' && kind==='grocery' && ['ready','assigned'].includes(o.status))
+    if(role==='admin' && deliveryKind(kind) && ['ready','assigned'].includes(o.status))
       data.drivers=drivers.filter(d=>!d.busOnly && !onBusDuty(snapshot,d.owner,d.plate) && !blocks(office,o,d.owner) && available(snapshot,d.owner,time,o))
         .map(({id,name,plate,owner})=>({id,name,plate,...(riding.has(owner)&&{onRide:true})}))
     if(role==='driver' && (o.status==='assigned'||terminal(o))) {
@@ -56,9 +63,17 @@ function view(snapshot,role,identity,time,kind,drivers) {
       delete data.details
       delete data.items
     }
+    if(role==='driver' && o.kind==='medicine'){
+      for(const field of ['items','list','pharmacist','reviewedAt','prescription','details','reason'])delete data[field]
+    }
     if(role==='rider')delete data.store
+    if(role==='merchant' && deliveryKind(o.kind)){
+      delete data.address
+      if(!o.prescription || terminal(o))delete data.phone
+    }
     orders.push(data)
   }
+  if(market && role!=='driver')return {stores,orders,now:time}
   if(kind!=='grocery' || role==='driver')return {orders,now:time}
   return {orders,now:time,...(role==='admin'?{shop:shop(office),products:items(office)}:catalog(office))}
 }
@@ -87,10 +102,14 @@ function order(office,b,identity,time) {
   const prior=orders.find(o=>o.id===b.id)
   if(prior)return prior.profile===identity.profile && prior.kind===b.kind?{duplicate:true}:changed()
   const contact=phone(b.phone),address=clean(b.address,180,5)
-  if(!contact || !address)return reject('Enter a valid contact number and full address.')
+  if(!contact || (!reservationKind(b.kind) && !address))return reject('Enter a valid contact number and full address.')
   const o={id:b.id,kind:b.kind,profile:identity.profile,name:identity.name,phone:contact,address,
     createdAt:time,updatedAt:time,status:'requested',revision:1}
-  if(b.kind==='grocery') {
+  if(marketKinds.includes(b.kind)) {
+    delete o.address
+    const error=marketOrder(office,o,b,time)
+    if(error)return error
+  } else if(b.kind==='grocery') {
     const settings=shop(office)
     if(!settings.enabled || b.shopRevision!==settings.revision)return reject('Store settings changed. Refresh before ordering.',409)
     o.store=settings.address
@@ -130,6 +149,7 @@ function order(office,b,identity,time) {
   orders.unshift(o)
 }
 function restoreStock(office,o) {
+  if(o.businessId)return releaseMarketStock(office,o)
   for(const line of o.items??[]) {
     const p=items(office).find(p=>p.id===line.id)
     if(p){p.stock+=line.quantity;p.revision++}
@@ -143,68 +163,98 @@ function update(snapshot,role,identity,drivers,b,time) {
     return reject('Request unavailable.',404)
   if(terminal(o)||o.revision!==b.revision)return changed()
   const {step}=b
-  const grocery=o.kind==='grocery'
+  const delivery=deliveryKind(o.kind),booking=reservationKind(o.kind)
+  const operator=role==='admin'||role==='merchant'
+  if(role==='merchant' && !managedBy(businessFor(office,o.businessId),identity))return reject('Business unavailable.',403)
   const old=o.status
-  const beforePickup=['requested','quoted','ready','assigned','confirmed'].includes(old)
+  const beforePickup=['requested','quoted','ready','assigned','confirmed','pending','preparing','cancellation'].includes(old)
   const clearDriver=()=>{
     delete o.driverHash
     delete o.driverId
     delete o.courier
     delete o.plate
   }
-  if(role==='rider' && step==='cancel' && beforePickup) {
+  if(role==='rider' && step==='cancel' && booking && old==='confirmed') {
+    o.status='cancellation'
+  } else if(role==='rider' && step==='cancel' && beforePickup && !['preparing','cancellation'].includes(old) &&
+    !(o.kind==='food' && ['ready','assigned'].includes(old))) {
     restoreStock(office,o)
     o.status='cancelled'
     clearDriver()
-  } else if(role==='admin' && grocery && step==='returned' && old==='delivering') {
+  } else if(role==='admin' && delivery && step==='returned' && old==='delivering') {
     if(!clean(b.reason,180))return reject('Explain why this delivery was returned.')
     o.reason=clean(b.reason,180)
-    restoreStock(office,o)
+    // Returned meals and medicines must not go back into saleable inventory.
+    if(o.kind==='grocery')restoreStock(office,o)
     o.status='returned'
-  } else if(role==='admin' && step==='decline' && (beforePickup || old==='collecting')) {
+  } else if(operator && step==='decline' && (beforePickup || old==='collecting') &&
+      (role==='admin'||!['assigned','collecting'].includes(old))) {
+    if(booking && ['confirmed','cancellation'].includes(old) && b.verified!==true)return reject('Verify cancellation with the provider first.')
     o.reason=clean(b.reason,180)
     if(!o.reason)return reject('Provide the customer with a reason.')
-    restoreStock(office,o)
-    o.status='declined'
+    if(!(o.kind==='food' && ['preparing','ready','assigned','collecting'].includes(old)))restoreStock(office,o)
+    o.status=old==='cancellation'?'cancelled':'declined'
     clearDriver()
-  } else if(!grocery && o.pickupAt<=time && !['confirmed','transporting'].includes(old)) {
+  } else if(booking && operator && old==='cancellation' && step==='keep' && clean(b.reason,180)) {
+    o.reason=clean(b.reason,180)
+    o.status='confirmed'
+  } else if(booking && operator && old==='confirmed' && step==='complete') {
+    if(time<o.at)return reject('Wait until the scheduled service time.',409)
+    o.status='completed'
+  } else if(booking && o.at<=time) {
+    return reject('This date has passed. Close the request and choose another date.',409)
+  } else if(booking && operator && old==='ready' && step==='confirm') {
+    const error=confirmBooking(office,o,b,time)
+    if(error)return error
+  } else if(operator && o.kind==='food' && step==='prepare' && old==='pending') {
+    o.status='preparing'
+  } else if(operator && o.kind==='food' && step==='pack' && old==='preparing') {
+    o.status='ready'
+  } else if(operator && o.kind==='medicine' && step==='pack' && old==='pending') {
+    if(o.prescription) {
+      if(b.verified!==true || !clean(b.pharmacist,100,3))return reject('Record the pharmacist’s prescription check before dispatch.')
+      o.pharmacist=clean(b.pharmacist,100,3)
+      o.reviewedAt=time
+    }
+    o.status='ready'
+  } else if(o.kind==='ambulance' && o.pickupAt<=time && !['confirmed','transporting'].includes(old)) {
     return reject('This pickup time has passed. Close this request and arrange another time.',409)
-  } else if(role==='admin' && step==='quote' && old==='requested') {
+  } else if(operator && step==='quote' && old==='requested') {
     if(!integer(b.amount,1) || !clean(b.details,500))return reject('Add a valid price and describe what it includes.')
     o.details=clean(b.details,500)
     o.subtotal=b.amount
     o.total=b.amount+(o.fee??0)
     o.status='quoted'
   } else if(role==='rider' && step==='approve' && old==='quoted' && b.total===o.total) {
-    o.status='ready'
+    o.status=o.prescription?'pending':'ready'
     o.approvedAt=time
-  } else if(!grocery && role==='admin' && step==='confirm' && old==='ready') {
+  } else if(o.kind==='ambulance' && role==='admin' && step==='confirm' && old==='ready') {
     const provider=clean(b.provider),vehicle=clean(b.vehicle,60),contact=phone(b.contact)
     if(!provider || !contact || !vehicle)return reject('Enter the confirmed provider, contact number and vehicle details.')
     const duplicate=requests(office).some(t=>t!==o && t.status==='confirmed' &&
       t.pickupAt===o.pickupAt && t.vehicle.toLowerCase()===vehicle.toLowerCase())
     if(duplicate)return reject('This vehicle is already confirmed for that time.',409)
     Object.assign(o,{provider,contact,vehicle,status:'confirmed'})
-  } else if(!grocery && role==='admin' && step==='start' && old==='confirmed') {
+  } else if(o.kind==='ambulance' && role==='admin' && step==='start' && old==='confirmed') {
     o.status='transporting'
-  } else if(!grocery && role==='admin' && step==='complete' && old==='transporting') {
+  } else if(o.kind==='ambulance' && role==='admin' && step==='complete' && old==='transporting') {
     o.status='completed'
-  } else if(grocery && role==='admin' && step==='assign' && ['ready','assigned'].includes(old)) {
+  } else if(delivery && role==='admin' && step==='assign' && ['ready','assigned'].includes(old)) {
     const d=drivers.find(d=>d.id===b.driverId && !d.busOnly)
     if(!d || blocks(office,o,d.owner) || !available(snapshot,d.owner,time,o) || onBusDuty(snapshot,d.owner,d.plate))
       return reject('Choose an eligible driver who is free for delivery.',409)
     Object.assign(o,{driverHash:d.owner,driverId:d.id,courier:d.name,plate:d.plate,status:'assigned'})
-  } else if(grocery && ((role==='driver' && step==='pass') || (role==='admin' && step==='release')) &&
+  } else if(delivery && ((role==='driver' && step==='pass') || (role==='admin' && step==='release')) &&
     ['assigned','collecting'].includes(old)) {
     clearDriver()
     o.status='ready'
-  } else if(grocery && role==='driver' && step==='accept' && old==='assigned') {
+  } else if(delivery && role==='driver' && step==='accept' && old==='assigned') {
     if(!available(snapshot,identity.owner,time,o) || onBusDuty(snapshot,identity.owner,identity.driver.plate) ||
       blocks(office,o,identity.owner))return reject('Delivery unavailable. Check other deliveries, bus duty and account status.',409)
     Object.assign(o,{status:'collecting',plate:identity.driver.plate,courier:identity.driver.name})
-  } else if(grocery && role==='driver' && step==='pickup' && old==='collecting') {
+  } else if(delivery && role==='driver' && step==='pickup' && old==='collecting') {
     o.status='delivering'
-  } else if(grocery && role==='driver' && step==='deliver' && old==='delivering') {
+  } else if(delivery && role==='driver' && step==='deliver' && old==='delivering') {
     if(b.cash!==o.total)return reject('Confirm the exact cash total before completing this order.')
     o.cash=b.cash
     o.status='delivered'
@@ -215,42 +265,47 @@ function update(snapshot,role,identity,drivers,b,time) {
 
 export async function handleServices({body:b,request,accounts,read,write,now,fail,reply}) {
   const {action,kind}=b
-  const role=admin.includes(action)?'admin':driver.includes(action)?'driver':action==='serviceCatalog'?'public':'rider'
+  const role=admin.includes(action)?'admin':merchants.includes(action)?'merchant':driver.includes(action)?'driver':action==='serviceCatalog'?'public':'rider'
   const writing=!reads.includes(action)
-  if(!kinds.includes(kind) || (kind!=='grocery' && (role==='driver' || role==='public' || action.startsWith('saveGrocery'))))
+  if((action==='merchantServices'?kind!=='merchant':!kinds.includes(kind)) ||
+    (role==='driver'&&!deliveryKind(kind)) || (role==='public'&&kind==='ambulance') ||
+    (action.startsWith('saveGrocery') && kind!=='grocery') ||
+    (['merchantItem','merchantStep','saveMarketItem','saveBusiness'].includes(action)&&!marketKinds.includes(kind)))
     return fail('Choose a valid service.',400)
   for(let attempt=0;attempt<6;attempt++) {
     let identity,drivers=[]
     if(role!=='public') {
-      const auth=role==='rider'?{action,token:b.riderId,key:b.riderKey}:b
+      const auth=role==='rider'||role==='merchant'?{action,token:b.riderId,key:b.riderKey}:b
       if(!auth.key || (role!=='admin' && !auth.token))return fail('Sign in to continue.',401)
-      identity=await accounts.authorize(role,auth,request)
+      identity=await accounts.authorize(role==='merchant'?'rider':role,auth,request)
       if(identity instanceof Response)return identity
-      if(!identity || identity.staffRole || (role==='rider' && !identity.profile) ||
+      if(!identity || identity.staffRole || (['rider','merchant'].includes(role) && !identity.profile) ||
         (role==='driver' && (!identity.driver || identity.driver.busOnly)))return fail('Access denied.',403)
-      if(identity.suspended && (writing || role==='driver'))return fail('This account is suspended.',403)
+      if(identity.suspended && (writing || role==='driver' || role==='merchant'))return fail('This account is suspended.',403)
     }
     const snapshot=await read(writing,{action:'list'})
     const office=snapshot.office??={cases:[],payments:[]}
     const time=now()
-    if(role==='admin' && kind==='grocery') {
+    if(role==='admin' && deliveryKind(kind)) {
       drivers=await accounts.busDrivers(b,request)
       if(drivers instanceof Response)return drivers
     }
     const output=()=>view(snapshot,role,identity,time,kind,drivers)
     if(!writing)return reply(output())
-    if(role==='rider' && (action==='orderService'||b.step!=='cancel')) {
+    if(role==='merchant' || role==='rider' && (action==='orderService'||b.step!=='cancel')) {
       const error=await riderBookingError({snapshot,identity,body:b,request,accounts,time,fail})
       if(error)return error
     }
     if(role==='driver' && (changingDriver(snapshot,identity.owner,time)||!await accounts.busDriverActive(identity.owner)))
       return fail('This driver is unavailable.',409)
-    const result=action==='saveGroceryShop'?saveShop(office,b):
+    const result=action==='saveBusiness'?saveBusiness(office,b,identity):
+      ['saveMarketItem','merchantItem'].includes(action)?saveListing(office,b,identity,role==='merchant',time):
+      action==='saveGroceryShop'?saveShop(office,b):
       action==='saveGroceryProduct'?saveProduct(office,b):
       action==='orderService'?order(office,b,identity,time):update(snapshot,role,identity,drivers,b,time)
     if(result?.error)return fail(result.error,result.status)
     if(result?.duplicate)return reply(output())
-    if(role==='admin')audit(office,{action,id:b.id},time)
+    if(role==='admin'||role==='merchant')audit(office,{action,id:b.id},time,role==='merchant'?{staffRole:'merchant'}:undefined)
     if(await write(snapshot.rides,snapshot.version,snapshot))return reply(output())
   }
   return fail('Requests changed. Refresh and try again.',409)

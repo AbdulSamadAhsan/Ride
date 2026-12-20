@@ -1,3 +1,5 @@
+import {BusinessDesk} from '../../src/BusinessDesk.jsx'
+import {marketKinds} from '../../shared/market-kinds.mjs'
 import {useState} from 'react'
 import {Ambulance,ShoppingBasket,Plus} from 'lucide-react'
 import {OrderCard,amount,finished,useOrders,FeedStatus,RefreshOrders} from '../../src/OrderCards.jsx'
@@ -109,6 +111,7 @@ export function ServiceDesk({access,logout,kind}) {
     try{return await serviceRequest({...body,key:access,kind})}
     catch(e){if(e instanceof AccessError)logout();throw e}
   },'adminServices',tab==='Active')
+  if(marketKinds.includes(kind))return <BusinessDesk feed={feed} kind={kind}/>
   const grocery=kind==='grocery',Icon=grocery?ShoppingBasket:Ambulance
   const list=feed.data?.orders?.filter(o=>finished(o)===(tab==='History'))??[]
   return <section className="svc">

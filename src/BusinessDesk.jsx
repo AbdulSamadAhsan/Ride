@@ -1,0 +1,195 @@
+import {useState} from 'react'
+import {Plus,Store} from 'lucide-react'
+import {businessNames,trades,deliveryKind,reservationKind,serviceNames} from '../shared/market-kinds.mjs'
+import {pickupFields,pickupTimestamp} from '../shared/pakistan-time.mjs'
+import {OrderCard,FeedStatus,RefreshOrders,amount,finished,stamp} from './OrderCards.jsx'
+
+const fresh=()=>({id:crypto.randomUUID().replaceAll('-',''),revision:0,enabled:true})
+const cents=value=>Math.round(Number(value)*100)
+const listingName={food:'menu item',medicine:'medicine',hotel:'room type',flight:'flight',home:'service'}
+const stockName={food:'Portions available',medicine:'Packs in stock',hotel:'Rooms per night',flight:'Seats available',home:'Visits available'}
+const rateName={food:'Price',medicine:'Pack price',hotel:'Room per night',flight:'Fare per passenger',home:'Per visit'}
+function EditorActions({feed,close,label}) {
+  return <>
+    <div className="svc-actions">
+      <button className="svc-btn" disabled={feed.busy}>{label}</button>
+      <button className="svc-alt" type="button" disabled={feed.busy} onClick={close}>Cancel</button>
+    </div>
+    {feed.error&&<FeedStatus feed={feed}/>}
+  </>
+}
+
+function BusinessEditor({kind,record,feed,close}) {
+  async function submit(e) {
+    e.preventDefault()
+    const f=new FormData(e.currentTarget)
+    const body={...Object.fromEntries(f),action:'saveBusiness',kind,id:record.id,revision:record.revision,
+      enabled:f.has('enabled'),verified:f.has('verified'),fee:cents(f.get('fee'))}
+    if(await feed.run(body,'Business saved.'))close()
+  }
+  return <form className="svc-form" onSubmit={submit}>
+    <h3>{record.revision?'Edit':'New'} {businessNames[kind].toLowerCase()}</h3>
+    <div className="svc-split">
+      <label>Business name<input name="name" defaultValue={record.name} required maxLength={80}/></label>
+      <label>Business phone<input name="phone" type="tel" required defaultValue={record.phone} maxLength={25}/></label>
+      <label>{deliveryKind(kind)?'Pickup address':'Business address'}<input name="address" minLength={5} maxLength={180} defaultValue={record.address} required/></label>
+      {deliveryKind(kind)&&<label>Delivery fee (Rs)<input name="fee" min="0" max="100000" type="number" step=".01" defaultValue={(record.fee??0)/100} required/></label>}
+    </div>
+    <label>Manager’s Roam rider email<input name="email" type="email" maxLength={254} defaultValue={record.email} placeholder="Optional for admin-managed businesses"/></label>
+    <small>Verify account ownership before granting access. This account can manage the business’s listings and view its orders and history. Clear the email to revoke access.</small>
+    {kind==='medicine'&&<>
+      <label>Pharmacy licence reference<input name="licence" maxLength={80} defaultValue={record.licence} required/></label>
+      <label className="svc-check"><input name="verified" type="checkbox" required/>I verified the licence and the pharmacy’s authority to dispense medicines.</label>
+    </>}
+    <label className="svc-check"><input name="enabled" type="checkbox" defaultChecked={record.enabled}/>Open for new requests</label>
+    <EditorActions feed={feed} close={close} label="Save business"/>
+  </form>
+}
+
+function ListingEditor({store,record,feed,merchant,close}) {
+  const {kind}=store
+  async function submit(e) {
+    e.preventDefault()
+    const f=new FormData(e.currentTarget)
+    const body={...Object.fromEntries(f),action:merchant?'merchantItem':'saveMarketItem',kind,
+      businessId:store.id,id:record.id,revision:record.revision,enabled:f.has('enabled'),
+      price:cents(f.get('price')),stock:Number(f.get('stock')),prescription:f.get('dispense')==='rx',
+      ...(kind==='flight'&&{at:pickupTimestamp(...f.get('departure').split('T'))})}
+    if(await feed.run(body,'Listing saved.'))close()
+  }
+  return <form className="svc-form" onSubmit={submit}>
+    <h3>{record.revision?'Edit':'Add'} {listingName[kind]}</h3>
+    <div className="svc-split">
+      <label>{kind==='flight'?'Airline and flight number':'Listing name'}<input name="name" defaultValue={record.name} maxLength={80} required/></label>
+      {kind==='home'?<label>Service<select name="category" defaultValue={record.category??''} required><option value="" disabled>Choose service</option>{trades.map(t=><option key={t}>{t}</option>)}</select></label>:
+        <label>Category<input name="category" defaultValue={record.category} maxLength={48} required/></label>}
+    </div>
+    <label>{kind==='medicine'?'Strength and pack size':kind==='food'?'Portion and details':'Description and inclusions'}<input name="unit" maxLength={100} required defaultValue={record.unit}/></label>
+    {kind==='flight'&&<>
+      <div className="svc-split">
+        <label>From<input name="origin" defaultValue={record.origin} required maxLength={80}/></label>
+        <label>To<input name="destination" defaultValue={record.destination} required maxLength={80}/></label>
+      </div>
+      <label>Departure · PKT<input name="departure" required type="datetime-local" defaultValue={record.at?pickupFields(record.at):''}/></label>
+    </>}
+    {kind==='medicine'&&<label>Dispensing rule<select required name="dispense" defaultValue={record.prescription===false?'otc':'rx'}>
+      <option value="rx">Prescription required</option><option value="otc">Over the counter</option>
+    </select></label>}
+    <div className="svc-split">
+      <label>{rateName[kind]} (Rs)<input name="price" min=".01" max="1000000" type="number" step=".01" required defaultValue={record.price?record.price/100:''}/></label>
+      <label>{stockName[kind]}<input name="stock" type="number" min="0" max="1000000" required defaultValue={record.stock}/></label>
+    </div>
+    <label className="svc-check"><input name="enabled" type="checkbox" defaultChecked={record.enabled}/>Show to customers</label>
+    <EditorActions feed={feed} close={close} label="Save listing"/>
+  </form>
+}
+
+function Work({o,feed,merchant}) {
+  const move=(step,fields={})=>feed.run({action:merchant?'merchantStep':'manageService',kind:o.kind,
+    id:o.id,revision:o.revision,step,...fields},'Request updated.')
+  const submit=step=>e=>{
+    e.preventDefault()
+    const f=new FormData(e.currentTarget)
+    move(step,{...Object.fromEntries(f),verified:f.has('verified'),...(step==='quote'&&{amount:cents(f.get('amount'))})})
+  }
+  const booking=reservationKind(o.kind)
+  const expired=booking && o.at<=feed.data.now && ['requested','quoted','ready'].includes(o.status)
+  const button=(step,title,style='svc-btn')=><button className={style} disabled={feed.busy} onClick={()=>move(step)}>{title}</button>
+  const send=title=><button className="svc-btn" disabled={feed.busy}>{title}</button>
+  const assigned=['assigned','collecting'].includes(o.status)
+  return <OrderCard o={o}>
+    {finished(o)?null:<>
+      {expired?<p className="svc-error">The requested time passed. Close this request.</p>:
+        o.status==='requested'?<form className="svc" onSubmit={submit('quote')}>
+          <label>{booking?'Full quote (Rs)':'Items before delivery (Rs)'}<input name="amount" type="number" step=".01" min=".01" max="1000000" required/></label>
+          <label>Quote details<textarea required name="details" maxLength={500} placeholder="Include terms, availability and cancellation rules"/></label>
+          {send('Send quote')}
+        </form>:o.status==='quoted'?<p>Waiting for customer approval.</p>:
+        o.status==='pending'&&o.kind==='food'?button('prepare','Start preparing'):
+        o.status==='preparing'?button('pack','Ready for pickup'):
+        o.status==='pending'&&o.kind==='medicine'?<form className="svc" onSubmit={submit('pack')}>
+          {o.prescription&&<>
+            <label>Reviewing pharmacist<input name="pharmacist" required minLength={3} maxLength={100}/></label>
+            <label className="svc-check"><input type="checkbox" name="verified" required/>The pharmacist has verified the original prescription directly and approved dispensing this order.</label>
+          </>}
+          {send(o.prescription?'Record approval and release':'Ready for pickup')}
+        </form>:booking&&o.status==='ready'?<form className="svc" onSubmit={submit('confirm')}>
+          <label>Provider<input required maxLength={100} name="provider" defaultValue={o.business}/></label>
+          <label>Provider phone<input required name="contact" type="tel" maxLength={25} defaultValue={o.businessPhone}/></label>
+          <label>Provider confirmation reference<input name="reference" minLength={3} maxLength={80} required/></label>
+          <label className="svc-check"><input type="checkbox" name="verified" required/>I verified the price, availability and reference with the provider.</label>
+          {send('Confirm booking')}
+        </form>:booking&&o.status==='confirmed'?o.at<=feed.data.now?button('complete','Mark completed'):<p>Completion opens at the scheduled time.</p>:
+        o.drivers?.length?<form className="svc" onSubmit={submit('assign')}>
+          <label>Delivery driver<select required name="driverId" defaultValue=""><option value="">Choose driver</option>
+            {o.drivers.map(d=><option value={d.id} key={d.id}>{d.name} · {d.plate}{d.onRide?' · On a ride':''}</option>)}
+          </select></label>{send(assigned?'Reassign driver':'Assign driver')}
+        </form>:o.drivers?<p>No eligible drivers yet. Refresh to check again.</p>:null}
+      {!merchant && assigned && button('release','Release driver','svc-alt')}
+      {o.status==='cancellation'&&<form className="svc" onSubmit={submit('keep')}>
+        <label>Reason if provider cannot cancel<input name="reason" maxLength={180} required/></label>
+        {send('Keep booking and notify customer')}
+      </form>}
+      {(!merchant||!assigned)&&(!merchant||o.status!=='delivering')&&<details>
+        <summary>{o.status==='delivering'?'Record return':o.status==='cancellation'?'Confirm cancellation':'Decline or cancel'}</summary>
+        <form className="svc" onSubmit={submit(o.status==='delivering'?'returned':'decline')}>
+          <label>Reason for customer<input required name="reason" maxLength={180}/></label>
+          {['confirmed','cancellation'].includes(o.status)&&<label className="svc-check"><input type="checkbox" name="verified" required/>The provider confirmed cancellation.</label>}
+          {o.status==='delivering'&&<label className="svc-check"><input type="checkbox" required/>Order returned, no cash collected. Returned items will stay out of stock.</label>}
+          <button className="svc-danger" disabled={feed.busy}>Confirm {o.status==='delivering'?'return':'cancellation'}</button>
+        </form>
+      </details>}
+    </>}
+  </OrderCard>
+}
+
+export function BusinessDesk({kind,feed,merchant=false}) {
+  const [selected,select]=useState('')
+  const [tab,setTab]=useState('Active')
+  const [editing,edit]=useState(null)
+  const {stores=[],orders=[]}=feed.data??{}
+  const store=selected?stores.find(s=>s.id===selected):stores[0]
+  const list=orders.filter(o=>o.businessId===store?.id)
+  const current=list.filter(o=>!finished(o))
+  const history=list.filter(finished)
+  const menu=store?.kind==='food'?'Menu':'Listings'
+  const change=t=>{feed.clear();edit(null);setTab(t)}
+  const create=()=>{change('Business');edit(fresh())}
+  const newBusiness=editing&&tab==='Business'&&!editing.revision
+  const name=merchant?(store?.kind==='food'?'Restaurant dashboard':'Business overview'):serviceNames[kind]
+  return <section className="svc">
+    <div className="svc-row"><h2 className="business-title"><Store size={22}/> {name}</h2><RefreshOrders feed={feed}/></div>
+    {!merchant&&<div className="svc-row"><span>Businesses · {stores.length}</span><button className="svc-btn" disabled={!feed.data||feed.busy} onClick={create}><Plus size={16}/>Add business</button></div>}
+    <FeedStatus feed={feed}/>
+    {selected&&!store&&stores.length>0&&<button className="svc-alt" onClick={()=>{select('');change('Active')}}>View available businesses</button>}
+    {feed.data&&!store&&!newBusiness&&<p className="svc-info">{merchant?'No businesses linked. Ask the fleet admin to add your Roam rider email to your business.':'Add a business to start. You can manage it yourself or give access to a registered rider account.'}</p>}
+    {newBusiness?<BusinessEditor kind={kind} record={editing} feed={feed} close={()=>{select('');edit(null);setTab('Active')}}/>:store&&<>
+      <label>Business<select value={store.id} disabled={feed.busy} onChange={e=>{change('Active');select(e.target.value)}}>
+        {stores.map(s=><option key={s.id} value={s.id}>{s.name} · {businessNames[s.kind]} · {s.enabled?'Open':'Closed'}</option>)}
+      </select></label>
+      <div className="svc-info">
+        <strong>{store.name} · {store.enabled?'Open':'Closed'}</strong>
+        <span>{store.address} · {store.phone}</span>
+        {!merchant&&<small>{store.email?'Manager · '+store.email:'Managed by admin'}</small>}
+        <div className="svc-row"><span>{current.length} active · {history.length} past</span><b>{amount(history.filter(o=>['delivered','completed'].includes(o.status)).reduce((a,o)=>a+o.total,0))} fulfilled</b></div>
+      </div>
+      <div className="svc-tabs">{['Active','History',menu,...(!merchant?['Business']:[])].map(t=>
+        <button key={t} disabled={feed.busy} aria-pressed={tab===t} onClick={()=>change(t)}>{t}</button>)}</div>
+      {tab==='Business'?<BusinessEditor key={store.id+store.revision} kind={kind} record={store} feed={feed} close={()=>{edit(null);setTab('Active')}}/>:
+        ['Menu','Listings'].includes(tab)?<>
+          {!editing&&<button className="svc-btn" onClick={()=>edit(fresh())}><Plus size={16}/>Add {listingName[store.kind]}</button>}
+          {editing&&<ListingEditor key={store.id+editing.id} store={store} record={editing} merchant={merchant} feed={feed} close={()=>edit(null)}/>}
+          <div className="svc-grid">{store.products.map(p=><article key={p.id} className="svc-card">
+            <small>{p.category} · {p.enabled?'Listed':'Hidden'}{p.prescription?' · Prescription required':''}</small>
+            <h3>{p.name}</h3><span>{p.unit}</span>
+            {p.at&&<p>{p.origin} → {p.destination} · {stamp(p.at)}</p>}
+            <div className="svc-row"><b>{amount(p.price)}</b>{stockName[store.kind]} · {p.stock}</div>
+            <button className="svc-alt" onClick={()=>{feed.clear();edit(p)}}>Edit listing</button>
+          </article>)}</div>
+        </>:<>
+          {!(tab==='Active'?current:history).length&&<p className="svc-card">No {tab==='Active'?'active':'past'} requests for this business.</p>}
+          <div className="svc-grid">{(tab==='Active'?current:history).map(o=><Work key={o.id+':'+o.revision} o={o} feed={feed} merchant={merchant}/>)}</div>
+        </>}
+    </>}
+  </section>
+}

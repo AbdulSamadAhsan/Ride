@@ -1,7 +1,25 @@
-.service-links{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:0 0 16px}
+.service-links{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:0 0 16px}
 .booking-kind:has(+.service-links){margin-bottom:9px}
 .service-links button,.svc-delivery{display:flex;justify-content:center;align-items:center;gap:7px;min-height:46px;padding:9px 5px;font-size:14px;font-weight:700;border-radius:14px;color:#115b44;background:#e6f5ec}
-.service-links button+button{background:#fff0eb;color:#9e3222}
+.service-links button{min-width:0;font-size:12px;flex-direction:column;gap:5px;line-height:1.18;padding:9px 1px;min-height:59px;border-radius:12px}
+.service-links button:nth-child(2){background:#fff0d8;color:#88480c}
+.service-links button:nth-child(3){background:#e1f5f3;color:#025d62}
+.service-links button:nth-child(4){background:#fff0eb;color:#9e3222}
+.service-links button:nth-child(5){background:#f1ecfc;color:#5b4183}
+.service-links button:nth-child(6){background:#e6f2ff;color:#245588}
+.service-links button:nth-child(7){background:#f2f3f5;color:#373d45}
+.service-links button:nth-child(8){background:#fff5cd;color:#664703}
+.modal-wrap:has(>.marketplace) .modal-header{position:sticky;top:0;background:white;z-index:2;padding:10px 0;margin-bottom:12px}
+.modal-wrap:has(>.marketplace){padding-top:6px}
+.modal-wrap .marketplace .business-title{font-size:16px;display:flex;align-items:center;gap:6px}
+.modal-wrap .marketplace h3{margin:0;font-size:17px}
+dialog:has(.marketplace){scroll-padding-top:80px}
+.market-options{display:grid;gap:10px}
+.market-options button{display:grid;gap:5px;text-align:start;padding:14px;border:1px solid #d9e2de;border-radius:16px;background:#fff}
+.market-options button:hover,.market-options button[aria-pressed=true]{border-color:#358468;background:#eff9f4}
+.market-options strong{font-size:17px}
+.market-options b{font-size:14px;color:#0d6747}
+.market-options span{font-size:14px;color:#414946}
 .service-links button:hover,.svc-delivery:hover{filter:brightness(.97)}
 .svc-delivery{width:100%;padding:11px 14px;justify-content:flex-start;margin-block:8px}
 .svc-delivery svg:last-child{margin-left:auto}
@@ -14,4 +32,4 @@
 .svc-product span{font-size:14px;color:#176247}
 .svc-qty{display:flex;gap:8px;align-items:center;flex-shrink:0}
 .svc-qty button{border-radius:50%;display:grid;place-items:center;width:40px;height:40px;background:#e4f5eb;color:#104f38}
-@media(max-width:390px){.service-links button{font-size:13px;gap:5px}.svc .svc-tabs button{font-size:13px}}
+@media(max-width:390px){.service-links button{font-size:11px;gap:4px}.svc .svc-tabs button{font-size:13px}}
