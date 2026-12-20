@@ -68,3 +68,4 @@
 .bd-run .bd-boarding-actions{border-radius:0 0 16px 16px}
 .bd-boarding-actions .bd-sell{margin:0}
 .bd-boarding-actions .bd-open-trip{margin:0;padding:0 0 10px;border-bottom:1px solid #efdeac;border-radius:0;background:transparent}
+.bd-panel .bd-instructions{display:grid;gap:8px}

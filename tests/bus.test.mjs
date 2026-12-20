@@ -333,10 +333,9 @@ test('booking, cancellation and driver check-in respect the server clock, with o
   const trip=await f.publish({departsAt:start+31*minute})
   const [first,second]=f.riders
   const ticket=await f.book(first,trip)
-  await f.begin(trip,f.crew[0],409)
-  f.advance(1)
   await f.begin(trip)
-  f.advance(30)
+  await f.next(trip,0,409)
+  f.advance(31)
   await f.rider(first,'cancelBusTicket',{id:ticket.id},409)
   await f.book(second,trip,{seats:[2]},409)
   await f.book(second,trip,{from:1,seats:[2]})
@@ -1536,4 +1535,84 @@ test('owner cannot assign a suspended, busy, overlapping or passenger-blocked bu
   await f.rider(rider,'setDriverBlock',{driverId:other.id,blocked:false})
   const reassigned=await f.admin('reassignBusDriver',change)
   assert.equal(reassigned.trips.find(t=>t.id===trip.id).driverName,other.name)
+})
+
+test('a missed empty run no longer blocks 9:10 PKT boarding or its three reserved seats',async()=>{
+  const f=await fixture()
+  const early=await f.publish({departsAt:start+40*minute})
+  const stops=[{name:'Malir',minutes:0},{name:'Orangi',minutes:15}]
+  const current=await f.publish({name:'Hamza bus',capacity:40,stops,departsAt:start+70*minute,fareCents:15000})
+  const ticket=await f.book(f.riders[0],current,{seats:[1,2,3],to:1})
+  const read=async()=> (await f.drive(f.crew[0],'driverBusTrips')).trips
+  f.advance(64)
+  assert.equal((await read())[1].earlierDeparturePending,true)
+  await f.begin(current,f.crew[0],409)
+  f.advance(6)
+  const [missed,due]=await read()
+  assert.equal(missed.status,'scheduled')
+  assert.equal(due.earlierDeparturePending,undefined)
+  f.lose(1)
+  const [closed,open]=(await f.begin(current)).trips
+  assert.equal(closed.id,early.id)
+  assert.equal(closed.status,'cancelled')
+  assert.equal(open.status,'boarding')
+  assert.equal(open.tickets.length,1)
+  assert.deepEqual(open.tickets[0].seats,[1,2,3])
+  await f.board(ticket)
+  assert.equal((await read())[1].collectedCents,45000)
+  await f.begin(early,f.crew[0],409)
+})
+
+test('a missed run with a reservation remains visible to the fleet and blocks the next departure',async()=>{
+  const f=await fixture(),[driver]=f.crew,[rider]=f.riders
+  const earlier=await f.publish({departsAt:start+5*minute})
+  const later=await f.publish({departsAt:start+30*minute})
+  await fund(f,rider,6000)
+  const ticket=await f.book(rider,earlier,payWallet(6000))
+  f.advance(30)
+  await f.begin(later,driver,409)
+  const [prior,due]=(await f.drive(driver,'driverBusTrips')).trips
+  assert.equal(prior.status,'scheduled')
+  assert.equal(due.earlierDeparturePending,true)
+  assert.equal(due.earlierTripId,earlier.id)
+  assert.equal(due.earlierTripReview,true)
+  assert.equal((await f.admin('adminBusTrips')).trips[0].missedWithBookings,true)
+  assert.equal((await f.tickets(rider))[0].status,'booked')
+  assert.equal(await balance(f,rider),0)
+  await f.drive(driver,'cancelBusBooking',{id:earlier.id,revision:earlier.revision,ticketId:ticket.id,expectedWalletCents:6000,reason:'Rider requested cancellation'})
+  await f.begin(later)
+  assert.equal(await balance(f,rider),6000)
+  assert.equal((await busEntries(f,rider)).length,2)
+})
+
+test('a bus shared by two drivers releases a missed empty run but never discloses the other driver’s trip',async()=>{
+  const f=await fixture(),[first,second]=f.crew
+  const earlier=await f.publish({departsAt:start+2*minute})
+  const later=await f.publish({driverId:second.id,plate:'BUS 101',departsAt:start+27*minute})
+  const [pending]=(await f.drive(second,'driverBusTrips')).trips
+  assert.equal(pending.heldByBus,true)
+  assert.equal(pending.earlierTripId,undefined)
+  assert.equal(pending.earlierTripAt,undefined)
+  f.advance(27)
+  const [due]=(await f.drive(second,'driverBusTrips')).trips
+  assert.equal(due.missedEmptyRuns,1)
+  assert.equal(due.earlierDeparturePending,undefined)
+  await f.begin(later,second)
+  await f.begin(earlier,first,409)
+})
+
+test('opened boarding still protects the bus past its scheduled final stop',async()=>{
+  const f=await fixture()
+  const earlier=await f.publish({departsAt:start+5*minute})
+  const later=await f.publish({departsAt:start+30*minute})
+  await f.begin(earlier)
+  f.advance(31)
+  await f.begin(later,f.crew[0],409)
+  const [active,waiting]=(await f.drive(f.crew[0],'driverBusTrips')).trips
+  assert.equal(active.status,'boarding')
+  assert.equal(waiting.earlierTripRunning,true)
+  assert.equal(waiting.missedEmptyRuns,undefined)
+  await f.next(earlier,0)
+  await f.next(earlier,1)
+  await f.begin(later)
 })

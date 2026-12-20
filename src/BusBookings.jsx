@@ -95,27 +95,51 @@ export function PassengerCard({trip,ticket:t,open,check,cancel}) {
 }
 
 export function boardingWindow(trip,now) {
-  const opening=trip.departsAt-30*60000
   const late=now>trip.departsAt+120*60000
-  return {opening,late,ready:trip.status==='scheduled' && now>=opening && !late && !trip.earlierDeparturePending}
+  return {late,ready:trip.status==='scheduled' && !late && !trip.earlierDeparturePending}
+}
+
+// Surface the next usable run instead of the empty run it would close.
+// The full schedule still offers both until the driver chooses to start.
+export function nextDeparture(active,now) {
+  return active.find(t=>t.status==='boarding') ??
+    active.find(t=>t.missedEmptyRuns && boardingWindow(t,now).ready &&
+      t.departsAt+t.stops.at(-1).minutes*60000>now) ??
+    active.filter(t=>t.missedEmptyRuns && boardingWindow(t,now).ready).at(-1) ?? active[0]
+}
+
+export function BoardingNotice({trip,now,manage,busy}) {
+  if(boardingWindow(trip,now).late)return <span>{text('Boarding has closed. Contact your fleet admin.','سوار ہونے کا وقت ختم ہو گیا ہے۔ انتظامیہ سے رابطہ کریں۔')}</span>
+  if(trip.earlierDeparturePending) {
+    if(trip.heldByBus)return <span>{text('Another driver has an earlier trip on this bus. Ask the fleet admin to review it.', 'یہ بس پہلے کسی اور ڈرائیور کے پاس ہے۔ انتظامیہ سے رابطہ کریں۔')}</span>
+    return <>
+      <span>{trip.earlierTripRunning?text('Your earlier trip is still boarding. Finish it first.','پچھلا سفر ابھی جاری ہے۔ پہلے اسے مکمل کریں۔'):
+        trip.earlierTripReview?text('An earlier trip still has reservations. Ask the fleet admin to review them.', 'پچھلے سفر کی بکنگ موجود ہے۔ انتظامیہ سے رابطہ کریں۔'):
+        text('This driver or bus has an earlier departure.', 'اس بس یا ڈرائیور کا ایک سفر پہلے مقرر ہے۔')}
+        {trip.earlierTripAt && ' '+dateStamp(trip.earlierTripAt)}</span>
+      {trip.earlierTripId&&<button className="secondary" type="button" disabled={busy}
+        onClick={()=>manage({id:trip.earlierTripId})}>{text('Open earlier trip','پچھلا سفر دیکھیں')}</button>}
+    </>
+  }
+  return <>
+    {trip.missedEmptyRuns?<span>{text('Starting this trip will close the earlier missed departures with no passengers.', 'یہ سفر شروع کرنے سے پچھلے خالی سفر بند ہو جائیں گے۔')}</span>:
+      <span>{text('Walk-ins welcome. No advance booking required.','پیشگی بکنگ کے بغیر بھی مسافر سوار کر سکتے ہیں۔')}</span>}
+    {now<trip.departsAt-30*60000&&<span>{text('Starting early reserves the bus and pauses ride requests until this trip ends.', 'جلد آغاز سے بس مختص ہو جائے گی اور سفر مکمل ہونے تک سواری کی درخواستیں رک جائیں گی۔')}</span>}
+  </>
 }
 
 // Boarding belongs to an assigned departure, even when there are no tickets.
 export function BoardingActions({trip,now,manage,start,busy,showRoute=false}) {
-  const {opening,late,ready}=boardingWindow(trip,now)
+  const {ready}=boardingWindow(trip,now)
   const boarding=trip.status==='boarding'
   if(!boarding && trip.status!=='scheduled')return null
   const stop=trip.stops[boarding?trip.stopIndex:0]
-  const hint=boarding?text('Boarding at ','سوار ہونے کا اسٹاپ ')+stop.name:
-    late?text('Boarding has closed. Contact your fleet admin.','سوار ہونے کا وقت ختم ہو گیا ہے۔ انتظامیہ سے رابطہ کریں۔'):
-    now<opening?text('Boarding opens at ','سوار ہونے کا آغاز ')+dateStamp(opening):
-    trip.earlierDeparturePending?text('Finish the earlier departure first.','پہلے پچھلا سفر مکمل کریں۔'):
-    text('Walk-ins welcome. No advance booking required.','پیشگی بکنگ کے بغیر بھی مسافر سوار کر سکتے ہیں۔')
   return <div className="bd-boarding-actions">
     {showRoute&&<button type="button" className="bd-open-trip" onClick={()=>manage(trip)} disabled={busy}>
       <span><bdi>{trip.name}</bdi> · {trip.plate}<br/>{dateStamp(trip.departsAt)}</span><ChevronRight size={17} aria-hidden/>
     </button>}
-    <span>{hint}</span>
+    {boarding?<span>{text('Boarding at ','سوار ہونے کا اسٹاپ ')}{stop.name}</span>:
+      <BoardingNotice {...{trip,now,manage,busy}}/>}
     {boarding?<button className="bd-sell" type="button" disabled={busy} onClick={()=>manage(trip,{kind:'sale'})}>
       <Plus size={18} aria-hidden/>{text('Sell walk-in seats','موقع پر نشستیں فروخت کریں')}
     </button>:ready&&<button type="button" className="primary" disabled={busy} onClick={()=>start(trip)}>
@@ -128,7 +152,7 @@ export function BookingDirectory({trips,search,setSearch,manage,start,now,busy})
   const {query='',filter='active',route='',limit=16}=search
   const results=listedTickets(trips,search)
   const active=trips.filter(t=>(!route||route===t.id) && ['scheduled','boarding'].includes(t.status))
-  const departure=active.find(t=>t.status==='boarding')??active[0]
+  const departure=nextDeparture(active,now)
   const showBoarding=departure && !query && ['active','here','walkIn','all'].includes(filter)
   const choose=patch=>setSearch({...search,...patch,limit:16})
   const filters=[['active','Active bookings','فعال بکنگ'],['here','At current stop','موجودہ اسٹاپ'],['all','All bookings','تمام بکنگ'],

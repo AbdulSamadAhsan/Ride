@@ -30,9 +30,32 @@ const running=trip=>trip.status==='boarding'
 const published=trip=>trip.status==='scheduled'||running(trip)
 const order=(a,b)=>a.departsAt-b.departsAt
 const sameDuty=(a,b)=>a.driverHash===b.driverHash || plateId(a.plate)===plateId(b.plate)
-// Boarding can open well before the published time. Keep a later service
-// from taking the driver or bus needed for an earlier departure.
-const earlierDeparture=(trips,trip)=>trips.some(t=>published(t) && t.departsAt<trip.departsAt && sameDuty(t,trip))
+// Use the same decision for the manifest and each conditional start attempt.
+// Never retire a trip on a read, or while a reservation or active run needs it.
+const missedRun=(trip,time)=>trip.status==='scheduled' && time>=end(trip)
+const emptyRun=trip=>!trip.stopIndex && trip.tickets.every(t=>t.status==='cancelled' && !t.paidAt)
+function earlierDuties(trips,trip,time) {
+  const release=[]
+  let blocking
+  for(const t of trips) {
+    if(!published(t) || t.departsAt>=trip.departsAt || !sameDuty(t,trip))continue
+    if(missedRun(t,time) && emptyRun(t))release.push(t)
+    else if(!blocking || t.departsAt<blocking.departsAt)blocking=t
+  }
+  return {release,blocking}
+}
+
+function boardingInfo(trips,trip,time) {
+  if(trip.status!=='scheduled')return {}
+  const {blocking,release}=earlierDuties(trips,trip,time)
+  if(!blocking)return release.length?{missedEmptyRuns:release.length}:{}
+  // A replacement on the same bus may not see the other driver's manifest.
+  if(blocking.driverHash!==trip.driverHash)return {earlierDeparturePending:true,heldByBus:true}
+  return {earlierDeparturePending:true,earlierTripId:blocking.id,
+    earlierTripAt:blocking.departsAt,earlierTripRunning:running(blocking),
+    earlierTripReview:missedRun(blocking,time)}
+}
+
 const boardingCutoff=trip=>trip.departsAt+120*minute
 const recoveryCutoff=trip=>end(trip)+120*minute
 const overdue=(trip,time)=>running(trip) && time>recoveryCutoff(trip)
@@ -169,6 +192,7 @@ function overview(trips,buses,role,identity,time,snapshot,walletTickets) {
     return {now:time,scheduleVersion:2,trips:trips.map(t=>({...manifest(t,true),
       ...(published(t) && {eligibleDriverIds:eligible(t).map(d=>d.id)}),
       ...(overdue(t,time) && {overdue:true}),
+      ...(missedRun(t,time) && !emptyRun(t) && {missedWithBookings:true}),
       ...(published(t) && !active.has(t.driverId) && {driverUnavailable:true})})).sort(order),
       buses:buses.map(({id,revision,plate,capacity,driverId,driverName})=>({
         id,revision,plate,capacity,driverId,driverName,
@@ -180,7 +204,7 @@ function overview(trips,buses,role,identity,time,snapshot,walletTickets) {
     const session=trackingSession(identity.sessionHash)
     return {now:time,...driverPayroll(office,identity,time),trips:trips.filter(t=>t.status!=='draft' && t.driverHash===identity.owner)
       .map(t=>({...manifest(t,false,time,session,walletTickets),
-        ...(t.status==='scheduled' && time>=t.departsAt-30*minute && earlierDeparture(trips,t) && {earlierDeparturePending:true})})).sort(order),
+        ...boardingInfo(trips,t,time)})).sort(order),
       buses:buses.filter(b=>b.driverHash===identity.owner).map(({plate,capacity})=>({plate,capacity}))}
   }
   return {now:time,tickets:trips.flatMap(trip=>trip.tickets
@@ -322,6 +346,14 @@ function cancel(ticket,time,office) {
   delete ticket.attempts
 }
 
+function closeUnused(trip,cutoff,office) {
+  trip.autoCancelledAt=cutoff
+  trip.status='cancelled'
+  revokeLocation(trip)
+  trip.revision++
+  for(const ticket of trip.tickets)if(ticket.status==='booked')cancel(ticket,trip.autoCancelledAt,office)
+}
+
 // A scheduled trip expires two hours past departure. A driver may have
 // opened boarding and then abandoned it, so allow two hours past the final
 // scheduled stop before closing an untouched service. Never discard a fare
@@ -331,11 +363,7 @@ export function expireBuses(office,time) {
   for(const trip of office?.busTrips??[]) {
     const cutoff=expiryCutoff(trip)
     if(!(time>cutoff))continue
-    trip.autoCancelledAt=cutoff
-    trip.status='cancelled'
-    revokeLocation(trip)
-    trip.revision++
-    for(const ticket of trip.tickets)if(ticket.status==='booked')cancel(ticket,trip.autoCancelledAt,office)
+    closeUnused(trip,cutoff,office)
     changed=true
   }
   return changed
@@ -569,12 +597,13 @@ function change(snapshot,trips,buses,body,role,identity,time,available) {
   if(action==='advanceBusTrip')return advance(trip,body,time,snapshot.office)
   if(action==='startBusTrip') {
     if(trip.status!=='scheduled' || body.revision!==trip.revision)return conflict('Refresh the departure before opening boarding.')
-    if(time<trip.departsAt-30*minute)
-      return conflict('Open boarding from 30 minutes before until two hours after departure.')
     if(otherDuty())
       return conflict('Finish the current ride or bus journey before starting another one.')
-    if(earlierDeparture(trips,trip))
+    const {blocking,release}=earlierDuties(trips,trip,time)
+    if(blocking)
       return conflict('An earlier departure needs this bus or driver. Complete it first or contact your fleet admin.')
+    // Commit the release and the new boarding together, after all duty checks.
+    for(const missed of release)closeUnused(missed,time,snapshot.office)
     pauseOffers(snapshot,identity.owner,trip.id)
     // A different driver may have shared this same vehicle for a later run.
     for(const t of trips)if(t!==trip && t.locationSession && sameDuty(t,trip))revokeLocation(t)

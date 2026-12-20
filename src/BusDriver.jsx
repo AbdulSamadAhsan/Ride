@@ -8,7 +8,7 @@ import { clock, dateStamp } from './time.js'
 import { BusLocation, useBusLocation } from './BusLocation.jsx'
 import { TicketScanner } from './BusQR.jsx'
 import {currentLanguage} from './language.mjs'
-import {BookingDirectory,BookingCounts,PassengerCard,BoardingActions,boardingWindow} from './BusBookings.jsx'
+import {BookingDirectory,BookingCounts,PassengerCard,BoardingActions,BoardingNotice,boardingWindow,nextDeparture} from './BusBookings.jsx'
 import {BusSeatMap} from './BusSeatMap.jsx'
 import {WalkInSale,CancelBooking} from './BusTicketActions.jsx'
 import './bus-driver.css'
@@ -56,6 +56,8 @@ function Schedule({trips,history,manage,now,start,busy}) {
   const items=trips.filter(trip=>ended(trip)===history)
     .sort((a,b)=>Number(b.status==='boarding')-Number(a.status==='boarding') ||
       (history ? b.departsAt-a.departsAt : a.departsAt-b.departsAt))
+  const featured=!history && nextDeparture(items,now)
+  if(featured && featured!==items[0])items.unshift(...items.splice(items.indexOf(featured),1))
   return <>
     {!items.length && <div className="bd-empty">
       <BusFront size={30} aria-hidden/>
@@ -130,8 +132,8 @@ function Manifest({trip,cancel,verify}) {
   </section>
 }
 
-function Trip({trip,now,busy,start,verify,advance,cancel,sell}) {
-  const {opening,late,ready}=boardingWindow(trip,now)
+function Trip({trip,now,busy,manage,start,verify,advance,cancel,sell}) {
+  const {ready}=boardingWindow(trip,now)
   return <>
     <div className="bd-summary" data-boarding={trip.status==='boarding'}>
       <div className="bd-row">
@@ -147,10 +149,7 @@ function Trip({trip,now,busy,start,verify,advance,cancel,sell}) {
     {trip.status==='scheduled' && <>
       <div className="bd-instructions">
         <strong>First stop · {trip.stops[0].name}</strong>
-        <p>{late?'The boarding window has closed. Contact your fleet admin.':
-          now<opening?'Boarding opens on '+dateStamp(opening)+'.':
-          trip.earlierDeparturePending?'An earlier departure needs this bus or driver. Complete it first or contact your fleet admin.':
-          'You can start with zero bookings and sell walk-in seats. Regular ride requests pause during this bus trip.'}</p>
+        <BoardingNotice {...{trip,now,manage,busy}}/>
       </div>
       <button className="primary" type="button" disabled={busy || !ready} onClick={()=>start(trip)}>
         <BusFront size={18} aria-hidden/> Start boarding
@@ -367,7 +366,7 @@ function DriverSchedule({send=dispatch,auth,close,onChange,location,dedicated,in
         : cancelling ? <CancelBooking key={ticket.id} trip={trip} ticket={ticket} busy={saving} submit={submit} back={back}/>
         : task?.ticketId ? <Verify key={ticket.id} scannedCode={task.scannedCode} trip={trip} ticket={ticket} busy={saving} submit={submit}/>
         : task ? <Advance trip={trip} busy={saving} submit={submit} back={back}/>
-        : <Trip trip={trip} now={data.now} busy={saving} start={start}
+        : <Trip trip={trip} now={data.now} busy={saving} manage={manage} start={start}
           cancel={ticketId=>changeTask({kind:'cancel',ticketId})} sell={()=>changeTask({kind:'sale'})}
           verify={(ticketId,scannedCode)=>changeTask({kind:'verify',ticketId,scannedCode})} advance={()=>changeTask({kind:'advance'})}/>}
       {dedicated && data && !selected && tab!=='bookings' && <AssignedBuses buses={data.buses}/>}

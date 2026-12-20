@@ -17,7 +17,7 @@ const statuses={boarding:'Boarding',scheduled:'Scheduled',draft:'Draft',complete
 const ticketStatus={booked:'Booked',boarded:'Boarded',missed:'Missed',completed:'Completed',cancelled:'Cancelled'}
 const colors={boarding:'confirmed',scheduled:'accepted',booked:'accepted',boarded:'confirmed',missed:'pending'}
 const active=t=>t.status==='scheduled'||t.status==='boarding'
-const needsReview=t=>active(t)&&(t.overdue||t.driverUnavailable)
+const needsReview=t=>active(t)&&(t.overdue||t.driverUnavailable||t.missedWithBookings)
 const boardedCount=t=>t.tickets.filter(ticket=>ticket.paidAt).length
 const editable=t=>t.status==='draft'||(t.status==='scheduled'&&!t.tickets.length)
 const cancellable=t=>(active(t)||t.status==='draft')&&!t.collectedCents
@@ -339,6 +339,8 @@ function Manifest({trip,now,edit,cancel,advance,reassign,close}) {
         <p>No passengers boarded. Roam cancelled the remaining tickets and released any wallet payments.</p>
       </div>}
       {needsReview(trip)&&<div className="bus-alert" role="status">
+        {trip.missedWithBookings&&<><strong>Unstarted departure with reservations</strong>
+          <p>The scheduled final stop has passed. Check with the driver before starting a later trip. If this service will not run, cancel it to refund wallet payments.</p></>}
         {trip.overdue&&<><strong>Boarding overdue · {stops[stopIndex].name}</strong>
           <p>Check the bus location and passenger list. This departure still holds the bus and driver.</p></>}
         {trip.driverUnavailable&&<><strong>Driver unavailable</strong>
@@ -666,6 +668,7 @@ export function BusRoutes({access,logout,initialDriverId,initialBusId,showDriver
         <span><b>{stamp(t.departsAt)}</b><small>{t.stops[0].name} → {t.stops.at(-1).name}</small></span>
         <span><b>{t.driverName||'Unassigned'}</b><small>{t.plate||'No bus assigned'}</small>
           {t.driverUnavailable&&<small className="bus-attention">Driver unavailable · Bookings paused</small>}
+          {t.missedWithBookings&&<small className="bus-attention">Unstarted · Review reservations</small>}
           {t.overdue&&<small className="bus-attention">Boarding overdue</small>}
           {t.autoCancelledAt&&<small>Closed automatically</small>}</span>
         <span><b>{fareLabel(t)} per seat</b><small>{money(t.collectedCents)} collected</small></span>

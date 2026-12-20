@@ -61,8 +61,26 @@ test('the driver can start an empty departure from Bookings and sell the first w
   assert.doesNotMatch(display(),/No matching bookings/)
   assert.match(display({status:'boarding'}),/Boarding at Saddar.*Sell walk-in seats/)
   assert.match(display({status:'boarding',stopIndex:1},10,{filter:'walkIn'}),/Boarding at Clifton.*Sell walk-in seats/)
-  for(const html of [display({},-31),display({},121),display({earlierDeparturePending:true}),
+  assert.match(display({},-1440),/Start boarding/)
+  for(const html of [display({},121),display({earlierDeparturePending:true}),
     display({status:'cancelled'}),display({status:'completed'}),display({},0,{route:'other'})]) {
     assert.doesNotMatch(html,/Start boarding|Sell walk-in seats/)
   }
+})
+
+test('Bookings highlights the next run over an empty missed one and explains protected reservations',()=>{
+  const early={...current,status:'scheduled',name:'Empty run',tickets:[],stops:[{name:'A',minutes:0},{name:'B',minutes:10}]}
+  const due={...early,id:'due',name:'Hamza bus',departsAt:early.departsAt+900000,missedEmptyRuns:1}
+  const markup=(trip,search={})=>renderToStaticMarkup(createElement(BookingDirectory,{
+    trips:[early,trip],now:due.departsAt,search,
+  }))
+  assert.match(markup(due),/Hamza bus.*no passengers.*Start boarding/s)
+  const blocked={...due,missedEmptyRuns:undefined,earlierDeparturePending:true,earlierTripId:early.id,
+    earlierTripAt:early.departsAt,earlierTripReview:true}
+  const visible=markup(blocked,{route:due.id})
+  assert.match(visible,/still has reservations.*Open earlier trip/s)
+  assert.doesNotMatch(visible,/Start boarding/)
+  const other=markup({...blocked,heldByBus:true,earlierTripId:undefined},{route:due.id})
+  assert.match(other,/Another driver/)
+  assert.doesNotMatch(other,/Open earlier trip/)
 })
