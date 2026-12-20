@@ -13,7 +13,8 @@ import {shiftActions,handleShifts} from '../shared/shifts.mjs'
 import {driverRewardActions,adminRewardActions,handleDriverRewards} from '../shared/driver-rewards.mjs'
 import {dispatchQueue,makeEnqueue,nextDispatchAt} from '../shared/dispatch-wake.mjs'
 import {busActions,busPlateTaken,handleBus,expireBuses} from '../shared/bus.mjs'
-import {onBusDuty,liveActions,manageDispatch,updateOnline,driverShift,setAvailability,pendingOffer,canReceiveOffer,releaseInvalidOffers,startAssignment,proposedRide,refreshPresence} from '../shared/live-dispatch.mjs'
+import {nearbyDrivers} from '../shared/nearby-drivers.mjs'
+import {sessionId,onBusDuty,liveActions,manageDispatch,updateOnline,driverShift,setAvailability,pendingOffer,canReceiveOffer,releaseInvalidOffers,startAssignment,proposedRide,refreshPresence} from '../shared/live-dispatch.mjs'
 import {schedulePickup,repeatView,cancelRepeat,dueRepeats,advanceRepeats} from '../shared/repeat-bookings.mjs'
 import { editRoute, clearRouteRequest, routeView, riderRouteActions } from '../shared/route-change.mjs'
 import { audit } from '../shared/audit.mjs'
@@ -53,7 +54,7 @@ const hash = text => createHash('sha256').update(text).digest('hex')
 const ongoing = status => ['accepted', 'arrived', 'riding'].includes(status)
 const driverActions = [...splitDriverActions,'acceptNext','releaseNext','counterFare','driverOffline','setDriverAvailability','decideRoute','presence','startReturn','stopReached', 'location', 'list', 'accept', 'reject', 'rateRider', 'arrive', 'start', 'finish', 'cancelDriver', 'reportNoShow', 'driverHistory', 'collect', 'messageDriver', 'callDriver', 'contactDriver', 'alertsDriver']
 const readOnly = ['findPools','repeatBookings','quoteRoute','cashTopUpStatus','cancelQuote', 'list', 'status', 'wallet', 'riderHistory', 'driverHistory', 'followTrip', 'alertState']
-const riderProfileActions = [...splitRiderActions,'findPools','repeatBookings','cancelRepeat','cashTopUpStatus','requestCashTopUp','wallet','riderHistory','rate',...riderOfficeActions]
+const riderProfileActions = [...splitRiderActions,'nearbyDrivers','findPools','repeatBookings','cancelRepeat','cashTopUpStatus','requestCashTopUp','wallet','riderHistory','rate',...riderOfficeActions]
 const validToken = s => typeof s === 'string' && /^[a-f0-9]{64}$/.test(s)
 const closed = ride => ['completed','cancelled','expired'].includes(ride.status)
 const okVehicle = (n,catalog) => Number.isInteger(n) && n >= 0 && n < catalog.categories.length
@@ -925,7 +926,7 @@ export function makeDispatch({read:load, write:save, enqueue, accounts, sourceSa
       && (body?.riderId!==undefined || body?.riderKey!==undefined)
     const byProfile=riderProfileActions.includes(action)
     if (!accountAction && !company && action!=='alertState' && !validToken(token)) return fail('Invalid session.',401)
-    if (!accountAction && !officeAction && !isDriver && !alerts && !fromAlert && ![...splitRiderActions,'findPools','takeCounter','declineCounter','repeatBookings','cancelRepeat',...riderRouteActions,'create','status','cancel','cancelQuote','wallet','riderHistory','cashTopUpStatus','requestCashTopUp','rate','messageRider','callRider','contactRider','shareTrip','followTrip','endOtp'].includes(action)) return fail('Unknown action.')
+    if (!accountAction && !officeAction && !isDriver && !alerts && !fromAlert && ![...splitRiderActions,'nearbyDrivers','findPools','takeCounter','declineCounter','repeatBookings','cancelRepeat',...riderRouteActions,'create','status','cancel','cancelQuote','wallet','riderHistory','cashTopUpStatus','requestCashTopUp','rate','messageRider','callRider','contactRider','shareTrip','followTrip','endOtp'].includes(action)) return fail('Unknown action.')
     if (action === 'create' && body.historyToken !== undefined && !validToken(body.historyToken)) return fail('Invalid history session.',401)
     let identity
     const write=company ? (rides,version,snapshot)=>{
@@ -992,7 +993,7 @@ export function makeDispatch({read:load, write:save, enqueue, accounts, sourceSa
       return handleIncidents({body,identity,read,write,now,archive:incidentArchive})
     if (isDriver && identity?.driver?.busOnly) return fail('Open Bus departures to manage your assigned buses.',403)
     const restricted = () => fail('This account is suspended. Contact Roam support.',403)
-    if (identity?.suspended && [...splitRiderActions,'findPools','acceptNext','counterFare','takeCounter','create','accept','reject','requestTopUp','tipDriver','requestCashTopUp','requestPayout','presence'].includes(action)) return restricted()
+    if (identity?.suspended && [...splitRiderActions,'nearbyDrivers','findPools','acceptNext','counterFare','takeCounter','create','accept','reject','requestTopUp','tipDriver','requestCashTopUp','requestPayout','presence'].includes(action)) return restricted()
     // Use the registered profile for offers and assignments. A stale page
     // cannot choose a different driver, plate or vehicle on acceptance.
     const driver = identity?.driver ?? body.driver
@@ -1012,6 +1013,11 @@ export function makeDispatch({read:load, write:save, enqueue, accounts, sourceSa
       if ((action==='repeatBookings'||action==='cancelRepeat') && !riderAccount) return fail('Sign in to manage repeat bookings.',403)
       if (splitRiderActions.includes(action) || splitDriverActions.includes(action))
         return await handleSplit({body,owner,profile,identity,riderAccount,read,write,now,matchingRides,fail,reply,riderView,driverView})
+      if(action==='nearbyDrivers') {
+        const snapshot=await read(false,{action:'list'})
+        if(guestBlocked(snapshot.office,profile) || guestBlocked(snapshot.office,owner))return restricted()
+        return await nearbyDrivers({snapshot,body,owner,profile,accounts,now,fail,reply})
+      }
       if(action==='findPools' && !riderAccount)return fail('Sign in to browse carpools.',403)
       if (catalogEdit) return await editCategory(body,read,write)
       if (adminRide) return await adminCompletion(body,read,write,now,accounts,notify)
@@ -1264,7 +1270,11 @@ export function makeDispatch({read:load, write:save, enqueue, accounts, sourceSa
         if (action==='presence') {
           if(busDuty)return reply({ok:true})
           const book=snapshot.office??={payments:[],cases:[]}
-          if(!updatePresence(book,owner,driver,body,time))return fail('Check your matching preferences and location.')
+          // A delayed GPS check-in from before assignment must not restore
+          // customer visibility after the trip without a fresh opt-in.
+          const presence=current ? {...body,riderMap:false} : body
+          const session=identity.sessionHash && sessionId(identity.sessionHash)
+          if(!updatePresence(book,owner,driver,presence,time,session))return fail('Check your matching preferences and location.')
           if(await write(rides,snapshot.version,snapshot))return reply({ok:true})
           continue
         }

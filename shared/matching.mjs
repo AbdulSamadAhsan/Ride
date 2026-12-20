@@ -4,12 +4,16 @@ import {pickupOpensAt} from './arrival.mjs'
 
 // Only opt-in, short-lived availability is used. An offer is always accepted
 // by a driver, even when the first invitation goes to the nearest one.
-export function updatePresence(book,owner,driver,body,now) {
-  const {nearby,women,lat,lon}=body
+export function updatePresence(book,owner,driver,body,now,session) {
+  const {nearby,women,lat,lon,riderMap=false}=body
   if(typeof nearby!=='boolean'||typeof women!=='boolean'||!driver)return false
+  if(typeof riderMap!=='boolean' || (riderMap && (!nearby || !session)))return false
   if(nearby && (!Number.isFinite(lat)||!Number.isFinite(lon)||!isPakistanPoint({lat,lon})))return false
   const pool=(book.available??[]).filter(d=>d.driverHash!==owner && now-d.at<90000)
   if(nearby||women)pool.push({driverHash:owner,vehicle:driver.vehicle,at:now,women,
+    // Dispatch GPS alone never authorizes sharing with customers. Bind the
+    // additional opt-in to the submitting session, even on multi-device logins.
+    ...(riderMap && {riderMapSession:session}),
     ...(nearby && {name:driver.name,plate:driver.plate,lat:+lat.toFixed(3),lon:+lon.toFixed(3)})})
   book.available=pool
   return true

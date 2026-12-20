@@ -8,13 +8,14 @@ import { isPakistanPoint } from '../shared/region.mjs'
 
 export const fieldFor = (place) => ({ text: place.name, place })
 
-export function LocationInput({ pickup, near, stop, field, input, onChange, onSelect, onSwap, swapLabel, onGeo, locating, addresses, editingAddress }) {
+export function LocationInput({ idPrefix='', pickup, near, stop, field, input, onChange, onSelect, onSwap, swapLabel, onGeo, locating, addresses, editingAddress }) {
   const [open, setOpen] = useState(false)
   const [matches, setMatches] = useState([])
   const [active, setActive] = useState(-1)
   const [status, setStatus] = useState('ready')
   const container = useRef(null)
-  const id = editingAddress ? 'saved-address' : pickup ? 'pickup' : stop ? 'stop-' + stop.number : 'dropoff'
+  const fieldId = editingAddress ? 'saved-address' : pickup ? 'pickup' : stop ? 'stop-' + stop.number : 'dropoff'
+  const id=idPrefix+fieldId
   const query = field.place ? '' : field.text.trim()
   const saved = slots.flatMap(slot=>{
     const place=addresses?.[slot]
@@ -91,7 +92,7 @@ export function LocationInput({ pickup, near, stop, field, input, onChange, onSe
 
   const placeholder = editingAddress ? 'Search for an address' : pickup ? 'Enter pickup location' : stop ? 'Enter stop ' + stop.number : 'Enter destination'
   return (
-    <div className={'place-field ' + (stop ? 'stop' : id)} ref={container} onBlur={e => {
+    <div className={'place-field ' + (stop ? 'stop' : fieldId)} ref={container} onBlur={e => {
       if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false)
     }}>
       <div className="place-control">
@@ -122,7 +123,7 @@ export function LocationInput({ pickup, near, stop, field, input, onChange, onSe
             onClick={stop.remove}><Trash2 size={17}/></button>
         </div>}
         {field.text && open &&
-          <button type="button" className="field-icon" aria-label={'Clear ' + (stop ? 'stop ' + stop.number : id)}
+          <button type="button" className="field-icon" aria-label={'Clear ' + (stop ? 'stop ' + stop.number : fieldId)}
             onMouseDown={e => e.preventDefault()} onClick={() => {
               onChange({ text: '' })
               input.current?.focus()

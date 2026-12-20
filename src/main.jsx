@@ -1,4 +1,5 @@
 import {isRoundTrip,outboundRoute,roundTripRouteError,roundTripStops} from '../shared/round-trip.mjs'
+import {NearbyButton,NearbyPicker} from './NearbyDrivers.jsx'
 import {BusBooking} from './BusBooking.jsx'
 import {UpcomingRides} from './RepeatBooking.jsx'
 import {tr} from './language.mjs'
@@ -547,6 +548,7 @@ function App({busReturn}) {
                 if (fromPickup) changePickup(fieldFor(place))
                 else {setDestination(fieldFor(place)); setError('')}
               }}/>
+            <NearbyButton open={()=>{setError('');open('nearby')}}/>
             <div className="ride-settings">
               <button type="button" onClick={() => open('time')} aria-haspopup="dialog" className={when ? 'scheduled' : ''}>
                 <Clock3 size={19}/><span>{timeLabel(when)}</span><ChevronDown size={17}/>
@@ -566,6 +568,10 @@ function App({busReturn}) {
       </section>
       <Explore key={String(airport)} airport={airport} choose={i => {setVehicle(i); open('details')}} help={help} safety={safety}/>
     </main>}
+    {panel==='nearby' && <NearbyPicker pickup={pickup} changePickup={changePickup} error={error}
+      locating={locating} getLocation={getLocation} addresses={addresses.places}
+      plan={{pickup:pickup.place,dropoff:destination.place,stops:stopPlaces,riders,when}}
+      edit={()=>focusField(from)} close={close}/>}
     {panel === 'help' && <Modal title="Help & privacy" close={close}><Help/></Modal>}
     {panel === 'safety' && <Modal title="Ride safety" close={close}>
       <button className="trip-sos" aria-haspopup="dialog" onClick={showEmergency}>

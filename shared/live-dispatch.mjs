@@ -17,7 +17,7 @@ import {plateId} from './garage.mjs'
 export const liveActions=['adminLiveRides','adminAssignDriver','adminWithdrawOffer']
 const allowed=status=>['searching','accepted','arrived'].includes(status)
 const digest=value=>createHash('sha256').update(value).digest('hex')
-const sessionId=hash=>digest('roam:online:'+hash)
+export const sessionId=hash=>digest('roam:online:'+hash)
 const recent=(item,now)=>item.at<=now && now-item.at<45000
 const validId=value=>typeof value==='string' && /^[a-f0-9]{32}$/.test(value)
 const legacyTabs=(snapshot,now)=>snapshot.office?.onlineDrivers?.filter(item=>recent(item,now))??[]
@@ -208,7 +208,7 @@ function versionOf(ride,time) {
     ride.routeVersion,ride.fare?.totalCents,ride.assignmentRevision,pendingOffer(ride,time)?.id])).slice(0,24)
 }
 
-function inventory(snapshot,accounts,time) {
+export function driverInventory(snapshot,accounts,time) {
   const leases=available(snapshot,time)
   const busy=new Set()
   for(const ride of snapshot.rides) {
@@ -224,7 +224,7 @@ function inventory(snapshot,accounts,time) {
     const matches=leases.filter(row=>row.owner===owner && valid.has(row.session) &&
       row.plate===driver.plate && row.vehicle===driver.vehicle)
     if(matches.length)drivers.push({owner,driverId,driver,lastSeen:Math.max(...matches.map(d=>d.at)),
-      online:matches.some(d=>d.online)})
+      online:matches.some(d=>d.online),until:Math.max(...matches.map(d=>d.online ? d.until : d.at+45000))})
   }
   return drivers
 }
@@ -279,7 +279,7 @@ export async function manageDispatch({body,request,accounts,read,write,now,assig
     for(const ride of releaseInvalidNext(snapshot,directory,time)) {
       if(notify)ride.deferredAlert={at:time}
     }
-    const drivers=inventory(snapshot,directory,time)
+    const drivers=driverInventory(snapshot,directory,time)
     if(viewing)return reply(liveView(snapshot,drivers,time))
     const ride=snapshot.rides.find(r=>r.id===id && isLiveRide(r,time))
     if(!ride)return fail('Ride unavailable. Refresh Live rides.',404)

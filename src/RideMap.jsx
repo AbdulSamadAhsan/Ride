@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { BusFront, CarFront, Minus, Plus, Scan } from 'lucide-react'
+import {markerGroups} from './nearby.mjs'
+import {tr} from './language.mjs'
+import {vehicleFor} from './rides.js'
+import { BusFront, CarFront, Minus, Motorbike, Plus, Scan } from 'lucide-react'
 import './ride-map.css'
 
 const clamp = (n, min, max) => Math.max(min, Math.min(n, max))
@@ -39,11 +42,12 @@ export function BusMap({position,pickup}) {
   return <div className="bus-map"><RideMap bus plan={{pickup:stop}} driverPosition={position}/></div>
 }
 
-export function RideMap({ plan, searching, position, driverPosition, onRoad, bus=false }) {
+export function RideMap({ plan, searching, position, driverPosition, onRoad, bus=false, nearby, nearbyOnly=false }) {
   // Live vehicle coordinates remain local to the map. A bus has no road
   // request, and a stop without a pin must never appear at the driver's GPS.
   const { pickup = driverPosition, stops = [], dropoff = pickup } = plan
-  const locations = bus ? [pickup] : [pickup, ...stops, dropoff]
+  const singlePoint = bus || nearbyOnly
+  const locations = singlePoint ? [pickup] : [pickup, ...stops, dropoff]
   const key = locations.map(p => p.lon.toFixed(4) + ',' + p.lat.toFixed(4)).join(';')
   const via = stops.map((stop,i) => ' via stop ' + (i+1) + ' ' + stop.name).join('')
   const roundTrip = pickup.lat === dropoff.lat && pickup.lon === dropoff.lon
@@ -66,7 +70,7 @@ export function RideMap({ plan, searching, position, driverPosition, onRoad, bus
   }, [])
 
   useEffect(() => {
-    if (bus) return
+    if (singlePoint) return
     let active = true
     setCamera(undefined)
     setTilesFailed(false)
@@ -74,12 +78,14 @@ export function RideMap({ plan, searching, position, driverPosition, onRoad, bus
       if (active) setRoute({ key, road })
     })
     return () => { active = false }
-  }, [key,bus])
+  }, [key,singlePoint])
 
   // Retry a failed basemap when the next live bus update arrives.
   const busUpdate = bus && driverPosition.at
   useEffect(() => { if (busUpdate) setTilesFailed(false) }, [busUpdate])
 
+  const nearbyUpdate = nearbyOnly && nearby
+  useEffect(()=>{ if(nearbyUpdate)setTilesFailed(false) },[nearbyUpdate])
   const { width, height } = size
   const compact = height < 300 || width < 420
   const world = (p) => project(p, pickup.lon)
@@ -99,18 +105,36 @@ export function RideMap({ plan, searching, position, driverPosition, onRoad, bus
     top = Math.min(top, y)
     bottom = Math.max(bottom, y)
   }
+  // Only the pickup view follows the nearby fleet. Keep route framing
+  // stable on checkout and never send available drivers to the road API.
+  if(nearbyOnly) {
+    const margin=0.007 / (360*Math.cos(pickup.lat*Math.PI/180))
+    let across=margin,down=margin
+    for(const point of nearby??[]) {
+      const [px,py]=world([point.lon,point.lat])
+      across=Math.max(across,Math.abs(px-start[0]))
+      down=Math.max(down,Math.abs(py-start[1]))
+    }
+    left=start[0]-across
+    right=start[0]+across
+    top=start[1]-down
+    bottom=start[1]+down
+  }
+  // Leave room for the nearby-drivers control above the route on phones.
+  const topInset=nearby && !nearbyOnly && compact ? 20 : 0
   const fit = Math.min(Math.max(40, width - (compact ? 104 : 154)) / (right - left),
-    Math.max(40, height - (bus ? 126 : compact ? 98 : 140)) / (bottom - top))
-  const autoZoom = clamp(Math.log2(fit / 256), 2, 17)
+    Math.max(40, height - topInset - (bus ? 126 : compact ? 98 : 140)) / (bottom - top))
+  const autoZoom = clamp(Math.log2(fit / 256), 2, nearbyOnly ? 15 : 17)
   const { zoom, x, y } = camera ?? { zoom: autoZoom, x: (left + right) / 2, y: (top + bottom) / 2 }
   const scale = 256 * 2 ** zoom
   const originX = x * scale - width / 2 + (compact ? 14 : 10)
-  const originY = y * scale - height / 2 + 3
+  const originY = y * scale - (height + topInset) / 2 + 3
   const pixel = ([px, py]) => [Math.round(px * scale - originX), Math.round(py * scale - originY)]
   const [from, to] = [pixel(start), pixel(end)]
   const riderPixel = rider && pixel(rider)
   const driverPixel = driver && pixel(driver)
   const stopPixels = waypoints.slice(1, -1).map(pixel)
+  const groups=markerGroups(nearby??[],point=>pixel(world([point.lon,point.lat])),[from,to,...stopPixels])
   const points = path.map(pixel).filter(([a, b], i, arr) =>
     !i || a !== arr[i - 1][0] || b !== arr[i - 1][1]).join(' ')
 
@@ -137,15 +161,15 @@ export function RideMap({ plan, searching, position, driverPosition, onRoad, bus
     setCamera({ zoom: clamp(zoom + delta, 2, 19), x, y })
   }
   function pin([px, py], first) {
-    const label = bus ? 'Pickup' : roundTrip ? 'Pickup & drop-off' : first ? 'Pickup' : 'Drop-off'
+    const label = singlePoint ? tr('Pickup') : roundTrip ? 'Pickup & drop-off' : first ? 'Pickup' : 'Drop-off'
     const align = px > width / 2 - 20 ? 'left' : 'right'
     const labelWidth = roundTrip ? 175 : 112
     const crowded = stopPixels.some(([sx, sy]) => Math.abs(py-sy) < 36 &&
       Math.abs(px-sx) < labelWidth && (align === 'left' ? sx < px : sx > px))
-    return <span className={'rm-pin ' + (!bus && roundTrip ? 'rm-from rm-to' : first ? 'rm-from' : 'rm-to')} style={{ left: px, top: py }} title={label}>
+    return <span className={'rm-pin ' + (!singlePoint && roundTrip ? 'rm-from rm-to' : first ? 'rm-from' : 'rm-to')} style={{ left: px, top: py }} title={label}>
       {bus && <b className={py < driverPixel[1] ? 'above' : 'below'}>Pickup</b>}
       {first && searching && <i className="rm-search"/>}
-      {!bus && !compact && !crowded && <b className={align}>{label}</b>}
+      {!singlePoint && !compact && !crowded && <b className={align}>{label}</b>}
     </span>
   }
   // A trip may visit a location more than once. Keep all visit numbers
@@ -159,7 +183,7 @@ export function RideMap({ plan, searching, position, driverPosition, onRoad, bus
   })
   const status = [
     tilesFailed && (bus ? 'Bus GPS · ' + driverPosition.lat + ', ' + driverPosition.lon : 'Map unavailable'),
-    !bus && (road === undefined ? 'Loading route…' : !road && 'Direct line only'),
+    !singlePoint && (road === undefined ? 'Loading route…' : !road && 'Direct line only'),
   ].filter(Boolean).join(' · ')
 
   const vehicleLabel = bus ? 'Bus location' : 'Driver location'
@@ -169,7 +193,7 @@ export function RideMap({ plan, searching, position, driverPosition, onRoad, bus
   const riderLabel = position ? '. Rider location at latitude ' + position.lat.toFixed(5) +
     ', longitude ' + position.lon.toFixed(5) : ''
   return <div className={'rm-map' + (compact ? ' rm-compact' : '')} ref={map} role="region"
-    aria-label={busLabel || 'Trip map from ' + pickup.name + via + ' to ' + dropoff.name + riderLabel + (driver ? '. Driver location shown' : '')}>
+    aria-label={nearbyOnly ? tr('Nearby drivers')+' · '+pickup.name : busLabel || 'Trip map from ' + pickup.name + via + ' to ' + dropoff.name + riderLabel + (driver ? '. Driver location shown' : '')}>
     {width > 0 && <>
       <div className="rm-move" aria-hidden="true" style={{touchAction: camera ? 'none' : 'pan-y'}}
         onPointerDown={e => {
@@ -191,7 +215,7 @@ export function RideMap({ plan, searching, position, driverPosition, onRoad, bus
         }}
         onPointerCancel={e => {drag.current = null; e.currentTarget.style.transform = ''}}>
         <div className="rm-tiles">{tiles}</div>
-        {!bus && <svg width="100%" height="100%" fill="none" strokeLinejoin="round" strokeLinecap="round">
+        {!singlePoint && <svg width="100%" height="100%" fill="none" strokeLinejoin="round" strokeLinecap="round">
           {road ? <>
             <path d={'M' + from + 'L' + pixel(path[0]) + 'M' + to + 'L' + pixel(path[path.length-1])}
               stroke="#292929" strokeWidth="3" strokeDasharray="2 5"/>
@@ -200,6 +224,14 @@ export function RideMap({ plan, searching, position, driverPosition, onRoad, bus
             <polyline points={points} stroke="#ffc328" strokeWidth="3.5"/>
           </> : <polyline points={points} stroke="#25282a" strokeDasharray="5 7" strokeWidth="3.5"/>}
         </svg>}
+        {groups.map(({x,y,count,vehicle})=>{
+          const category=vehicleFor(vehicle)
+          const Icon=count===1 && category.template===4 ? Motorbike : CarFront
+          const title=count===1 ? category.title : count+' '+tr('Nearby drivers')
+          return <span key={x+','+y} className="rm-available" style={{left:x,top:y}} title={title}>
+            <Icon size={18} strokeWidth={2.3} aria-hidden/>{count>1&&<b>{count}</b>}
+          </span>
+        })}
         {plan.pickup && pin(from, true)}
         {!roundTrip && pin(to, false)}
         {[...markers].map(([key,{point:[px,py],visits}])=>{
@@ -219,7 +251,7 @@ export function RideMap({ plan, searching, position, driverPosition, onRoad, bus
       <div className="rm-controls">
         <button type="button" aria-label="Zoom in" disabled={zoom >= 19} onClick={() => changeZoom(1)}><Plus size={19}/></button>
         <button type="button" aria-label="Zoom out" disabled={zoom <= 2} onClick={() => changeZoom(-1)}><Minus size={19}/></button>
-        <button type="button" aria-label="Fit route" title="Fit route" onClick={() => setCamera(undefined)}><Scan size={17}/></button>
+        <button type="button" aria-label={nearbyOnly?tr('Fit drivers'):'Fit route'} title={nearbyOnly?tr('Fit drivers'):'Fit route'} onClick={() => setCamera(undefined)}><Scan size={17}/></button>
       </div>
       <div className="rm-credits">
         <a target="_blank" rel="noopener" href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>

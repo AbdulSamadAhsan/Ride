@@ -24,6 +24,7 @@ import { TripSafety } from './TripSafety.jsx'
 import { DriverSafety } from './DriverSafety.jsx'
 import { CompletedRideCases } from './TripCases.jsx'
 import { RiderEndOtp } from './EndRide.jsx'
+import { NearbyRoute } from './NearbyDrivers.jsx'
 import { RideMap } from './RideMap.jsx'
 import { Car, RideRates } from './Shared.jsx'
 import { Arrival } from './Arrival.jsx'
@@ -171,6 +172,8 @@ export function RideScreen({kind='ride',initialBooking,match,setMatch,rentalHour
   }
   const previewOnly = !tracking && request.active
   const title = ride?.queuedDriver?'Next in line':waitingForPool?'Waiting for a co-rider':status ? titles[status] : previewOnly ? 'Route preview' : 'Confirm your ride'
+  const showNearby=(!!estimate && !request.active) ||
+    (searching && !ride.queuedDriver && !waitingForPool && !(ride.dispatchAt>Date.now()))
   const canCancel = canCancelRide(status)
   const validTime = !plan.when || plan.when > Date.now()
 
@@ -353,7 +356,9 @@ export function RideScreen({kind='ride',initialBooking,match,setMatch,rentalHour
         {ride && <div className="rs-id">Ride reference · {ride.id.slice(0,8).toUpperCase()}</div>}
       </div>
       <section aria-label="Your route" className="rs-map">
-        <RideMap plan={plan} searching={searching} driverPosition={driverMap.point} onRoad={driverMap.setRoad}/>
+        {showNearby ? <NearbyRoute plan={plan} searching={searching} searchingId={searching?ride.id:undefined}
+          womenOnly={match?.womenOnly} onRoad={driverMap.setRoad}/> :
+          <RideMap plan={plan} searching={searching} driverPosition={driverMap.point} onRoad={driverMap.setRoad}/>}
       </section>
     </div>
     {checking && canCancel && <CancelDialog request={request} searching={searching} close={()=>setChecking(false)}/>}
