@@ -606,6 +606,13 @@ export async function handleBus({body,request,accounts,read,write,now,fail,reply
     } else if(role==='admin') {
       identity=await accounts.busDrivers(body,request,payroll)
       if(identity instanceof Response)return identity
+    } else if(role==='driver' && typeof body.key==='string' && body.key.startsWith('as_')) {
+      // The signed-in member determines the assignment on every retry.
+      // Neither an owner session nor a client-supplied driver ID grants this access.
+      identity=await accounts.authorize('admin',body,request)
+      if(identity instanceof Response)return identity
+      if(identity?.staffRole!=='busDriver' || !identity.owner || !identity.driver)
+        return fail('Bus driver access required.',403)
     } else if(role!=='public') {
       const passenger=role==='rider'
       if(!validToken(token) || (passenger && (!riderKey || !riderId)))return fail('Sign in to continue.',401)

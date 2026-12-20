@@ -29,3 +29,6 @@
 .staff-app .staff-tabs{justify-content:flex-start;flex-wrap:wrap;margin-bottom:18px}
 .staff-app .brand{font-size:25px}
 @media(max-width:380px){.staff-app .brand span{display:none}.staff-title h1{font-size:25px}}
+.account-security select{min-width:0;width:100%;text-overflow:ellipsis}
+.team-bus-link{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px;border-radius:16px;border:1px solid var(--line);background:white;padding:16px 20px}
+.team-bus-link p{color:var(--muted);font-size:14px}

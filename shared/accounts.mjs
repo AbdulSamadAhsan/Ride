@@ -208,6 +208,11 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
       const member=data.adminSecurity.staff?.find(m=>m.id===found.id)
       if(!member || !Object.hasOwn(staffActions,member.role))return
       if(body.action==='logoutAdmin' || staffActions[member.role].includes(body.action)) {
+        if(member.role==='busDriver' && body.action!=='logoutAdmin') {
+          const driver=linkedDriver(data,member,time)
+          if(!driver)return
+          return {hash,staffRole:member.role,staffId:member.id,busDriver:driver}
+        }
         return {hash,staffRole:member.role,staffId:member.id}
       }
       return
@@ -528,6 +533,10 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
           (body.expectedChangedAt!==undefined && body.expectedChangedAt!==(current.changedAt??null))) {
         return fail('The account status changed. Refresh before trying again.',409)
       }
+      if(suspended && role==='driver') {
+        const linked=data.adminSecurity?.staff?.find(m=>m.role==='busDriver' && m.driverAccount===user.id)
+        if(linked)data.sessions=data.sessions.filter(s=>s.role!=='admin'||s.id!==linked.id)
+      }
       user.suspended=suspended
       user.suspensionChangedAt=time
       if (until!==undefined) user.suspendedUntil=until
@@ -546,12 +555,20 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
   // Verify the sharing device against this account snapshot for both the
   // fleet owner and booked passengers. A revoked session or suspension
   // removes GPS visibility even before the latest fix expires.
+  function linkedDriver(data,member,time) {
+    const driver=data.users.find(u=>u.id===member.driverAccount && u.email===member.email)
+    if(driver && !isSuspended(driver,time))return driver
+  }
   function busVisibility(data) {
     return (owner,session)=>{
       const driver=data.users.find(u=>u.owner===owner)
       const time=now()
-      return !!driver && !isSuspended(driver,time) &&
-        driverSessions(data,driver,time).some(s=>trackingSession(s.hash)===session)
+      if(!driver || isSuspended(driver,time))return false
+      if(driverSessions(data,driver,time).some(s=>trackingSession(s.hash)===session))return true
+      if(data.adminSecurity?.scope!==adminId)return false
+      const member=data.adminSecurity.staff?.find(m=>m.role==='busDriver' && m.driverAccount===driver.id && m.email===driver.email)
+      return !!member && data.sessions.some(s=>s.role==='admin' && s.id===member.id &&
+        s.until>time && trackingSession(s.hash)===session)
     }
   }
   async function authorize(role,body,request) {
@@ -559,6 +576,7 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
     const {data}=await storage.read(false)
     const auth=session(data,role,body,now(),request)
     if (!auth) return expired()
+    if(auth.busDriver)return {staffRole:'busDriver',owner:auth.busDriver.owner,driver:auth.busDriver.driver,sessionHash:auth.hash}
     if(auth.staffRole)return {staffRole:auth.staffRole,staffId:auth.staffId}
     if(role==='admin' && body.action==='adminLiveBuses')return {canTrackBus:busVisibility(data)}
     if(role==='admin' && body.action==='adminOverview')return {pendingDocuments:pendingDocuments(data),accountActivity:data.audit}
@@ -635,6 +653,7 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
       if(readOnly)return respond({enabled})
       const email=normalizeEmail(body.email)
       const member=login && email!==admin ? security.staff?.find(m=>m.email===email) : undefined
+      const linked=member?.role==='busDriver' ? linkedDriver(data,member,time) : undefined
       const subject=member?.id??adminId
       data.sessions=data.sessions.filter(s=>s.until>time)
       data.failures=data.failures.filter(f=>f.until>time)
@@ -648,7 +667,9 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
         }
         accepted=authenticator.check(pending,code,time)
       } else {
-        const record=login && email!==admin ? member?.passwordHash : security.passwordHash ?? adminPassword
+        const record=login && email!==admin
+          ? (member?.role==='busDriver' ? linked?.passwordHash : member?.passwordHash)
+          : security.passwordHash ?? adminPassword
         if(!validPassword(password))return fail('Enter your current password.')
         if(matched===undefined || record!==checked) {
           checked=record
@@ -673,7 +694,17 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
         result=issue(data,'admin',member,time)
       } else if(action==='createStaff'||action==='revokeStaff') {
         const team=security.staff??=[]
-        if(action==='createStaff') {
+        if(action==='createStaff' && body.role==='busDriver') {
+          // Bind an existing driver. The owner never enters or copies their password.
+          const matches=data.users.filter(user=>fleetId('driver',user)===body.driverId)
+          const driver=matches.length===1 && matches[0]
+          if(!driver || isSuspended(driver,time) || !validRecord(driver.passwordHash))
+            return fail('Choose an active registered driver.',409)
+          if(driver.email===admin || team.some(m=>m.email===driver.email || m.driverAccount===driver.id))
+            return fail('This driver already has admin panel access.',409)
+          team.push({id:random(),role:'busDriver',driverAccount:driver.id,
+            name:driver.driver.name,email:driver.email,createdAt:time})
+        } else if(action==='createStaff') {
           const name=riderName(body.name)
           if(!name || !email || typeof body.role!=='string' || !Object.hasOwn(staffActions,body.role)) {
             return fail('Choose a role and enter a name and email address.')

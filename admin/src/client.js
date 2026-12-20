@@ -107,7 +107,7 @@ export async function loginAdmin(email,password,code) {
      !Number.isSafeInteger(auth.now)||!Number.isSafeInteger(auth.expiresAt)||auth.expiresAt<=auth.now) {
     throw new Error('Couldn’t start your session. Sign in again.')
   }
-  if(auth.staffRole!==undefined && !['verification','support','finance'].includes(auth.staffRole))throw new Error('Unknown admin role.')
+  if(auth.staffRole!==undefined && !['verification','support','finance','busDriver'].includes(auth.staffRole))throw new Error('Unknown admin role.')
   return {key:auth.key,until:started+(auth.expiresAt-auth.now),...(auth.staffRole && {staffRole:auth.staffRole,name:auth.name})}
 }
 
@@ -118,7 +118,17 @@ export async function manageTeam(key,action='adminTeam',fields={}) {
   }
   return result
 }
+export async function busDriverRequest(body) {
+  try {
+    return await request(body)
+  } catch(error) {
+    if(error instanceof AccessError)error.status=401
+    throw error
+  }
+}
+
 export async function staffQueue(key,role) {
+  if(role==='busDriver')return // The booking panel loads its own live departure list.
   const result=role==='verification' ? {documents:await adminDocuments(key)} : await request({action:'staffQueue',key})
   if((role==='support'&&!Array.isArray(result?.driverReports))
     ||(role==='finance'&&(!Array.isArray(result?.payments)||!Array.isArray(result?.topUps)))) {

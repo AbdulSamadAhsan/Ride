@@ -5,18 +5,50 @@ import { Dialog } from './Dialog.jsx'
 import { Records } from './Records.jsx'
 import { DriverReview } from './DriverReview.jsx'
 import { Review } from './Review.jsx'
-import { AccessError, decide, manageTeam, staffQueue } from './client.js'
+import { AccessError, adminAccounts, decide, manageTeam, staffQueue } from './client.js'
 import './security.css'
 
 const roles={
+  busDriver:{name:'Bus driver',scope:'Manage assigned departures, check tickets, sell walk-in seats and cancel unboarded bookings with wallet refunds.'},
   verification:{name:'Verification',pages:['Driver documents'],scope:'Inspect and approve or reject pending driver documents.'},
   support:{name:'Support',pages:['Driver reports'],scope:'Review pending driver reports and reply to riders.'},
   finance:{name:'Finance',pages:['Payments','Wallet top-ups'],scope:'Confirm or reject pending driver payments and rider top-up requests.'},
 }
 
-export function Team({access,close,logout}) {
+function DriverChoice({access,staff,logout}) {
+  const [drivers,setDrivers]=useState()
+  const [error,setError]=useState('')
+  useEffect(()=>{
+    let active=true
+    adminAccounts(access).then(accounts=>{
+      if(!active)return
+      setDrivers(accounts.filter(a=>a.role==='driver'&&!a.suspended&&!staff.some(m=>m.email===a.email))
+        .sort((a,b)=>Number(!!b.busOnly)-Number(!!a.busOnly)||a.name.localeCompare(b.name)))
+    }).catch(e=>{
+      if(!active)return
+      if(e instanceof AccessError)logout(e.message)
+      else setError(e.message)
+    })
+    return ()=>{active=false}
+  },[access,staff])
+  return <>
+    <label>Driver account
+      <select required name="driverId" defaultValue="">
+        <option value="" disabled>{drivers?'Choose a driver':'Loading drivers…'}</option>
+        {drivers?.map(d=><option key={d.id} value={d.id}>{d.name} · {d.email}{d.busOnly?' · Bus driver':''}</option>)}
+      </select>
+    </label>
+    {error&&<p role="alert">{error}</p>}
+    {drivers?.length===0?<p>No eligible drivers. Register a driver under Bus drivers or check their existing team access.</p>:
+      <p>The driver signs in here with their existing driver email and password. They can only manage their own assigned bus trips.</p>}
+  </>
+}
+
+export function Team({access,close,logout,busesOnly=false}) {
   const [data,setData]=useState()
-  const [role,setRole]=useState('verification')
+  const initial=busesOnly?'busDriver':'verification'
+  const [role,setRole]=useState(initial)
+  const members=data?.staff.filter(m=>!busesOnly||m.role==='busDriver')
   const [edit,setEdit]=useState()
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState('')
@@ -36,7 +68,7 @@ export function Team({access,close,logout}) {
     setEdit(member)
     setNotice('')
     setError('')
-    setRole('verification')
+    setRole(initial)
   }
   async function submit(event) {
     event.preventDefault()
@@ -50,7 +82,8 @@ export function Team({access,close,logout}) {
     try {
       const next=await manageTeam(access,edit.id?'revokeStaff':'createStaff',{...fields,id:edit.id})
       setData(next)
-      setNotice(edit.id?'Access revoked. Their admin sessions are closed.':'Team member added. Share the sign-in details privately.')
+      setNotice(edit.id?'Access revoked. Their admin sessions are closed.':role==='busDriver'?
+        'Booking access granted. The driver can now sign in here with their driver credentials.':'Team member added. Share the sign-in details privately.')
       setEdit(undefined)
     } catch(e) {
       if(e instanceof AccessError)logout(e.message)
@@ -60,37 +93,40 @@ export function Team({access,close,logout}) {
       setBusy(false)
     }
   }
-  return <Dialog title={!edit?'Admin team':edit.id?'Revoke access':'Add team member'} busy={busy} close={()=>{if(!submitting.current)close()}}>
+  return <Dialog title={!edit?(busesOnly?'Bus driver access':'Admin team'):edit.id?'Revoke access':busesOnly?'Grant booking access':'Add team member'} busy={busy} close={()=>{if(!submitting.current)close()}}>
     <div className="account-security">
       {!data ? error ? <button className="secondary" onClick={()=>{setError('');setRetry(n=>n+1)}}>Retry</button>
         : <p role="status">Loading team…</p>
       : !edit ? <>
-        <p>Give each team member a separate sign-in and one review queue. Only the owner can manage the team and security settings.</p>
-        <button className="primary" onClick={()=>choose({})}><Plus size={17}/>Add team member</button>
+        <p>{busesOnly?'Drivers listed here can manage their assigned bus bookings through Roam Admin. Revoking this role keeps the regular driver account active.':'Choose a role for each team member. Only the owner can manage the team and security settings.'}</p>
+        <button className="primary" onClick={()=>choose({})}><Plus size={17}/>{busesOnly?'Grant booking access':'Add team member'}</button>
         {notice&&<p role="status">{notice}</p>}
-        {!data.staff.length&&<p>No team members yet.</p>}
-        {data.staff.map(member=><div className="team-row" key={member.id}>
+        {!members.length&&<p>{busesOnly?'No bus drivers have panel access yet.':'No team members yet.'}</p>}
+        {members.map(member=><div className="team-row" key={member.id}>
           <div><strong dir="auto">{member.name}</strong><p>{member.email}</p><small>{roles[member.role].name}</small></div>
           <button className="secondary" aria-label={'Revoke access for '+member.email} onClick={()=>choose(member)}>Revoke</button>
         </div>)}
       </> : <form onSubmit={submit} aria-busy={busy}>
         {edit.id ? <p>End all admin sessions for <strong>{edit.email}</strong> and remove their access?</p> : <>
-          <label>Full name<input name="name" autoComplete="off" maxLength={40} required/></label>
-          <label>Staff email<input name="email" autoComplete="off" type="email" maxLength={254} required/></label>
+
           <label>Role<select name="role" value={role} onChange={e=>setRole(e.target.value)}>
-            {Object.entries(roles).map(([key,item])=><option value={key} key={key}>{item.name}</option>)}
+            {Object.entries(roles).filter(([key])=>!busesOnly||key==='busDriver').map(([key,item])=><option value={key} key={key}>{item.name}</option>)}
           </select></label>
           <p>{roles[role].scope}</p>
+          {role==='busDriver'?<DriverChoice access={access} staff={data.staff} logout={logout}/>:<>
+          <label>Full name<input name="name" autoComplete="off" maxLength={40} required/></label>
+          <label>Staff email<input name="email" autoComplete="off" type="email" maxLength={254} required/></label>
           <label>Staff password<input name="newPassword" type="password" autoComplete="new-password" minLength={6} maxLength={128}
             placeholder="At least 6 characters" required/></label>
           <p>This member signs in with their own email and password. Keep your owner credentials private.</p>
+          </>}
         </>}
         <label>Your owner password<input type="password" name="password" required autoComplete="current-password" minLength={6} maxLength={128}/></label>
         {data.enabled&&<label>Authenticator code<input name="code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6}
           autoComplete="one-time-code" required placeholder="Fresh 6-digit code"/></label>}
         <div className="security-buttons">
           <button type="button" disabled={busy} className="secondary" onClick={()=>choose(undefined)}>Back</button>
-          <button type="submit" disabled={busy} className="primary">{busy?'Saving…':edit.id?'Revoke access':'Create account'}</button>
+          <button type="submit" disabled={busy} className="primary">{busy?'Saving…':edit.id?'Revoke access':role==='busDriver'?'Grant access':'Create account'}</button>
         </div>
       </form>}
       {error&&<div role="alert" className="form-error">{error}</div>}

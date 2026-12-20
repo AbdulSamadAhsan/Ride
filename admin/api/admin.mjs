@@ -4,7 +4,15 @@ const url = 'https://roam-city-rides.vercel.app/api/dispatch'
 const headers = {'Content-Type':'application/json','Cache-Control':'private, no-store'}
 const fail=(error,status)=>Response.json({error},{status,headers})
 const busActions=['adminLiveBuses','adminBusTrips','saveBus','saveBusTrip','cancelBusTrip','advanceBusTrip']
+const bookingActions={
+  driverBusTrips:[],startBusTrip:[],
+  busLocation:['version','lat','lon','accuracy','shareWithFleet','stop'],
+  boardBus:['ticketId','code','cashCents'],nextBusStop:['stopIndex','expectedTicketCount'],
+  sellBusSeats:['from','to','seats','name','requestId','cashCents'],
+  cancelBusBooking:['ticketId','expectedWalletCents','reason'],
+}
 const operations={
+  ...bookingActions,
   reassignBusDriver:['id','revision','expectedStatus','stopIndex','expectedTicketCount','expectedBoardedCount','driverId'],
   reviewPassengerReport:['id','decision','resolution'],setGuestBlock:['id','blocked','reason'],
   adminBusPayroll:[],saveBusPay:['driverId','revision','period','salaryCents','commissionBps'],
@@ -49,11 +57,15 @@ export function adminGateway(send) {
     } else {
       if (typeof key!=='string'||!key.trim()||key.length>256) return fail('Sign in to Roam Admin.',401)
       payload={action,key}
+      if (Object.hasOwn(bookingActions,action)) {
+        if(!/^as_[a-f0-9]{64}$/.test(key))return fail('Sign in to Roam Admin.',401)
+        Object.assign(payload,{id,revision:body.revision,walletTickets:true})
+      }
       if (Object.hasOwn(operations,action)) for (const field of operations[action]) payload[field]=body[field]
       if (['startAdminTotp','disableAdminTotp','changeAdminPassword'].includes(action)) payload.password=password
       if (['confirmAdminTotp','disableAdminTotp','changeAdminPassword'].includes(action)) payload.code=body.code
       if (action==='changeAdminPassword') payload.newPassword=body.newPassword
-      if (action==='createStaff') Object.assign(payload,{password,code:body.code,name:body.name,email,role:body.role,newPassword:body.newPassword})
+      if (action==='createStaff') Object.assign(payload,{password,code:body.code,name:body.name,email,role:body.role,driverId:body.driverId,newPassword:body.newPassword})
       if (action==='revokeStaff') Object.assign(payload,{password,code:body.code,id})
       if (action==='viewDocument') Object.assign(payload,{id,index:body.index})
       if (action==='reviewDocument') Object.assign(payload,{id,decision,reason:body.reason})

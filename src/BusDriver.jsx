@@ -224,7 +224,7 @@ function Advance({trip,busy,submit,back}) {
   </>
 }
 
-function DriverSchedule({auth,close,onChange,location,dedicated,initialHistory=false}) {
+function DriverSchedule({send=dispatch,auth,close,onChange,location,dedicated,initialHistory=false}) {
   const [data,setData]=useState()
   const [selected,setSelected]=useState()
   const [tab,setTab]=useState(initialHistory?'history':'schedule')
@@ -245,7 +245,7 @@ function DriverSchedule({auth,close,onChange,location,dedicated,initialHistory=f
     if (writing.current || document.hidden) return
     const version=++request.current
     try {
-      const result=await dispatch({...auth,action:'driverBusTrips',walletTickets:true})
+      const result=await send({...auth,action:'driverBusTrips',walletTickets:true})
       if (version!==request.current) return
       location.observe(result)
       setData(result)
@@ -277,7 +277,7 @@ function DriverSchedule({auth,close,onChange,location,dedicated,initialHistory=f
     setError('')
     setMessage('')
     try {
-      const result=await dispatch({...auth,action,id:trip.id,revision:trip.revision,walletTickets:true,...fields})
+      const result=await send({...auth,action,id:trip.id,revision:trip.revision,walletTickets:true,...fields})
       if (request.current!==version) return
       location.observe(result)
       setData(result)
@@ -377,10 +377,10 @@ function DriverSchedule({auth,close,onChange,location,dedicated,initialHistory=f
   }} back={selected?back:undefined}>{content}</Modal>
 }
 
-export function BusDriver({auth,onChange,active,dedicated,initialHistory}) {
+export function BusDriver({auth,send=dispatch,onChange,active,dedicated,initialHistory}) {
   const [open,setOpen]=useState(false)
-  const location=useBusLocation(auth)
-  if (dedicated) return <DriverSchedule auth={auth} location={location} onChange={onChange}
+  const location=useBusLocation(auth,send)
+  if (dedicated) return <DriverSchedule send={send} auth={auth} location={location} onChange={onChange}
     dedicated initialHistory={initialHistory}/>
   return <>
     <button className="bd-launch" type="button" aria-haspopup="dialog" onClick={()=>setOpen(true)}>
@@ -390,6 +390,6 @@ export function BusDriver({auth,onChange,active,dedicated,initialHistory}) {
     </button>
     <a href="#bus-driver" className="bd-panel-link">{text('Manage bus bookings','بس کی بکنگ سنبھالیں')}<ChevronRight size={16} aria-hidden/></a>
     {!open && <BusLocation location={location}/>}
-    {open && <DriverSchedule key={auth.token} auth={auth} location={location} onChange={onChange} close={()=>setOpen(false)}/>}
+    {open && <DriverSchedule send={send} key={auth.token} auth={auth} location={location} onChange={onChange} close={()=>setOpen(false)}/>}
   </>
 }

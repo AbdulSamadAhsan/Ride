@@ -3,6 +3,7 @@ import {createHmac,createCipheriv,createDecipheriv,randomBytes,timingSafeEqual} 
 // Session keys never encode privileges. Resolve the current member and
 // their exact permissions in the private accounts record on every request.
 export const staffActions={
+  busDriver:['driverBusTrips','busLocation','startBusTrip','boardBus','nextBusStop','sellBusSeats','cancelBusBooking'],
   verification:['adminDocuments','viewDocument','reviewDocument'],
   support:['staffQueue','reviewDriverReport'],
   finance:['staffQueue','reviewPayment','reviewTopUp','reviewCashTopUp'],

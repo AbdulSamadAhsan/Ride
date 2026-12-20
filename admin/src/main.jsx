@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { ArrowRight, ArrowUpRight, ChevronDown, Eye, EyeOff, LoaderCircle, LockKeyhole, Mail, MapPin, ShieldCheck } from 'lucide-react'
@@ -9,6 +9,8 @@ import { Brand } from './Brand.jsx'
 import { loginAdmin, logoutAdmin, overview, staffQueue } from './client.js'
 import './base.css'
 import './dashboard.css'
+
+const BusWorkspace=lazy(()=>import('./BusWorkspace.jsx'))
 
 function SignIn({start,message}) {
   const [busy,setBusy]=useState(false)
@@ -74,12 +76,12 @@ function SignIn({start,message}) {
       <section className="login-box">
         <div className="shield"><ShieldCheck size={30} strokeWidth={1.9}/></div>
         <h1>Admin sign in</h1>
-        <p>Access the Roam Pakistan fleet dashboard.</p>
+        <p>Fleet staff and authorized bus drivers can sign in here.</p>
         <form onSubmit={submit} onChange={()=>setError('')} aria-busy={busy}>
           <label htmlFor="email">Email address</label>
           <div className={'login-input'+(error?' invalid':'')}>
             <Mail size={19} aria-hidden/>
-            <input type="email" id="email" name="email" ref={email} placeholder="Enter your admin email" required readOnly={busy} onChange={()=>setNeedsCode(false)}
+            <input type="email" id="email" name="email" ref={email} placeholder="Enter your email address" required readOnly={busy} onChange={()=>setNeedsCode(false)}
               maxLength={254} autoComplete="username" autoCapitalize="none" spellCheck={false} aria-describedby={error?'signin-error':undefined}/>
           </div>
           <label htmlFor="password">Password</label>
@@ -105,7 +107,7 @@ function SignIn({start,message}) {
         </form>
         <details>
           <summary>Need help signing in? <ChevronDown size={16}/></summary>
-          <p>Use the admin email and password provided by your fleet owner. Contact them if you need help restoring access.</p>
+          <p>Bus drivers can use their driver email and password once the owner grants the Bus driver role in Admin team. Other staff should use their fleet credentials.</p>
         </details>
       </section>
       <footer><LockKeyhole size={14}/>Restricted to authorized fleet staff</footer>
@@ -150,6 +152,9 @@ function App() {
     }
   },[session])
   if (!session) return <SignIn start={setSession} message={message}/>
+  if (session.staffRole==='busDriver') return <Suspense fallback={<p role="status">Loading bus bookings…</p>}>
+    <BusWorkspace session={session} logout={logout}/>
+  </Suspense>
   if (session.staffRole) return <StaffDashboard session={session} logout={logout}/>
   return <Dashboard access={session.key} initial={session.data} logout={logout}/>
 }

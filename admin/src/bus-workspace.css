@@ -1,0 +1,11 @@
+.bus-workspace{--surface:#f4f5f6}
+.bus-workspace main{max-width:710px}
+.bus-workspace .circle{display:inline-grid;place-items:center;min-width:44px;min-height:44px;border-radius:50%;background:var(--surface)}
+.bus-workspace dialog{width:min(560px,calc(100% - 24px));max-height:92dvh;border:0;padding:0;border-radius:20px;color:var(--ink)}
+.bus-workspace dialog::backdrop{background:#141720ac}
+.bus-workspace .modal-wrap{padding:0 clamp(14px,4vw,24px) 22px}
+.bus-workspace .modal-header{display:flex;align-items:center;gap:10px}
+.bus-workspace .modal-header h2{flex:1;min-width:0;overflow-wrap:anywhere}
+.bus-workspace .error{color:#ac351d}
+.bus-workspace .bd-panel ul{padding:0;margin:0}
+@media(max-width:480px){.bus-workspace main{margin:22px auto;padding:0 10px}.bus-workspace h1{font-size:24px}}

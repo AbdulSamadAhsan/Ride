@@ -35,15 +35,15 @@ async function register() {
     const {accounts}=await post(dispatch,{action:'adminRegisterDriver',key,driver:{name,busOnly:true},
       cnic:'12345-1234567-1',...credentials})
     const session=await post(dispatch,{action:'loginDriver',...credentials})
-    drivers.push({id:accounts.find(a=>a.name===name).id,auth:{token:session.token,key:session.key}})
+    drivers.push({credentials,id:accounts.find(a=>a.name===name).id,auth:{token:session.token,key:session.key}})
   }
   const {token,key:riderKey}=await post(dispatch,{action:'registerRider',email:'sara@example.test',name:'Sara',password:secret()})
-  return {key,settings,drivers,rider:{token,riderId:token,riderKey},directory:(await storage.read()).data}
+  return {password,key,settings,drivers,rider:{token,riderId:token,riderKey},directory:(await storage.read()).data}
 }
 const seed=register()
 
 async function fixture({flat=false}={}) {
-  const {settings,key,drivers:[first,other],rider,directory}=await seed
+  const {settings,password,key,drivers:[first,other],rider,directory}=await seed
   const storage=memoryAccounts()
   await storage.write(directory,0)
   let state={version:0,rides:[],archives:[]},time=start,intercept
@@ -98,7 +98,7 @@ async function fixture({flat=false}={}) {
       stopIndex:current.stopIndex,expectedTicketCount:current.tickets.length,
       expectedBoardedCount:current.tickets.filter(t=>t.paidAt).length})).trips[0]
   }
-  return {drive,admin,open,next,sale,sell,cancel,book,wallet,entries,tickets,roster,schedule,pay,handoff,first,other,trip,
+  return {password,gateway,dispatch,drive,admin,open,next,sale,sell,cancel,book,wallet,entries,tickets,roster,schedule,pay,handoff,first,other,trip,
     advance:minutes=>{time+=minutes*minute},race:fn=>{intercept=fn}}
 }
 
@@ -284,4 +284,83 @@ test('a suspended driver cannot change tickets or collect walk-in revenue',async
   assert.equal(trip.tickets[0].status,'booked')
   assert.equal(trip.collectedCents,0)
   assert.deepEqual(await f.entries(),[-7000])
+})
+
+async function grant(f,driver=f.first) {
+  const {staff}=await f.admin('createStaff',{role:'busDriver',password:f.password,driverId:driver.id})
+  const member=staff.find(m=>m.email===driver.credentials.email.toLowerCase())
+  assert.deepEqual(Object.keys(member).sort(),['createdAt','email','id','name','role'])
+  const auth=await post(f.gateway,{action:'loginAdmin',...driver.credentials})
+  assert.equal(auth.staffRole,'busDriver')
+  return {id:member.id,key:auth.key,access:(action,fields={},expected)=>post(f.gateway,{
+    action,key:auth.key,id:f.trip.id,revision:f.trip.revision,...fields},expected)}
+}
+
+test('owner grants the bus role to a registered driver and the admin site restricts it to assigned bookings',async()=>{
+  const f=await fixture()
+  const create={role:'busDriver',password:f.password,driverId:f.first.id}
+  await post(f.gateway,{action:'loginAdmin',...f.first.credentials},401)
+  await f.admin('createStaff',{...create,password:'Wrong password'},400)
+  await f.admin('createStaff',{...create,driverId:'missing',newPassword:secret(),email:'fake@example.test'},409)
+  const captain=await grant(f)
+  await f.admin('createStaff',create,409)
+  await f.admin('driverBusTrips',{},403)
+  const other=await grant(f,f.other)
+  assert.deepEqual((await other.access('driverBusTrips',{token:f.first.auth.token,driverId:f.first.id})).trips,[])
+  await other.access('startBusTrip',{},404)
+  for(const action of ['adminOverview','adminAccounts','adminBusTrips','adminLiveBuses','adminBusPayroll',
+      'createStaff','saveBusTrip','reassignBusDriver','adminTeam','adminCreditWallet','staffQueue']) {
+    await post(f.dispatch,{action,key:captain.key,staffRole:'owner'},[401,403])
+  }
+  assert.equal((await captain.access('driverBusTrips')).trips[0].id,f.trip.id)
+  await f.handoff()
+  assert.deepEqual((await captain.access('driverBusTrips')).trips,[])
+  await captain.access('startBusTrip',{},404)
+  assert.equal((await other.access('driverBusTrips')).trips[0].id,f.trip.id)
+})
+
+test('admin-site bookings support wallet refunds, walk-ins, code boarding and stop progression',async()=>{
+  const f=await fixture()
+  const {access}=await grant(f)
+  const initial=await f.book(7000)
+  const first=(await access('driverBusTrips')).trips[0].tickets[0]
+  assert.equal(first.walletPaidCents,7000)
+  await access('cancelBusBooking',{ticketId:initial.id,expectedWalletCents:7000,reason:'Change of plan'})
+  assert.equal(await f.wallet(),7000)
+  const again=await f.book(0,{requestId:secret()})
+  await access('startBusTrip')
+  await access('boardBus',{ticketId:again.id,cashCents:18000,code:again.code})
+  const sale=f.sale({seats:[2]})
+  const result=await access('sellBusSeats',sale)
+  assert.equal(result.trips[0].collectedCents,36000)
+  assert.equal((await access('sellBusSeats',sale)).trips[0].collectedCents,36000)
+  await access('cancelBusBooking',{ticketId:again.id,expectedWalletCents:0,reason:'Already boarded'},409)
+  f.advance(17)
+  assert.equal((await access('nextBusStop',{stopIndex:0,expectedTicketCount:3})).trips[0].stopIndex,1)
+})
+
+test('revocation ends admin tracking and access, preserving normal driver sessions and bookings',async()=>{
+  const f=await fixture()
+  const ticket=await f.book()
+  const captain=await grant(f)
+  await captain.access('busLocation',{lat:24.87,lon:67.02,accuracy:10,version:0,shareWithFleet:true})
+  assert.ok((await f.tickets())[0].busPosition)
+  await f.admin('revokeStaff',{id:captain.id,password:f.password})
+  await captain.access('driverBusTrips',{},401)
+  await captain.access('startBusTrip',{},401)
+  await post(f.gateway,{action:'loginAdmin',...f.first.credentials},401)
+  assert.equal((await f.tickets())[0].busPosition,undefined)
+  assert.equal((await f.drive('driverBusTrips')).trips[0].tickets[0].id,ticket.id)
+})
+
+test('suspending a driver invalidates the admin booking session even after reinstatement',async()=>{
+  const f=await fixture()
+  const captain=await grant(f)
+  const change=suspended=>f.admin('setSuspension',{accountId:f.first.id,role:'driver',suspended,reason:'Review'})
+  await change(true)
+  await captain.access('driverBusTrips',{},401)
+  await post(f.gateway,{action:'loginAdmin',...f.first.credentials},401)
+  await change(false)
+  await captain.access('driverBusTrips',{},401)
+  await post(f.gateway,{action:'loginAdmin',...f.first.credentials})
 })

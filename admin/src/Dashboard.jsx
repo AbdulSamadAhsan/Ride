@@ -250,6 +250,12 @@ export function Dashboard({access,initial,logout}) {
             onClick={()=>void refresh()}><RefreshCw className={loading?'spin':''} size={17}/></button>
         </div>}
       </header>}
+      {page==='Bus drivers'&&<div className="team-bus-link">
+        <div><strong>Bus driver role</strong><p>Give a driver access to their own bookings on this admin site.</p></div>
+        <button type="button" className="secondary" onClick={()=>setSelected({kind:'team',bus:true})}>
+          <Users size={17} aria-hidden/>Manage booking access
+        </button>
+      </div>}
       {success&&<div className="flash" role="status"><SquareCheck size={17}/>{success}</div>}
       {error&&!separateFeed&&!accountPage&&<div className="flash warn" role="alert"><CircleAlert size={17}/>{error} <button onClick={()=>void refresh()}>Retry</button></div>}
       {page==='Drivers'&&<DuesLimit policy={data.duesPolicy} drivers={data.drivers} busy={loading||saving||!!error}
@@ -307,7 +313,7 @@ export function Dashboard({access,initial,logout}) {
           loading={['Driver reports','Passenger reports'].includes(page)&&loading} filter={route.filter} day={route.day} rider={route.rider} navigate={navigate}/>}
     </main>
     {selected&&(selected.kind==='team'?
-      <Team access={access} logout={logout} close={()=>setSelected(undefined)}/>:
+      <Team access={access} busesOnly={selected.bus} logout={logout} close={()=>setSelected(undefined)}/>:
       selected.kind==='security'?
       <Security access={access} logout={logout} close={()=>setSelected(undefined)}/>:
       selected.kind==='duesLimit'?
