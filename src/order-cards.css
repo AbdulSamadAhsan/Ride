@@ -9,6 +9,11 @@
 .svc-row>span:first-child{flex:1}
 .svc-card,.svc-form,.svc-info{display:grid;gap:10px;padding:16px;background:white;border:1px solid #dfe5e3;border-radius:18px;align-content:start}
 .svc-info{background:#eef6f3;border-color:#dbebe4}
+.svc-pickup{gap:6px}
+.svc-pickup .svc-time{color:#08644c;font-size:14px}
+.svc-pickup b{font-size:18px}
+.svc-pickup a[href^="tel:"]{min-height:40px;justify-self:start}
+.svc-pickup a.svc-btn{color:#141817;text-decoration:none;margin-top:4px}
 .svc-copy{white-space:pre-wrap;padding:12px;background:#f4f6f5;border-radius:12px}
 .svc .svc-card+.svc-card{margin-top:0}
 .svc .svc-status{border-radius:22px;background:#fff2ca;color:#604404;font-size:12px;font-weight:750;padding:6px 10px}

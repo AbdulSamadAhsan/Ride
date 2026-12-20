@@ -258,6 +258,32 @@ test('restaurant access is scoped and revocable, meal preparation precedes drive
   assert.equal(orders[0].total,25000)
 })
 
+test('food delivery keeps the original restaurant pickup separate from the customer address through acceptance and refresh',async()=>{
+  const {api,admin,customer,merchant,store,item,order}=await market('food')
+  const {key,token}=await post(api,{action:'registerDriver',driver:{name:'Amir',car:'Silver sedan',plate:'TEST-456',vehicle:0},
+    email:'amir@example.test',password:id(),cnic:'12345-1234567-1'})
+  const address='Gulberg Main Street, Lahore'
+  await customer('orderService',{...order,address,items:[{id:item.id,revision:1,quantity:1}],total:15000})
+  await merchant('merchantStep',{id:order.id,step:'prepare',revision:1})
+  await merchant('merchantStep',{id:order.id,step:'pack',revision:2})
+  const {orders:[{drivers}]}=await admin('adminServices')
+  await admin('manageService',{id:order.id,step:'assign',driverId:drivers[0].id,revision:3})
+  const refresh=()=>post(api,{action:'driverDeliveries',kind:'grocery',token,key})
+  const [assigned]=(await refresh()).orders
+  assert.equal(assigned.address,undefined)
+  assert.equal(assigned.store,store.address)
+  const accepted=await post(api,{action:'deliveryStep',step:'accept',kind:'food',token,key,id:order.id,revision:4})
+  await admin('saveBusiness',{...store,address:'Updated restaurant address',revision:1})
+  for(const {orders:[order]} of [accepted,await refresh()]){
+    assert.equal(order.status,'collecting')
+    assert.equal(order.business,store.name)
+    assert.equal(order.store,store.address)
+    assert.equal(order.businessAddress,store.address)
+    assert.equal(order.address,address)
+    assert.ok(order.businessPhone)
+  }
+})
+
 test('prescriptions need reviewed approval, stay hidden from couriers and collect exact cash',async()=>{
   const {api,admin,customer,merchant,store,item,order}=await market('medicine')
   await admin('saveBusiness',{...store,revision:1,verified:false},400)

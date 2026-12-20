@@ -175,7 +175,7 @@ function DeliveryList({auth,refresh,close,riding}) {
       {riding&&<p className="svc-info">Your ride stays active. Close this panel to return to the ride. Collect each payment separately.</p>}
       <FeedStatus feed={feed}/>
       {feed.data?.orders.length===0&&<p className="svc-info">No deliveries assigned. New assignments will appear here.</p>}
-      {feed.data?.orders.map(o=><OrderCard key={o.id} o={o}>
+      {feed.data?.orders.slice().sort((a,b)=>Number(finished(a))-Number(finished(b))).map(o=><OrderCard key={o.id} o={o} courier>
         {!finished(o)&&<small>Collect the full total on delivery. Settle the cash with the fleet separately.</small>}
         {o.status==='assigned'&&<button className="svc-btn" disabled={feed.busy} onClick={()=>step(o,'accept')}>Accept delivery</button>}
         {o.status==='collecting'&&<button className="svc-btn" disabled={feed.busy} onClick={()=>step(o,'pickup')}>{o.kind==='grocery'?'Groceries picked up':'Order picked up'}</button>}

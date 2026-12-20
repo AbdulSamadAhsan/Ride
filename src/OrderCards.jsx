@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react'
-import {Clock3,Phone,RefreshCw,MapPin} from 'lucide-react'
+import {Clock3,Phone,RefreshCw,MapPin,Navigation} from 'lucide-react'
 import {serviceNames,reservationKind,bookingDate} from '../shared/market-kinds.mjs'
 import './order-cards.css'
 
@@ -57,7 +57,23 @@ export function FeedStatus({feed}) {
 export function RefreshOrders({feed}) {
   return <button className="svc-refresh" type="button" aria-label="Refresh requests" onClick={feed.refresh} disabled={feed.busy}><RefreshCw size={18}/></button>
 }
-export function OrderCard({o,children}) {
+function Pickup({o}) {
+  const address=o.store?.trim()||o.businessAddress?.trim()
+  const destination=address && (/\bPakistan\b/i.test(address)?address:address+', Pakistan')
+  const label=o.kind==='food'?'Restaurant pickup':o.kind==='medicine'?'Pharmacy pickup':'Grocery pickup'
+  return <section className="svc-info svc-pickup" aria-label={label}>
+    <div className="svc-time"><MapPin size={18}/><strong>{label}</strong></div>
+    {o.business&&<b dir="auto">{o.business}</b>}
+    {address?<p dir="auto">{address}</p>:<p>Pickup address unavailable. Confirm the location with the dispatcher.</p>}
+    {o.businessPhone&&<a href={'tel:'+o.businessPhone}><Phone size={16}/> {o.businessPhone}</a>}
+    {destination&&<a className="svc-btn" target="_blank" rel="noreferrer"
+      href={'https://www.google.com/maps/dir/?api=1&travelmode=driving&destination='+encodeURIComponent(destination)}>
+      <Navigation size={16}/> Directions to pickup
+    </a>}
+  </section>
+}
+export function OrderCard({o,children,courier=false}) {
+  const pickup=courier && ['assigned','collecting'].includes(o.status)
   const medical=o.kind==='ambulance'
   const booking=reservationKind(o.kind)
   const label=(medical||booking) && o.status==='ready'?'Awaiting provider':
@@ -67,8 +83,9 @@ export function OrderCard({o,children}) {
   return <article className="svc-card">
     <div className="svc-row"><strong>#{o.id.slice(-8).toUpperCase()}</strong><span className="svc-status" data-status={o.status}>{label}</span></div>
     <small>{stamp(o.createdAt)}</small>
-    {o.business&&<div><strong>{o.business}</strong><p>{serviceNames[o.kind]}</p></div>}
-    {o.businessPhone && !o.provider && !finished(o) && <a href={'tel:'+o.businessPhone}><Phone size={15}/>{o.businessPhone}</a>}
+    {pickup&&<Pickup o={o}/>}
+    {!pickup&&o.business&&<div><strong>{o.business}</strong><p>{serviceNames[o.kind]}</p></div>}
+    {!pickup&&o.businessPhone && !o.provider && !finished(o) && <a href={'tel:'+o.businessPhone}><Phone size={15}/>{o.businessPhone}</a>}
     {o.option&&<strong>{o.option} · {o.description}</strong>}
     {o.at&&<p>{bookingDate[o.kind]} · {stamp(o.at)}</p>}
     {o.end&&<p>Check-out · {stamp(o.end)}<br/>{o.rooms} room(s) · {o.guests} guest(s) · {o.businessAddress}</p>}
@@ -78,8 +95,9 @@ export function OrderCard({o,children}) {
     {o.prescription&&<p className="svc-info">{o.reviewedAt?'Prescription checked by '+o.pharmacist:finished(o)?'Prescription request':'Prescription review required. Share the original directly with the pharmacy before dispatch.'}</p>}
     {o.reference&&<p className="svc-info">Provider reference <strong>{o.reference}</strong></p>}
     {o.pickupAt&&<div className="svc-time"><Clock3 size={17}/><strong>Pickup · {stamp(o.pickupAt)}</strong></div>}
+    {!pickup&&o.store&&<p>{courier?'Picked up from':'Collect from'} <b>{o.store}</b></p>}
+    {courier&&o.address&&<strong>Customer drop-off</strong>}
     {o.name&&<div className="svc-row"><strong>{o.name}</strong>{o.phone&&<a href={'tel:'+o.phone}><Phone size={15}/> {o.phone}</a>}</div>}
-    {o.store&&<p>Collect from <b>{o.store}</b></p>}
     {o.address&&<p><MapPin size={15}/> {o.address}{medical&&<> → {o.destination}</>}</p>}
     {!booking&&o.items?.map(item=><div className="svc-row" key={item.id}><span>{item.quantity} × {item.name} · {item.unit}</span><b>{amount(item.price*item.quantity)}</b></div>)}
     {o.list&&<p className="svc-copy">{o.list}</p>}
