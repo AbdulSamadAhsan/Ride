@@ -528,3 +528,24 @@ test('legacy revocation of known finance staff does not affect bus sign-in',asyn
     {action:'loginAdmin',role:'finance',staffRef:'01ab23cd',at:start-10}])
   assert.equal((await post(f.gateway,{action:'loginAdmin',...f.first.credentials})).staffRole,'busDriver')
 })
+
+test('a bus driver can open an empty bus, advance empty and board the first walk-in at the next stop',async()=>{
+  const f=await fixture()
+  const {access}=await signInBus(f)
+  const [empty]=(await access('driverBusTrips')).trips
+  assert.equal(empty.tickets.length,0)
+  const [started]=(await access('startBusTrip')).trips
+  assert.equal(started.status,'boarding')
+  assert.equal(started.collectedCents,0)
+  assert.equal(started.tickets.length,0)
+  f.advance(17)
+  await access('nextBusStop',{stopIndex:0,expectedTicketCount:0})
+  const sale=f.sale({from:1,to:2,cashCents:13000})
+  const {ticket}=await access('sellBusSeats',sale)
+  assert.equal(ticket.status,'boarded')
+  assert.equal(ticket.walkIn,true)
+  await access('sellBusSeats',sale)
+  const roster=await f.roster()
+  assert.equal(roster.tickets.length,1)
+  assert.equal(roster.collectedCents,13000)
+})

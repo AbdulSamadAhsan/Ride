@@ -49,6 +49,7 @@ Choose the service under **Where to?** or change it when reviewing a fare. Each 
 - Use [Bus driver sign in](https://roam-fleet-admin.vercel.app/#bus-driver) with the same email and password as the regular driver app. Under **Manage booking access**, the owner can see whether the role is active, suspended or needs to be linked again. The dashboard only shows their assigned departures and buses. Access to other drivers’ bookings, fleet controls and payment reviews stays restricted. **Revoke** ends their admin sessions and keeps the regular driver account active.
 
 - Open [Bus driver](https://roam-city-rides.vercel.app/#bus-driver) with your driver credentials. Choose **Schedule** for assigned departures, **Bookings** to search by passenger, stop, ticket or seat and **History** for past trips. The seat map shows availability for each segment.
+- From **Schedule** or **Bookings**, choose **Start boarding** on the assigned departure, even with zero reservations. Boarding opens 30 minutes before departure and can start up to two hours afterward. Drivers can move on from an empty stop at its scheduled time and pick up walk-ins later.
 - During boarding, choose **Sell walk-in seats**, enter the name and destination and select available seats. Collect the quoted cash and confirm once. The sale records boarding and the fare together.
 - To cancel an unboarded ticket, choose **Bookings → Cancel booking**, give the reason and confirm. Roam returns the wallet portion automatically. There is no cash to refund on an unboarded ticket.
 

@@ -8,7 +8,7 @@ import { clock, dateStamp } from './time.js'
 import { BusLocation, useBusLocation } from './BusLocation.jsx'
 import { TicketScanner } from './BusQR.jsx'
 import {currentLanguage} from './language.mjs'
-import {BookingDirectory,BookingCounts,PassengerCard} from './BusBookings.jsx'
+import {BookingDirectory,BookingCounts,PassengerCard,BoardingActions,boardingWindow} from './BusBookings.jsx'
 import {BusSeatMap} from './BusSeatMap.jsx'
 import {WalkInSale,CancelBooking} from './BusTicketActions.jsx'
 import './bus-driver.css'
@@ -52,7 +52,7 @@ function AssignedBuses({buses=[]}) {
   </section>
 }
 
-function Schedule({trips,history,select}) {
+function Schedule({trips,history,manage,now,start,busy}) {
   const items=trips.filter(trip=>ended(trip)===history)
     .sort((a,b)=>Number(b.status==='boarding')-Number(a.status==='boarding') ||
       (history ? b.departsAt-a.departsAt : a.departsAt-b.departsAt))
@@ -62,19 +62,22 @@ function Schedule({trips,history,select}) {
       <h3>{history?'No past departures':'No departures assigned'}</h3>
       <p>{history?'Completed and cancelled bus trips will appear here.':'When an admin schedules a trip for you, you’ll find the route and passenger list here.'}</p>
     </div>}
-    {items.map(trip=><button type="button" className="bd-departure" key={trip.id} onClick={()=>select(trip.id)}>
-      <span className="bd-row">
-        <b>{trip.name}</b>
-        <span className="bd-badge" data-state={trip.status}>{tripLabels[trip.status]}</span>
-      </span>
-      <span><Clock3 size={15} aria-hidden/> {dateStamp(trip.departsAt)}</span>
-      <span className="bd-row">
-        <span>{trip.stops[0].name} → {trip.stops.at(-1).name}</span>
-        <ChevronRight size={19} aria-hidden/>
-      </span>
-      <span className="bd-sub">{trip.city} · {trip.plate} · {trip.tickets.length} {text(trip.tickets.length===1?'booking':'bookings','بکنگ')}
-        {trip.status==='completed' && ' · '+money(trip.collectedCents)+' collected'}</span>
-    </button>)}
+    {items.map((trip,index)=><div className="bd-run" key={trip.id}>
+      <button type="button" className="bd-departure" disabled={busy} onClick={()=>manage(trip)}>
+        <span className="bd-row">
+          <b>{trip.name}</b>
+          <span className="bd-badge" data-state={trip.status}>{tripLabels[trip.status]}</span>
+        </span>
+        <span><Clock3 size={15} aria-hidden/> {dateStamp(trip.departsAt)}</span>
+        <span className="bd-row">
+          <span>{trip.stops[0].name} → {trip.stops.at(-1).name}</span>
+          <ChevronRight size={19} aria-hidden/>
+        </span>
+        <span className="bd-sub">{trip.city} · {trip.plate} · {trip.tickets.length} {text(trip.tickets.length===1?'booking':'bookings','بکنگ')}
+          {trip.status==='completed' && ' · '+money(trip.collectedCents)+' collected'}</span>
+      </button>
+      {!history && index===0 && <BoardingActions {...{trip,now,manage,start,busy}}/>}
+    </div>)}
   </>
 }
 
@@ -127,9 +130,8 @@ function Manifest({trip,cancel,verify}) {
   </section>
 }
 
-function Trip({trip,now,busy,submit,verify,advance,cancel,sell}) {
-  const opening=trip.departsAt-30*60000
-  const late=now>trip.departsAt+120*60000
+function Trip({trip,now,busy,start,verify,advance,cancel,sell}) {
+  const {opening,late,ready}=boardingWindow(trip,now)
   return <>
     <div className="bd-summary" data-boarding={trip.status==='boarding'}>
       <div className="bd-row">
@@ -148,16 +150,15 @@ function Trip({trip,now,busy,submit,verify,advance,cancel,sell}) {
         <p>{late?'The boarding window has closed. Contact your fleet admin.':
           now<opening?'Boarding opens on '+dateStamp(opening)+'.':
           trip.earlierDeparturePending?'An earlier departure needs this bus or driver. Complete it first or contact your fleet admin.':
-          'Start boarding at the first stop. Regular ride requests pause during this bus trip.'}</p>
+          'You can start with zero bookings and sell walk-in seats. Regular ride requests pause during this bus trip.'}</p>
       </div>
-      <button className="primary" type="button" disabled={busy || now<opening || late || trip.earlierDeparturePending}
-        onClick={()=>submit('startBusTrip',{revision:trip.revision},'Boarding started. Check tickets while parked.')}>
+      <button className="primary" type="button" disabled={busy || !ready} onClick={()=>start(trip)}>
         <BusFront size={18} aria-hidden/> Start boarding
       </button>
     </>}
-    <BusSeatMap trip={trip}/>
     {trip.status==='boarding' && <Boarding trip={trip} verify={verify} busy={busy} advance={advance} cancel={cancel} sell={sell}
       ready={now>=stopTime(trip,trip.stopIndex)}/>}
+    <BusSeatMap trip={trip}/>
     <Manifest trip={trip} cancel={cancel} verify={verify}/>
   </>
 }
@@ -269,22 +270,29 @@ function DriverSchedule({send=dispatch,auth,close,onChange,location,dedicated,in
     }
   },[auth.token,auth.key])
 
-  async function submit(action,fields,success) {
-    if (writing.current || !trip) return
+  function start(departure) {
+    if(writing.current || !boardingWindow(departure,data.now).ready)return
+    manage(departure)
+    submit('startBusTrip',{},text('Boarding started. Sell walk-in seats or check tickets while parked.',
+      'مسافر سوار کرنا شروع ہو گیا ہے۔ گاڑی کھڑی کر کے نشستیں فروخت کریں یا ٹکٹ چیک کریں۔'),departure)
+  }
+
+  async function submit(action,fields,success,departure=trip) {
+    if (writing.current || !departure) return
     writing.current=true
     const version=++request.current
     setSaving(true)
     setError('')
     setMessage('')
     try {
-      const result=await send({...auth,action,id:trip.id,revision:trip.revision,walletTickets:true,...fields})
+      const result=await send({...auth,action,id:departure.id,revision:departure.revision,walletTickets:true,...fields})
       if (request.current!==version) return
       location.observe(result)
       setData(result)
       setTask(undefined)
       setLoadError('')
       setMessage(success)
-      if (action==='startBusTrip' || (action==='nextBusStop' && trip.stopIndex+2===trip.stops.length)) onChange()
+      if (action==='startBusTrip' || (action==='nextBusStop' && departure.stopIndex+2===departure.stops.length)) onChange()
     } catch (reason) {
       if (request.current!==version) return
       if (reason.status===401 || reason.status===403) {location.observe();setData(undefined)}
@@ -328,6 +336,7 @@ function DriverSchedule({send=dispatch,auth,close,onChange,location,dedicated,in
     panel.current.closest('dialog')?.scrollTo(0,0)
   },[selected,task,error,message])
 
+  const listProps={trips:data?.trips,now:data?.now,manage,start,busy:saving}
   const content=<div className="bd-panel" ref={panel}>
       <div className="bd-toolbar">
         <span>{task ? trip?.name ?? 'Bus trip' : 'Pakistan time · PKT'}</span>
@@ -348,8 +357,8 @@ function DriverSchedule({send=dispatch,auth,close,onChange,location,dedicated,in
       </>}
       {!data ? !loadError && !error && <p role="status">Loading departures…</p>
         : !selected ? tab==='bookings'
-          ? <BookingDirectory trips={data.trips} search={search} setSearch={setSearch} manage={manage}/>
-          : <Schedule trips={data.trips} select={setSelected} history={history}/>
+          ? <BookingDirectory {...listProps} search={search} setSearch={setSearch}/>
+          : <Schedule {...listProps} history={history}/>
         : !trip || changed ? <>
           <p role="status">This departure or ticket changed. Check the passenger list before collecting cash.</p>
           <button type="button" className="secondary" onClick={back}>Go back</button>
@@ -358,7 +367,7 @@ function DriverSchedule({send=dispatch,auth,close,onChange,location,dedicated,in
         : cancelling ? <CancelBooking key={ticket.id} trip={trip} ticket={ticket} busy={saving} submit={submit} back={back}/>
         : task?.ticketId ? <Verify key={ticket.id} scannedCode={task.scannedCode} trip={trip} ticket={ticket} busy={saving} submit={submit}/>
         : task ? <Advance trip={trip} busy={saving} submit={submit} back={back}/>
-        : <Trip trip={trip} now={data.now} busy={saving} submit={submit}
+        : <Trip trip={trip} now={data.now} busy={saving} start={start}
           cancel={ticketId=>changeTask({kind:'cancel',ticketId})} sell={()=>changeTask({kind:'sale'})}
           verify={(ticketId,scannedCode)=>changeTask({kind:'verify',ticketId,scannedCode})} advance={()=>changeTask({kind:'advance'})}/>}
       {dedicated && data && !selected && tab!=='bookings' && <AssignedBuses buses={data.buses}/>}

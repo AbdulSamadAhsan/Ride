@@ -51,3 +51,18 @@ test('booking actions follow the current stop and distinguish cash sales and wal
   assert.match(sales,/Cash collected.*total received/)
   assert.doesNotMatch(sales,/Cancel booking|Check ticket/)
 })
+
+test('the driver can start an empty departure from Bookings and sell the first walk-in seat',()=>{
+  const trip={...current,status:'scheduled',tickets:[],stopIndex:0}
+  const display=(overrides={},offset=0,search={})=>renderToStaticMarkup(createElement(BookingDirectory,{
+    trips:[{...trip,...overrides}],now:trip.departsAt+offset*60000,search,
+  }))
+  assert.match(display({},-30),/No advance booking required.*Start boarding/)
+  assert.doesNotMatch(display(),/No matching bookings/)
+  assert.match(display({status:'boarding'}),/Boarding at Saddar.*Sell walk-in seats/)
+  assert.match(display({status:'boarding',stopIndex:1},10,{filter:'walkIn'}),/Boarding at Clifton.*Sell walk-in seats/)
+  for(const html of [display({},-31),display({},121),display({earlierDeparturePending:true}),
+    display({status:'cancelled'}),display({status:'completed'}),display({},0,{route:'other'})]) {
+    assert.doesNotMatch(html,/Start boarding|Sell walk-in seats/)
+  }
+})

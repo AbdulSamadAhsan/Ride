@@ -61,3 +61,10 @@
  .bd-counts dd{font-size:15px}
  .bd-panel .bd-switch button{font-size:13px}
 }
+
+.bd-run,.bd-boarding-actions{display:grid;grid-template-columns:minmax(0,1fr)}
+.bd-boarding-actions{gap:10px;padding:13px 15px;border:1px solid #edd791;border-radius:16px;background:#fffaec;font-size:14px}
+.bd-run:has(.bd-boarding-actions) .bd-departure{border-radius:16px 16px 0 0;border-bottom:none}
+.bd-run .bd-boarding-actions{border-radius:0 0 16px 16px}
+.bd-boarding-actions .bd-sell{margin:0}
+.bd-boarding-actions .bd-open-trip{margin:0;padding:0 0 10px;border-bottom:1px solid #efdeac;border-radius:0;background:transparent}

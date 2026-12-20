@@ -1,4 +1,4 @@
-import {ArrowRight, Banknote, Check, ChevronRight, Search, Ticket, TicketCheck, Users, X} from 'lucide-react'
+import {ArrowRight, Banknote, BusFront, Check, Plus, ChevronRight, Search, Ticket, TicketCheck, Users, X} from 'lucide-react'
 import {asciiDigits} from '../shared/phone.mjs'
 import {money} from './Earnings.jsx'
 import {dateStamp} from './time.js'
@@ -94,13 +94,47 @@ export function PassengerCard({trip,ticket:t,open,check,cancel}) {
   </div>
 }
 
-export function BookingDirectory({trips,search,setSearch,manage}) {
+export function boardingWindow(trip,now) {
+  const opening=trip.departsAt-30*60000
+  const late=now>trip.departsAt+120*60000
+  return {opening,late,ready:trip.status==='scheduled' && now>=opening && !late && !trip.earlierDeparturePending}
+}
+
+// Boarding belongs to an assigned departure, even when there are no tickets.
+export function BoardingActions({trip,now,manage,start,busy,showRoute=false}) {
+  const {opening,late,ready}=boardingWindow(trip,now)
+  const boarding=trip.status==='boarding'
+  if(!boarding && trip.status!=='scheduled')return null
+  const stop=trip.stops[boarding?trip.stopIndex:0]
+  const hint=boarding?text('Boarding at ','سوار ہونے کا اسٹاپ ')+stop.name:
+    late?text('Boarding has closed. Contact your fleet admin.','سوار ہونے کا وقت ختم ہو گیا ہے۔ انتظامیہ سے رابطہ کریں۔'):
+    now<opening?text('Boarding opens at ','سوار ہونے کا آغاز ')+dateStamp(opening):
+    trip.earlierDeparturePending?text('Finish the earlier departure first.','پہلے پچھلا سفر مکمل کریں۔'):
+    text('Walk-ins welcome. No advance booking required.','پیشگی بکنگ کے بغیر بھی مسافر سوار کر سکتے ہیں۔')
+  return <div className="bd-boarding-actions">
+    {showRoute&&<button type="button" className="bd-open-trip" onClick={()=>manage(trip)} disabled={busy}>
+      <span><bdi>{trip.name}</bdi> · {trip.plate}<br/>{dateStamp(trip.departsAt)}</span><ChevronRight size={17} aria-hidden/>
+    </button>}
+    <span>{hint}</span>
+    {boarding?<button className="bd-sell" type="button" disabled={busy} onClick={()=>manage(trip,{kind:'sale'})}>
+      <Plus size={18} aria-hidden/>{text('Sell walk-in seats','موقع پر نشستیں فروخت کریں')}
+    </button>:ready&&<button type="button" className="primary" disabled={busy} onClick={()=>start(trip)}>
+      <BusFront size={18} aria-hidden/>{text('Start boarding','مسافروں کو سوار کریں')}
+    </button>}
+  </div>
+}
+
+export function BookingDirectory({trips,search,setSearch,manage,start,now,busy}) {
   const {query='',filter='active',route='',limit=16}=search
   const results=listedTickets(trips,search)
+  const active=trips.filter(t=>(!route||route===t.id) && ['scheduled','boarding'].includes(t.status))
+  const departure=active.find(t=>t.status==='boarding')??active[0]
+  const showBoarding=departure && !query && ['active','here','walkIn','all'].includes(filter)
   const choose=patch=>setSearch({...search,...patch,limit:16})
   const filters=[['active','Active bookings','فعال بکنگ'],['here','At current stop','موجودہ اسٹاپ'],['all','All bookings','تمام بکنگ'],
     ...Object.entries(labels),['walkIn','Walk-ins','موقع پر بکنگ']]
   return <section className="bd-directory" aria-label={text('Passenger bookings','مسافروں کی بکنگ')}>
+    {showBoarding&&<BoardingActions trip={departure} {...{now,manage,start,busy}} showRoute/>}
     <div className="bd-find"><Search size={18} aria-hidden/>
       <input type="search" aria-label={text('Search bookings','بکنگ تلاش کریں')} value={query} onChange={e=>choose({query:e.target.value})}
         placeholder={text('Name, ticket, seat or stop','نام، ٹکٹ، نشست یا اسٹاپ')}/>
@@ -119,7 +153,7 @@ export function BookingDirectory({trips,search,setSearch,manage}) {
     <div className="bd-row bd-results"><span role="status">{results.length} {text(results.length===1?'booking':'bookings','بکنگ')}</span>
       {(route||query||filter!=='active')&&<button type="button" onClick={()=>setSearch({})}>{text('Reset filters','فلٹر ہٹائیں')}</button>}
     </div>
-    {!results.length && <div className="bd-empty">
+    {!results.length && !showBoarding && <div className="bd-empty">
       <Ticket size={28} aria-hidden/><h3>{text('No matching bookings','کوئی متعلقہ بکنگ نہیں')}</h3>
       <p>{text('Try another status or departure. New bookings appear here automatically.','دوسری حیثیت یا روانگی منتخب کریں۔ نئی بکنگ خود دکھائی دے گی۔')}</p>
     </div>}
