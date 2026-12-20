@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  ArrowDown, ArrowRight, ArrowUp, BusFront, ChevronRight, CircleAlert, Copy, Pencil,
+  ArrowDown, ArrowRight, ArrowUp, BusFront, Clock3, ChevronRight, CircleAlert, Copy, Pencil,
   Plus, RefreshCw, Search, SquareCheck, Trash2, UserRoundPlus, UserRoundCheck,
 } from 'lucide-react'
 import { pickupFields, pickupTimestamp } from '../../shared/pakistan-time.mjs'
+import { departureIssue, tomorrowAt } from '../../shared/bus-departure.mjs'
 import { fareRange, seatFare } from '../../shared/bus-fares.mjs'
 import { AccessError, busTrips } from './client.js'
 import { Dialog } from './Dialog.jsx'
@@ -36,7 +37,7 @@ function datesFor(form,when) {
   return Array.from({length:count},(_,i)=>when+i*interval)
 }
 
-function RepeatFields({form,field,dates,now}) {
+function RepeatFields({form,field,dates}) {
   return <>
     <label className={form.frequency?'':'bus-choice'}>Repeat departure
       <select {...field('frequency')}>
@@ -47,14 +48,12 @@ function RepeatFields({form,field,dates,now}) {
     </label>
     {form.frequency&&<label>Total departures<input type="number" inputMode="numeric" min={2} max={30}
       required {...field('count')}/></label>}
-    {dates.length>0&&(dates.at(-1)>now+180*day?
-      <p className="bus-choice form-error" role="alert">The last departure must be within 180 days. Choose an earlier date or fewer departures.</p>:
-      <details className="bus-choice bus-series">
+    {dates.length>0&&<details className="bus-choice bus-series">
         <summary>{dates.length} departures at {time(dates[0])} PKT
           <span>{weekday.format(dates[0])} – {weekday.format(dates.at(-1))}</span>
         </summary>
         <ol>{dates.map(date=><li key={date}>{weekday.format(date)}</li>)}</ol>
-      </details>)}
+      </details>}
   </>
 }
 
@@ -136,6 +135,9 @@ function DriverOptions({drivers}) {
   </>
 }
 
+// Advance the dispatch clock between feed refreshes, independent of the phone clock.
+const serverTime=feed=>feed.now+Math.floor(performance.now()-feed.receivedAt)
+
 function Editor({trip,copy,driverId,busId,feed,submit,busy,close,register}) {
   const [form,setForm]=useState(()=>initialTrip(feed,trip,copy,driverId,busId))
   const [error,setError]=useState('')
@@ -143,6 +145,18 @@ function Editor({trip,copy,driverId,busId,feed,submit,busy,close,register}) {
   const {stops}=form
   const when=pickupTimestamp(form.date,form.time)
   const dates=datesFor(form,when)
+  const dateInput=useRef(null)
+  const review=useRef(null)
+  const [,tick]=useState(0)
+  const now=serverTime(feed)
+  useEffect(()=>{
+    const timer=setTimeout(()=>tick(n=>n+1),60000-now%60000)
+    return ()=>clearTimeout(timer)
+  },[now])
+  const last=dates.at(-1)
+  const issue=departureIssue(when,now,{last})
+  const tomorrow=tomorrowAt(now,form.time)
+  const missed=when<=now
   const segmentCents=form.pricing==='segments'?edges(stops).map(key=>toCents(form.prices[key])):undefined
   const complete=segmentCents?.every(cents=>Number.isSafeInteger(cents)&&cents>=100)
   const fareCents=segmentCents?sum(segmentCents,n=>n):toCents(form.fare)
@@ -153,6 +167,14 @@ function Editor({trip,copy,driverId,busId,feed,submit,busy,close,register}) {
   const assigned=feed.drivers.some(d=>d.id===form.driverId)
   const selected=feed.buses.find(b=>b.id===form.busId)
   const changed=form.busId && (!selected || selected.revision!==form.busRevision)
+  function changeTime(timestamp) {
+    const [date,time]=pickupFields(timestamp).split('T')
+    update({date,time})
+  }
+  function editTime() {
+    dateInput.current.focus({preventScroll:true})
+    dateInput.current.scrollIntoView({block:'center'})
+  }
   function chooseBus(bus) {
     const next=vehicleFields(bus)
     if(!next.driverId && !selected?.driverId)next.driverId=form.driverId
@@ -167,11 +189,13 @@ function Editor({trip,copy,driverId,busId,feed,submit,busy,close,register}) {
     if(invalid!==-1)return setError('Check the location of stop '+(invalid+1)+'. Enter both coordinates within Pakistan or clear its location.')
     const route=stops.map(s=>({name:s.name.trim(),minutes:Number(s.minutes),...stopCoordinates(s)}))
     if(form.name.trim().length<2 || form.city.trim().length<2)return setError('Enter the route name and city.')
-    if(!Number.isSafeInteger(when))return setError('Choose a departure date and time in Pakistan.')
     if(form.frequency&&!dates.length)return setError('Choose 2–30 departures, including the first one.')
-    if(dates.at(-1)>feed.now+180*day)return setError('All departures must be within the next 180 days.')
+    if(departureIssue(when,serverTime(feed),{last,draft})) {
+      tick(n=>n+1)
+      review.current.focus()
+      return
+    }
     if(!draft) {
-      if(when<=feed.now || when>feed.now+180*day)return setError('Choose a future departure within 180 days.')
       if(!assigned || form.plate.trim().length<2)return setError('Assign a driver and enter the bus number plate before publishing.')
     }
     if(route.some(s=>s.name.length<2)||new Set(route.map(s=>s.name.toLowerCase())).size!==route.length)
@@ -197,9 +221,12 @@ function Editor({trip,copy,driverId,busId,feed,submit,busy,close,register}) {
         <div className="bus-fields">
           <label>Route name<input {...field('name')} required minLength={2} maxLength={60} placeholder="e.g. University Express"/></label>
           <label>City<input {...field('city')} required minLength={2} maxLength={40} placeholder="e.g. Karachi"/></label>
-          <label>Departure date<input type="date" {...field('date')} required/></label>
+          <label>Departure date<input ref={dateInput} type="date" {...field('date')} required/></label>
           <label>Departure time (PKT)<input type="time" {...field('time')} required/></label>
-          {!published&&<RepeatFields {...{form,field,dates}} now={feed.now}/>}
+          <div className="bus-choice bus-clock">
+            <Clock3 size={16}/>Now in Pakistan · {stamp(now)}
+          </div>
+          {!published&&<RepeatFields {...{form,field,dates}}/>}
           {published&&trip.series&&<p className="bus-choice bus-note">{seriesLabel(trip)}. Changes affect this departure only.</p>}
           <label className="bus-choice">Registered bus<select value={form.busId}
             onChange={e=>chooseBus(feed.buses.find(b=>b.id===e.target.value))}>
@@ -258,6 +285,22 @@ function Editor({trip,copy,driverId,busId,feed,submit,busy,close,register}) {
         {!published&&<p className="bus-note">{dates.length?
           'Save one private draft or publish all '+dates.length+' departures with the same driver, bus and fares. After publishing, edit or cancel each date separately.':
           'Drafts are private. Publishing opens bookings and assigns this departure to the selected driver.'}</p>}
+        <div ref={review} tabIndex={-1} className={'bus-time-review'+(issue?' needs-time':'')}>
+          <div><strong>{dates.length?'First departure':'Departure'}</strong>
+            <button type="button" className="link" onClick={editTime}>Edit date &amp; time</button>
+          </div>
+          <b aria-live="polite">{Number.isFinite(when)?stamp(when):'Choose a date and time'}</b>
+          {issue&&<>
+            <p role="alert">{issue}</p>
+            <small>Now · {stamp(now)}</small>
+            {missed&&<div className="bus-time-options">
+              {Number.isFinite(tomorrow)&&<button type="button" className="secondary"
+                onClick={()=>changeTime(tomorrowAt(serverTime(feed),form.time))}>Tomorrow at {time(tomorrow)}</button>}
+              <button type="button" className="secondary"
+                onClick={()=>changeTime(Math.ceil(serverTime(feed)/60000)*60000+15*60000)}>In 15 minutes</button>
+            </div>}
+          </>}
+        </div>
         {error&&<p role="alert" className="form-error">{error}</p>}
         <div className="bus-actions">
           {!published&&<button type="submit" className="secondary" value="draft">Save draft</button>}

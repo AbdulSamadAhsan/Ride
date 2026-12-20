@@ -3,6 +3,8 @@ import {randomBytes} from 'node:crypto'
 import test from 'node:test'
 import {adminGateway} from '../admin/api/admin.mjs'
 import {makeDispatch} from '../api/dispatch.mjs'
+import {tomorrowAt,departureIssue} from '../shared/bus-departure.mjs'
+import {pickupTimestamp,pickupFields} from '../shared/pakistan-time.mjs'
 
 const token=()=>randomBytes(32).toString('hex')
 const minute=60_000,day=1440*minute
@@ -191,4 +193,35 @@ test('an older schedule editor cannot erase draft repetition or segment prices',
   const [flat]=await f.save({...legacy,scheduleVersion:overview.scheduleVersion})
   assert.equal(flat.segmentCents,undefined)
   assert.equal(flat.repeat,undefined)
+})
+
+test('a missed AM departure can move to tomorrow in PKT without changing its fares or repeat settings',async()=>{
+  const f=fixture()
+  const trip=route({departsAt:pickupTimestamp('2026-12-30','08:00'),repeat,segmentCents})
+  const denied=await f.admin('saveBusTrip',{trip},400)
+  assert.match(denied.error,/time has passed/)
+  assert.equal(f.version(),0)
+  const [draft]=await f.save({...trip,status:'draft'})
+  assert.equal(draft.departsAt,trip.departsAt)
+  assert.deepEqual(await f.schedule(),[])
+  const published=await f.save({...trip,revision:draft.revision,departsAt:tomorrowAt(start,'08:00')})
+  assert.deepEqual(published.map(t=>pickupFields(t.departsAt)),['2026-12-31T08:00','2027-01-01T08:00','2027-01-02T08:00'])
+  for(const t of published)assert.deepEqual(t.segmentCents,segmentCents)
+})
+
+test('Pakistan morning and midnight departures distinguish elapsed minutes from the 180-day cutoff',async()=>{
+  const now=pickupTimestamp('2026-12-31','08:33')+25000
+  assert.match(departureIssue(pickupTimestamp('2026-12-31','08:33'),now),/passed/)
+  assert.equal(departureIssue(pickupTimestamp('2026-12-31','08:34'),now),'')
+  assert.equal(departureIssue(pickupTimestamp('2026-12-31','20:33'),now),'')
+  assert.equal(pickupFields(tomorrowAt(now,'00:00')),'2027-01-01T00:00')
+  assert.equal(pickupFields(tomorrowAt(pickupTimestamp('2027-01-01','01:00'),'08:33')),'2027-01-02T08:33')
+  const f=fixture()
+  for(const [departsAt,message] of [[start,/passed/],[start+180*day+minute,/180 days/]]) {
+    const denied=await f.admin('saveBusTrip',{trip:route({departsAt})},400)
+    assert.match(denied.error,message)
+  }
+  assert.equal(f.version(),0)
+  const [first]=await f.save(route({departsAt:start+minute}))
+  assert.equal(first.departsAt,start+minute)
 })

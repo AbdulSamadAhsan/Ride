@@ -2,6 +2,7 @@ import {randomBytes,randomInt} from 'node:crypto'
 import {applyBusCommission,changePayroll,driverPayroll,payrollActions,payrollView} from './bus-payroll.mjs'
 import {busRefund} from './top-ups.mjs'
 import {walletState} from './totals.mjs'
+import {departureIssue} from './bus-departure.mjs'
 import {seatFare,validSegments} from './bus-fares.mjs'
 import {freshFix,sharingLead} from './arrival.mjs'
 import {pickupEstimate,revokeLocation,trackingSession,updateLocation} from './bus-tracking.mjs'
@@ -223,9 +224,9 @@ function save(trips,buses,input,drivers,time) {
   const {frequency,count}=input.repeat??{}
   const days=frequency==='daily'?1:frequency==='weekly'?7:0
   const step=days*86400000
-  if(!days || !between(count,2,30) || !Number.isSafeInteger(input.departsAt) ||
-     input.departsAt+(count-1)*step>time+180*86400000)
-    return invalid('Choose 2–30 daily or weekly departures within the next 180 days.')
+  if(!days || !between(count,2,30))return invalid('Choose 2–30 daily or weekly departures.')
+  const issue=departureIssue(input.departsAt,time,{draft:input.status==='draft',last:input.departsAt+(count-1)*step})
+  if(issue)return invalid(issue)
   const old=trips.find(t=>t.id===input.id)
   if(old && old.status!=='draft')return conflict('Duplicate a departure to create a new series.')
   if(input.status==='draft') {
@@ -259,8 +260,8 @@ function saveOne(trips,buses,input,drivers,time) {
   const name=clean(input.name,60),city=clean(input.city,40)
   if(!name || !city || !between(capacity,1,80) || !between(fareCents,100,10000000))
     return invalid('Enter a route, city, 1–80 seats and a fare from Rs 1 to Rs 100,000.')
-  if(!between(departsAt,1,time+180*24*60*minute) || (status==='scheduled' && departsAt<=time))
-    return invalid('Choose a future departure within 180 days.')
+  const issue=departureIssue(departsAt,time,{draft:status==='draft'})
+  if(issue)return invalid(issue)
   if(!Array.isArray(input.stops) || !between(input.stops.length,2,20))return invalid('Add 2–20 stops.')
   if(!validSegments(input))return invalid('Enter at least Rs 1 for each segment. The prices must add up to the full route fare.')
   const stops=[]
