@@ -1,0 +1,24 @@
+.bd-salary{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+.bd-salary label{display:grid;gap:6px;font-weight:650}
+.bd-salary select{min-width:0;width:100%;padding:10px 12px;min-height:46px;border-radius:12px;background:white;border:1px solid var(--line);color:inherit;font-size:16px}
+.bd-statement{padding:16px;background:#eef8f3;border:1px solid #c7e6d8;border-radius:16px;color:#184d38}
+.bd-statement>.bd-row{font-weight:650}
+.bd-pay-status{padding:4px 10px;border-radius:20px;background:#fff2ca;color:#79500a;font-size:12px}
+.bd-pay-status[data-paid=true]{color:#13583e;background:#d3efdf}
+.bd-statement>strong{display:block;font-size:clamp(21px,5.8vw,29px);letter-spacing:-.035em;margin:4px 0 12px}
+.bd-statement dl{margin:0;padding-top:6px;border-top:1px solid #c7e6d8}
+.bd-statement dl div{display:flex;gap:4px 8px;flex-wrap:wrap;justify-content:space-between;margin-top:7px}
+.bd-statement dl div:last-child{font-weight:750}
+.bd-statement dd{font-weight:650;margin:0}
+.bd-salary-log{border-top:1px solid var(--line);padding-top:14px}
+.bd-salary-log h3{font-size:18px;margin:0 0 4px}
+.bd-salary-log p,.bd-salary-log time{color:var(--muted);font-size:13px;margin:0}
+.bd-panel .bd-salary-log ol{list-style:none;margin:10px 0 0;padding:0}
+.bd-salary-log li{padding:12px 0;border-top:1px solid var(--line)}
+.bd-salary-log li span{display:inline-flex;align-items:center;gap:6px;font-weight:650}
+.bd-salary-log li svg{color:#147754}
+.bd-salary-log time{display:block;margin-top:3px}
+@media(max-width:380px){
+  .bd-panel .bd-switch:has(button:nth-child(4)){display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .bd-statement{padding:12px}
+}

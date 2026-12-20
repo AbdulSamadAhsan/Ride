@@ -9,6 +9,7 @@ import { BusLocation, useBusLocation } from './BusLocation.jsx'
 import { TicketScanner } from './BusQR.jsx'
 import {currentLanguage} from './language.mjs'
 import {BookingDirectory,BookingCounts,PassengerCard,BoardingActions,BoardingNotice,boardingWindow,nextDeparture} from './BusBookings.jsx'
+import {BusSalary} from './BusSalary.jsx'
 import {BusSeatMap} from './BusSeatMap.jsx'
 import {WalkInSale,CancelBooking} from './BusTicketActions.jsx'
 import './bus-driver.css'
@@ -230,6 +231,8 @@ function DriverSchedule({send=dispatch,auth,close,onChange,location,dedicated,in
   const [tab,setTab]=useState(initialHistory?'history':'schedule')
   const [search,setSearch]=useState({})
   const history=tab==='history'
+  const salary=tab==='salary'
+  const showSalary=dedicated||!!data?.payroll
   const [task,setTask]=useState()
   const [saving,setSaving]=useState(false)
   const [error,setError]=useState('')
@@ -245,10 +248,10 @@ function DriverSchedule({send=dispatch,auth,close,onChange,location,dedicated,in
     if (writing.current || document.hidden) return
     const version=++request.current
     try {
-      const result=await send({...auth,action:'driverBusTrips',walletTickets:true})
+      const result=await send({...auth,action:'driverBusTrips',walletTickets:true,...(salary&&{includePayHistory:true})})
       if (version!==request.current) return
       location.observe(result)
-      setData(result)
+      setData(salary?{...result,requestedSalary:true}:result)
       setLoadError('')
     } catch (reason) {
       if (version!==request.current) return
@@ -267,7 +270,7 @@ function DriverSchedule({send=dispatch,auth,close,onChange,location,dedicated,in
       document.removeEventListener('visibilitychange',load)
       window.removeEventListener('online',load)
     }
-  },[auth.token,auth.key])
+  },[auth.token,auth.key,salary])
 
   function start(departure) {
     if(writing.current || !boardingWindow(departure,data.now).ready)return
@@ -339,22 +342,24 @@ function DriverSchedule({send=dispatch,auth,close,onChange,location,dedicated,in
   const content=<div className="bd-panel" ref={panel}>
       <div className="bd-toolbar">
         <span>{task ? trip?.name ?? 'Bus trip' : 'Pakistan time · PKT'}</span>
-        <button type="button" className="circle" aria-label="Refresh bus departures" disabled={saving} onClick={load}>
+        <button type="button" className="circle" aria-label={salary?text('Refresh salary','تنخواہ تازہ کریں'):'Refresh bus departures'} disabled={saving} onClick={load}>
           <RefreshCw size={17} aria-hidden/>
         </button>
       </div>
       <BusLocation location={location} trip={!task && trip} now={data?.now}/>
-      {loadError && <p role="alert" className="bd-warning">{loadError} Refresh to check the latest schedule.</p>}
+      {loadError && <p role="alert" className="bd-warning">{loadError} {salary?'Refresh to check your salary.':'Refresh to check the latest schedule.'}</p>}
       {error && <p role="alert" className="bd-warning">{error}</p>}
       {message && <p role="status" className="bd-success">{message}</p>}
       {data && !selected && <>
-        <BookingCounts trips={data.trips}/>
+        {!salary&&<BookingCounts trips={data.trips}/>}
         <div className="bd-switch" role="group" aria-label="Bus departures">
-          {[['schedule','Schedule','شیڈول'],['bookings','Bookings','بکنگ'],['history','History','سابقہ']].map(([page,en,ur])=>
+          {[['schedule','Schedule','شیڈول'],['bookings','Bookings','بکنگ'],['history','History','سابقہ'],
+            ...(showSalary?[['salary','Salary','تنخواہ']]:[])].map(([page,en,ur])=>
             <button key={page} type="button" aria-pressed={tab===page} onClick={()=>setTab(page)}>{text(en,ur)}</button>)}
         </div>
       </>}
       {!data ? !loadError && !error && <p role="status">Loading departures…</p>
+        : !selected && salary ? <BusSalary pay={data.payroll} requested={data.requestedSalary} error={loadError}/>
         : !selected ? tab==='bookings'
           ? <BookingDirectory {...listProps} search={search} setSearch={setSearch}/>
           : <Schedule {...listProps} history={history}/>
@@ -369,8 +374,8 @@ function DriverSchedule({send=dispatch,auth,close,onChange,location,dedicated,in
         : <Trip trip={trip} now={data.now} busy={saving} manage={manage} start={start}
           cancel={ticketId=>changeTask({kind:'cancel',ticketId})} sell={()=>changeTask({kind:'sale'})}
           verify={(ticketId,scannedCode)=>changeTask({kind:'verify',ticketId,scannedCode})} advance={()=>changeTask({kind:'advance'})}/>}
-      {dedicated && data && !selected && tab!=='bookings' && <AssignedBuses buses={data.buses}/>}
-      {data?.payroll && !selected && tab!=='bookings' && <BusPay pay={data.payroll}/>}
+      {dedicated && data && !selected && !salary && tab!=='bookings' && <AssignedBuses buses={data.buses}/>}
+      {data?.payroll && !selected && !salary && tab!=='bookings' && <BusPay pay={data.payroll}/>}
     </div>
   if (dedicated && !selected) return <section className="bd-desk">
     <h2><BusFront size={22} aria-hidden/>{text('Bus bookings','بس کی بکنگ')}</h2>

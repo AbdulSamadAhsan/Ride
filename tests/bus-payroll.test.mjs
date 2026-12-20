@@ -289,3 +289,33 @@ test('suspension keeps a payable record and the owner can turn off recurring pay
   assert.equal(row.nextSalaryCents,0)
   assert.equal(row.dueCents,2990000)
 })
+
+test('driver statements show partial payments by payroll month and recording time without exposing private references',async()=>{
+  const f=await fixture()
+  const history=async()=> (await f.drive('driverBusTrips',{includePayHistory:true})).payroll
+  assert.equal(await history(),undefined)
+  await f.save()
+  assert.deepEqual((await history()).payments,[])
+  await f.pay({amountCents:1_000_000})
+  f.advance(60000) // January in Pakistan, still December UTC
+  await f.pay({revision:2,amountCents:2_000_000,reference:'final-December'})
+  f.advance(60000)
+  await f.pay({revision:3,period:'2027-01',amountCents:50_000,reference:'private-january'})
+  const view=await history()
+  assert.equal(view.period,'2027-01')
+  assert.equal(view.paidCents,50_000)
+  assert.equal(view.dueCents,2_950_000)
+  assert.equal(view.priorDueCents,0)
+  assert.equal(view.history[0].paidCents,3_000_000)
+  assert.equal(view.history[0].dueCents,0)
+  assert.deepEqual(view.history,(await f.read()).history)
+  assert.deepEqual(view.payments,[
+    {period:'2027-01',amountCents:50_000,at:start+120000},
+    {period:'2026-12',amountCents:2_000_000,at:start+60000},
+    {period:'2026-12',amountCents:1_000_000,at:start},
+  ])
+  assert.doesNotMatch(JSON.stringify(view),/Bank-123|private-january|final-December|reference|driverHash|driverId/)
+  assert.equal((await f.drive('driverBusTrips',{...f.other,driverId:f.captain.id,includePayHistory:true})).payroll,undefined)
+  assert.equal((await f.drive('driverBusTrips')).payroll.history,undefined)
+  assert.deepEqual(await history(),view)
+})

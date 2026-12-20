@@ -5,7 +5,7 @@ const headers = {'Content-Type':'application/json','Cache-Control':'private, no-
 const fail=(error,status)=>Response.json({error},{status,headers})
 const busActions=['adminLiveBuses','adminBusTrips','saveBus','saveBusTrip','cancelBusTrip','advanceBusTrip']
 const bookingActions={
-  driverBusTrips:[],startBusTrip:[],
+  driverBusTrips:['includePayHistory'],startBusTrip:[],
   busLocation:['version','lat','lon','accuracy','shareWithFleet','stop'],
   boardBus:['ticketId','code','cashCents'],nextBusStop:['stopIndex','expectedTicketCount'],
   sellBusSeats:['from','to','seats','name','requestId','cashCents'],

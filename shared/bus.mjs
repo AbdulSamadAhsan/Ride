@@ -185,7 +185,7 @@ function replacements(snapshot,trips,drivers,time) {
   }
 }
 
-function overview(trips,buses,role,identity,time,snapshot,walletTickets) {
+function overview(trips,buses,role,identity,time,snapshot,walletTickets,includePayHistory) {
   const {office}=snapshot
   if(role==='admin') {
     const active=new Set(identity.map(driver=>driver.id))
@@ -203,7 +203,7 @@ function overview(trips,buses,role,identity,time,snapshot,walletTickets) {
   }
   if(role==='driver') {
     const session=trackingSession(identity.sessionHash)
-    return {now:time,...driverPayroll(office,identity,time),trips:trips.filter(t=>t.status!=='draft' && (!t.deletedAt || t.tickets.length || t.status==='completed') && t.driverHash===identity.owner)
+    return {now:time,...driverPayroll(office,identity,time,includePayHistory),trips:trips.filter(t=>t.status!=='draft' && (!t.deletedAt || t.tickets.length || t.status==='completed') && t.driverHash===identity.owner)
       .map(t=>({...manifest(t,false,time,session,walletTickets),
         ...boardingInfo(trips,t,time)})).sort(order),
       buses:buses.filter(b=>b.driverHash===identity.owner).map(({plate,capacity})=>({plate,capacity}))}
@@ -726,7 +726,8 @@ export async function handleBus({body,request,accounts,read,write,now,fail,reply
       if(claim && !accounts.protectBusPlate && await accounts.ridePlateTaken?.(plate))
         return fail('This plate belongs to a registered ride vehicle. Choose another bus plate.',409)
     }
-    const view=()=>payroll?payrollView(snapshot.office,identity,time):overview(trips,buses,role,identity,time,snapshot,body.walletTickets===true)
+    const view=()=>payroll?payrollView(snapshot.office,identity,time):overview(trips,buses,role,identity,time,snapshot,
+      body.walletTickets===true,action==='driverBusTrips' && body.includePayHistory===true)
     if(!writing)return reply(view())
     let available=0
     if(action==='bookBus') {

@@ -549,3 +549,19 @@ test('a bus driver can open an empty bus, advance empty and board the first walk
   assert.equal(roster.tickets.length,1)
   assert.equal(roster.collectedCents,13000)
 })
+
+test('admin-site bus drivers can read only their own salary and payment dates',async()=>{
+  const f=await fixture(),driver=await signInBus(f),other=await signInBus(f,f.other)
+  const month={period:'2026-12',driverId:f.first.id}
+  await f.admin('saveBusPay',{...month,revision:0,salaryCents:3000000,commissionBps:0})
+  await f.admin('recordBusPay',{...month,revision:1,amountCents:250000,reference:'Private-0392'})
+  const request={includePayHistory:true,driverId:f.first.id}
+  const {payroll}=await driver.access('driverBusTrips',request)
+  assert.equal(payroll.salaryCents,3000000)
+  assert.equal(payroll.dueCents,2750000)
+  assert.deepEqual(payroll.payments,[{period:month.period,at:start,amountCents:250000}])
+  assert.equal((await other.access('driverBusTrips',request)).payroll,undefined)
+  assert.equal((await driver.access('driverBusTrips')).payroll.payments,undefined)
+  assert.equal((await f.drive('driverBusTrips',request)).payroll.paidCents,250000)
+  assert.doesNotMatch(JSON.stringify(await post(f.dispatch,{action:'busSchedule',...request})),/payroll|salaryCents|Private-0392/)
+})

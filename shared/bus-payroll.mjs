@@ -66,11 +66,16 @@ function statement(pay,current,amounts) {
   }
 }
 
-export function driverPayroll(office,identity,time) {
+export function driverPayroll(office,identity,time,includeHistory=false) {
   const entry=records(office).find(p=>p.driverHash===identity.owner)
   if(!entry)return {}
   const totals=collections(office,identity.owner)
-  return {payroll:statement(entry,month(time),totals.get(identity.owner)).summary}
+  const {summary,history}=statement(entry,month(time),totals.get(identity.owner))
+  if(!includeHistory)return {payroll:summary}
+  // A prior month's pay can arrive this month. Keep the pay period separate
+  // from the recorded date, and keep private transfer references in payroll.
+  const payments=(entry.payments??[]).map(({period,amountCents,at})=>({period,amountCents,at})).reverse()
+  return {payroll:{...summary,history,payments}}
 }
 
 export function payrollView(office,drivers,time) {
