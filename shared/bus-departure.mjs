@@ -16,9 +16,9 @@ export function tomorrowAt(now,time) {
   return pickupTimestamp(pickupFields(now+day).slice(0,10),time)
 }
 
-// The last leg has no more pickups after this one. Never mark a reservation
-// missed or trigger its refund before its scheduled boarding time.
-export function canFinishBusEarly(trip) {
-  return trip.status==='boarding' && trip.stopIndex===trip.stops.length-2 &&
-    !trip.tickets.some(t=>t.status==='booked')
+// Only the pickup being closed matters. Later reservations must remain
+// available for boarding when the driver reports the next stop.
+export function canAdvanceBusEarly(trip) {
+  return trip.status==='boarding' && trip.stopIndex<trip.stops.length-1 &&
+    !trip.tickets.some(t=>t.status==='booked' && t.from===trip.stopIndex)
 }

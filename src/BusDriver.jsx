@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Banknote, BusFront, ChevronRight, Clock3, RefreshCw, TicketCheck } from 'lucide-react'
-import {canFinishBusEarly} from '../shared/bus-departure.mjs'
+import {canAdvanceBusEarly} from '../shared/bus-departure.mjs'
 import { asciiDigits } from '../shared/phone.mjs'
 import { dispatch } from './dispatch.js'
 import { money } from './Earnings.jsx'
@@ -88,7 +88,7 @@ function Schedule({trips,history,manage,now,start,busy}) {
 function Boarding({trip,verify,advance,now,busy,cancel,sell}) {
   const index=trip.stopIndex
   const final=index===trip.stops.length-2
-  const ready=now>=stopTime(trip,index) || canFinishBusEarly(trip)
+  const ready=now>=stopTime(trip,index) || canAdvanceBusEarly(trip)
   const waiting=trip.tickets.filter(t=>t.from===index && t.status==='booked')
   const next=trip.stops[index+1]
   const leaving=trip.tickets.filter(t=>t.to===index+1 && t.status==='boarded')
@@ -108,8 +108,8 @@ function Boarding({trip,verify,advance,now,busy,cancel,sell}) {
       <button className="primary" type="button" disabled={busy || !ready} onClick={advance}>
         {final?'Arrived at final stop':'Arrived at next stop'}
       </button>
-      {!ready && <p>{final?text('Check in all waiting passengers or wait until the scheduled pickup time.',
-        'تمام منتظر مسافروں کو سوار کریں یا مقررہ وقت تک انتظار کریں۔'):'Available after the current stop’s scheduled time.'}</p>}
+      {!ready && <p>{text('Check in all waiting passengers or wait until the scheduled pickup time.',
+        'تمام منتظر مسافروں کو سوار کریں یا مقررہ وقت تک انتظار کریں۔')}</p>}
     </section>
   </>
 }
@@ -127,6 +127,7 @@ function Manifest({trip,cancel,verify}) {
               {current && ' · Current stop'}
               {tickets.length>0 && ' · '+tickets.length+(tickets.length===1?' ticket':' tickets')}
             </span>
+            {trip.stopArrivals?.[i] && <span className="bd-sub">{text('Arrived','آمد')} · {dateStamp(trip.stopArrivals[i])}</span>}
           </span>
           <ChevronRight size={18} aria-hidden/>
         </summary>
@@ -215,9 +216,11 @@ function Advance({trip,now,busy,submit,back}) {
   return <>
     <div className="bd-instructions">
       <strong>Arrived at {trip.stops[index+1].name}?</strong>
-      {final && now<stopTime(trip,index+1) && <p>{text(
+      {now<stopTime(trip,index+1) && <p>{final?text(
         'You’re ahead of schedule. Confirm only when the bus has reached the final stop.',
-        'آپ مقررہ وقت سے پہلے پہنچ رہے ہیں۔ آخری اسٹاپ پر پہنچ کر ہی تصدیق کریں۔')}</p>}
+        'آپ مقررہ وقت سے پہلے پہنچ رہے ہیں۔ آخری اسٹاپ پر پہنچ کر ہی تصدیق کریں۔'):text(
+        'You’re ahead of schedule. Confirm only when the bus has reached this stop.',
+        'آپ مقررہ وقت سے پہلے پہنچ رہے ہیں۔ اس اسٹاپ پر پہنچ کر ہی تصدیق کریں۔')}</p>}
       <p>{final?'Confirming ends this bus trip.':'Confirming opens boarding here.'} You can’t return to the previous stop.</p>
     </div>
     {!!missing.length && <div className="bd-warning" role="alert">

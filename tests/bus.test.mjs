@@ -1747,13 +1747,12 @@ test('a driver can record an early two-stop arrival once all passengers board, p
   assert.equal(await balance(f,rider),0)
 })
 
-test('an empty bus may finish early only on the final leg, with new reservations protected',async()=>{
+test('an empty bus can arrive early without skipping stops or losing new reservations',async()=>{
   const f=await fixture()
   const trip=await f.publish()
   await f.begin(trip)
-  await f.next(trip,0,409)
   await f.next(trip,1,409)
-  f.advance(20)
+  await f.admin('advanceBusTrip',{id:trip.id,stopIndex:0},409)
   await f.next(trip,0)
   const ticket=await f.book(f.riders[0],trip,{from:1})
   await f.drive(f.crew[0],'nextBusStop',{id:trip.id,stopIndex:1,expectedTicketCount:0},409)
@@ -1763,4 +1762,39 @@ test('an empty bus may finish early only on the final leg, with new reservations
   assert.equal(done.status,'completed')
   assert.equal(done.collectedCents,0)
   assert.equal(done.tickets[0].status,'cancelled')
+})
+
+test('early intermediate arrivals open each pickup in sequence and keep future wallet reservations',async()=>{
+  const f=await fixture(),[first,second,third]=f.riders
+  const trip=await f.publish({stops:[...stops,{name:'Campus',minutes:45}]})
+  const a=await f.book(first,trip,{to:1})
+  await fund(f,second,11223)
+  const b=await f.book(second,trip,{from:1,to:2,...payWallet(11223)})
+  const c=await f.book(third,trip,{from:2,to:3})
+  await f.begin(trip)
+  await f.next(trip,0,409)
+  await f.board(a)
+  f.advance(3)
+  const atSecond=(await f.next(trip,0)).trips[0]
+  assert.equal(atSecond.stopIndex,1)
+  assert.deepEqual(atSecond.tickets.map(t=>t.status),['completed','booked','booked'])
+  assert.deepEqual((await f.tickets(second))[0].pickupEta,{source:'arrived',at:f.now()})
+  await f.next(trip,1,409)
+  assert.equal(await balance(f,second),0)
+  await f.board(b,{cashCents:7327})
+  f.advance(4)
+  const atThird=(await f.next(trip,1)).trips[0]
+  assert.equal(atThird.stopIndex,2)
+  assert.deepEqual(atThird.stopArrivals,{1:start+3*minute,2:start+7*minute})
+  assert.equal((await f.tickets(second))[0].status,'completed')
+  assert.equal((await f.tickets(third))[0].code,c.code)
+  await f.next(trip,2,409)
+  await f.board(c)
+  f.advance(5)
+  const done=(await f.next(trip,2)).trips[0]
+  assert.equal(done.status,'completed')
+  assert.deepEqual(done.stopArrivals,atThird.stopArrivals)
+  assert.equal(done.collectedCents,3*18550)
+  assert.equal(done.walletCollectedCents,11223)
+  assert.equal(done.arrivedAt,f.now())
 })
