@@ -17,10 +17,14 @@ async function request(body) {
   }
   if (response.status===403||response.status===401) {
     if (body.action==='loginAdmin') {
-      if(data?.reason==='bookingAccess'||data?.reason==='driverSuspended') {
-        const error=new Error(data.reason==='bookingAccess'
-          ? 'Your driver password is correct. Ask the fleet owner to check your account under Bus drivers → Manage booking access.'
-          : 'Your driver account is suspended. Contact the fleet owner to restore access.')
+      const messages={
+        bookingAccess:'Your driver password is correct. Ask the owner to check your linked account in Admin team.',
+        busRevoked:'The fleet owner revoked your booking access. Ask them to restore it under Bus drivers.',
+        busReview:'An earlier access change needs review. Ask the owner to choose Grant booking access beside your email under Bus drivers.',
+        driverSuspended:'Your driver account is suspended. Contact the fleet owner to restore access.',
+      }
+      if(Object.hasOwn(messages,data?.reason)) {
+        const error=new Error(messages[data.reason])
         error.reason=data.reason
         throw error
       }

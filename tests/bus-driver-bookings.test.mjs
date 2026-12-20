@@ -286,8 +286,8 @@ test('a suspended driver cannot change tickets or collect walk-in revenue',async
   assert.deepEqual(await f.entries(),[-7000])
 })
 
-async function grant(f,driver=f.first) {
-  const {staff}=await f.admin('createStaff',{role:'busDriver',password:f.password,driverId:driver.id})
+async function signInBus(f,driver=f.first) {
+  const {staff}=await f.admin('adminTeam')
   const member=staff.find(m=>m.email===driver.credentials.email.toLowerCase())
   assert.deepEqual(Object.keys(member).sort(),['createdAt','email','id','name','role'])
   const auth=await post(f.gateway,{action:'loginAdmin',...driver.credentials})
@@ -296,16 +296,16 @@ async function grant(f,driver=f.first) {
     action,key:auth.key,id:f.trip.id,revision:f.trip.revision,...fields},expected)}
 }
 
-test('owner grants the bus role to a registered driver and the admin site restricts it to assigned bookings',async()=>{
+test('dedicated drivers get booking access automatically and only see assigned bookings',async()=>{
   const f=await fixture()
   const create={role:'busDriver',password:f.password,driverId:f.first.id}
-  await post(f.gateway,{action:'loginAdmin',...f.first.credentials},401)
+  assert.equal((await post(f.gateway,{action:'loginAdmin',...f.first.credentials})).staffRole,'busDriver')
   await f.admin('createStaff',{...create,password:'Wrong password'},400)
   await f.admin('createStaff',{...create,driverId:'missing',newPassword:secret(),email:'fake@example.test'},409)
-  const captain=await grant(f)
+  const captain=await signInBus(f)
   await f.admin('createStaff',create,409)
   await f.admin('driverBusTrips',{},403)
-  const other=await grant(f,f.other)
+  const other=await signInBus(f,f.other)
   assert.deepEqual((await other.access('driverBusTrips',{token:f.first.auth.token,driverId:f.first.id})).trips,[])
   await other.access('startBusTrip',{},404)
   for(const action of ['adminOverview','adminAccounts','adminBusTrips','adminLiveBuses','adminBusPayroll',
@@ -321,7 +321,7 @@ test('owner grants the bus role to a registered driver and the admin site restri
 
 test('admin-site bookings support wallet refunds, walk-ins, code boarding and stop progression',async()=>{
   const f=await fixture()
-  const {access}=await grant(f)
+  const {access}=await signInBus(f)
   const initial=await f.book(7000)
   const first=(await access('driverBusTrips')).trips[0].tickets[0]
   assert.equal(first.walletPaidCents,7000)
@@ -342,7 +342,7 @@ test('admin-site bookings support wallet refunds, walk-ins, code boarding and st
 test('revocation ends admin tracking and access, preserving normal driver sessions and bookings',async()=>{
   const f=await fixture()
   const ticket=await f.book()
-  const captain=await grant(f)
+  const captain=await signInBus(f)
   await captain.access('busLocation',{lat:24.87,lon:67.02,accuracy:10,version:0,shareWithFleet:true})
   assert.ok((await f.tickets())[0].busPosition)
   await f.admin('revokeStaff',{id:captain.id,password:f.password})
@@ -355,7 +355,7 @@ test('revocation ends admin tracking and access, preserving normal driver sessio
 
 test('suspending a driver invalidates the admin booking session even after reinstatement',async()=>{
   const f=await fixture()
-  const captain=await grant(f)
+  const captain=await signInBus(f)
   const change=suspended=>f.admin('setSuspension',{accountId:f.first.id,role:'driver',suspended,reason:'Review'})
   await change(true)
   await captain.access('driverBusTrips',{},401)
@@ -365,16 +365,14 @@ test('suspending a driver invalidates the admin booking session even after reins
   await post(f.gateway,{action:'loginAdmin',...f.first.credentials})
 })
 
-test('bus driver sign-in verifies the current driver password and checks the separate booking grant',async()=>{
+test('bus driver sign-in verifies the current driver password and honors suspensions',async()=>{
   const f=await fixture()
   const {email,password}=f.first.credentials
   const login={action:'loginAdmin',busDriver:true,email:'  '+email.toUpperCase()+'  ',password}
-  const before=await post(f.gateway,login,401)
-  assert.equal(before.reason,'bookingAccess')
-  assert.equal(before.key,undefined)
+  assert.equal((await post(f.gateway,login)).staffRole,'busDriver')
   assert.deepEqual(await post(f.gateway,{...login,password:'invalid password'},401),
     await post(f.gateway,{...login,email:'unknown@example.test'},401))
-  const member=await grant(f)
+  const member=await signInBus(f)
   assert.equal((await f.admin('adminTeam')).bookingAccess[member.id],'active')
   const auth=await post(f.gateway,login)
   assert.equal(auth.staffRole,'busDriver')
@@ -391,7 +389,7 @@ test('bus driver sign-in verifies the current driver password and checks the sep
 
 test('a listed grant tolerates email formatting but never follows a different account ID',async()=>{
   const f=await fixture()
-  const member=await grant(f)
+  const member=await signInBus(f)
   const login={action:'loginAdmin',...f.first.credentials,busDriver:true}
   const update=async change=>{
     const {data,version}=await f.storage.read(true)
@@ -410,9 +408,9 @@ test('a listed grant tolerates email formatting but never follows a different ac
 
 test('owner password changes revoke both driver sessions, preserve assignments, tickets and wallet and keep the grant',async()=>{
   const f=await fixture()
-  const {id,key,access}=await grant(f)
+  const {id,key,access}=await signInBus(f)
   const {email}=f.first.credentials
-  const other=await grant(f,f.other)
+  const other=await signInBus(f,f.other)
   const ticket=await f.book(7000)
   const oldApp=await post(f.dispatch,{action:'loginDriver',...f.first.credentials})
   const body={accountId:f.first.id,password:f.password,newPassword:'Bus!Qa',revision:0}
@@ -452,8 +450,10 @@ test('owner password changes revoke both driver sessions, preserve assignments, 
   assert.equal(JSON.stringify(data).includes(body.newPassword),false)
 })
 
-test('changing a suspended bus driver password preserves suspension and does not grant panel access',async()=>{
+test('changing a suspended bus driver password preserves suspension and explicit revocation',async()=>{
   const f=await fixture()
+  const member=await signInBus(f)
+  await f.admin('revokeStaff',{id:member.id,password:f.password})
   const change=suspended=>f.admin('setSuspension',{accountId:f.first.id,role:'driver',suspended,reason:'Review'})
   await change(true)
   const password=secret()
@@ -464,5 +464,67 @@ test('changing a suspended bus driver password preserves suspension and does not
   const login={action:'loginAdmin',busDriver:true,email:f.first.credentials.email,password}
   assert.equal((await post(f.gateway,login,401)).reason,'driverSuspended')
   await change(false)
-  assert.equal((await post(f.gateway,login,401)).reason,'bookingAccess')
+  assert.equal((await post(f.gateway,login,401)).reason,'busRevoked')
+})
+
+async function olderFleet(f,events=[]) {
+  const {data,version}=await f.storage.read(true)
+  delete data.busAccessMigrated
+  delete data.adminSecurity
+  data.audit.unshift(...events)
+  assert.ok(await f.storage.write(data,version))
+}
+
+test('existing unlinked dedicated drivers receive only their own bookings on first sign-in with an older fleet',async()=>{
+  const f=await fixture()
+  const ticket=await f.book(7000)
+  await olderFleet(f)
+  const credentials={action:'loginAdmin',busDriver:true,...f.first.credentials}
+  await post(f.gateway,{...credentials,password:'incorrect'},401)
+  const auth=await post(f.gateway,credentials)
+  assert.equal(auth.staffRole,'busDriver')
+  const {trips}=await post(f.gateway,{action:'driverBusTrips',key:auth.key})
+  assert.equal(trips[0].tickets[0].id,ticket.id)
+  const {accounts}=await f.admin('adminAccounts')
+  assert.equal(accounts.find(a=>a.id===f.first.id).busBookingAccess,'active')
+  assert.equal((await f.admin('adminTeam')).staff.filter(m=>m.role==='busDriver').length,2)
+  const second=await signInBus(f,f.other)
+  assert.deepEqual((await second.access('driverBusTrips')).trips,[])
+  await post(f.gateway,{action:'adminOverview',key:auth.key},401)
+})
+
+test('an explicit revocation survives other account changes until the owner restores that driver',async()=>{
+  const f=await fixture()
+  const member=await signInBus(f)
+  await f.admin('revokeStaff',{id:member.id,password:f.password})
+  await f.admin('changeBusDriverPassword',{accountId:f.first.id,revision:0,password:f.password,newPassword:'New-credentials'})
+  const login={action:'loginAdmin',busDriver:true,email:f.first.credentials.email,password:'New-credentials'}
+  assert.equal((await post(f.gateway,login,401)).reason,'busRevoked')
+  const account=(await f.admin('adminAccounts')).accounts.find(a=>a.id===f.first.id)
+  assert.equal(account.busBookingAccess,'revoked')
+  await signInBus(f,f.other)
+  await f.admin('createStaff',{role:'busDriver',password:f.password,driverId:f.first.id})
+  assert.equal((await post(f.gateway,login)).staffRole,'busDriver')
+  await member.access('driverBusTrips',{},401)
+})
+
+test('older ambiguous revocations require confirmation, without blocking new drivers or overwriting other staff',async()=>{
+  const f=await fixture()
+  await olderFleet(f,[{action:'revokeStaff',at:start,ref:'abcdef01',role:'admin'}])
+  const login={action:'loginAdmin',busDriver:true,...f.first.credentials}
+  assert.equal((await post(f.gateway,login,401)).reason,'busReview')
+  const credentials={email:'coach@example.test',password:secret()}
+  const {accounts}=await f.admin('adminRegisterDriver',{driver:{busOnly:true,name:'New Driver'},cnic:'12345-1234567-1',...credentials})
+  assert.equal(accounts.find(a=>a.id===f.first.id).busBookingAccess,'review')
+  assert.equal((await post(f.gateway,{action:'loginAdmin',...credentials})).staffRole,'busDriver')
+  await f.admin('createStaff',{role:'busDriver',password:f.password,driverId:f.first.id})
+  assert.equal((await post(f.gateway,login)).staffRole,'busDriver')
+  assert.equal((await post(f.gateway,{action:'loginAdmin',...f.other.credentials},401)).reason,'busReview')
+})
+
+test('legacy revocation of known finance staff does not affect bus sign-in',async()=>{
+  const f=await fixture()
+  await olderFleet(f,[{action:'revokeStaff',at:start,ref:'01ab23cd'},
+    {action:'loginAdmin',role:'finance',staffRef:'01ab23cd',at:start-10}])
+  assert.equal((await post(f.gateway,{action:'loginAdmin',...f.first.credentials})).staffRole,'busDriver')
 })

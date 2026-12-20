@@ -77,3 +77,4 @@
 @media(min-width:1230px){
   .bus-directory .access-grid{--columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,1.25fr) 336px}
 }
+.access-grid .access-state .booking-enabled{color:var(--green);font-weight:650}

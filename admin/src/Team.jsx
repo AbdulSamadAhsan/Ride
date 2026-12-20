@@ -46,13 +46,13 @@ function DriverChoice({access,staff,logout}) {
   </>
 }
 
-export function Team({access,close,logout,busesOnly=false,refreshAccounts}) {
+export function Team({access,close,logout,busesOnly=false,refreshAccounts,driver}) {
   const [passwordTarget,setPasswordTarget]=useState()
   const [data,setData]=useState()
   const initial=busesOnly?'busDriver':'verification'
   const [role,setRole]=useState(initial)
   const members=data?.staff.filter(m=>!busesOnly||m.role==='busDriver')
-  const [edit,setEdit]=useState()
+  const [edit,setEdit]=useState(driver?{driver}:undefined)
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState('')
   const [notice,setNotice]=useState('')
@@ -85,6 +85,7 @@ export function Team({access,close,logout,busesOnly=false,refreshAccounts}) {
     try {
       const next=await manageTeam(access,edit.id?'revokeStaff':'createStaff',{...fields,id:edit.id})
       setData(next)
+      refreshAccounts?.()
       setNotice(edit.id?'Access revoked. Their admin sessions are closed.':role==='busDriver'?
         'Booking access granted. The driver can now sign in here with their driver credentials.':'Team member added. Share the sign-in details privately.')
       setEdit(undefined)
@@ -110,7 +111,7 @@ export function Team({access,close,logout,busesOnly=false,refreshAccounts}) {
       {!data ? error ? <button className="secondary" onClick={()=>{setError('');setRetry(n=>n+1)}}>Retry</button>
         : <p role="status">Loading team…</p>
       : !edit ? <>
-        <p>{busesOnly?'Drivers listed here can manage their assigned bus bookings through Roam Admin. Revoking this role keeps the regular driver account active.':'Choose a role for each team member. Only the owner can manage the team and security settings.'}</p>
+        <p>{busesOnly?'Dedicated bus drivers get booking access automatically. Grant access here for a driver under review or to restore access after revocation. Revoking only affects this admin site.':'Choose a role for each team member. Only the owner can manage the team and security settings.'}</p>
         <button className="primary" onClick={()=>choose({})}><Plus size={17}/>{busesOnly?'Grant booking access':'Add team member'}</button>
         {notice&&<p role="status">{notice}</p>}
         {!members.length&&<p>{busesOnly?'No bus drivers have panel access yet.':'No team members yet.'}</p>}
@@ -136,7 +137,12 @@ export function Team({access,close,logout,busesOnly=false,refreshAccounts}) {
             {Object.entries(roles).filter(([key])=>!busesOnly||key==='busDriver').map(([key,item])=><option value={key} key={key}>{item.name}</option>)}
           </select></label>
           <p>{roles[role].scope}</p>
-          {role==='busDriver'?<DriverChoice access={access} staff={data.staff} logout={logout}/>:<>
+          {role==='busDriver'&&edit.driver?<div className="access-summary">
+            <strong dir="auto">{edit.driver.name}</strong>
+            <p>{edit.driver.email}</p>
+            <p>Allow this driver to manage assigned departures in Roam Admin.</p>
+            <input type="hidden" name="driverId" value={edit.driver.id}/>
+          </div>:role==='busDriver'?<DriverChoice access={access} staff={data.staff} logout={logout}/>:<>
           <label>Full name<input name="name" autoComplete="off" maxLength={40} required/></label>
           <label>Staff email<input name="email" autoComplete="off" type="email" maxLength={254} required/></label>
           <PasswordField label="Staff password" name="newPassword" autoComplete="new-password" minLength={6} maxLength={128}

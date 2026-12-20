@@ -390,11 +390,56 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
       .map(user=>({owner:user.owner,driver:user.driver,sessions:signedIn.get(user.id),
         ...(forAdmin && {driverId:fleetId('driver',user)})}))
   }
+  // Older versions removed a revoked role and kept only a short staff reference.
+  // When the history can't identify a particular driver, require owner review
+  // for unlinked accounts that already existed at that point.
+  function prepareBusTeam(data) {
+    const security=data.adminSecurity?.scope===adminId ? data.adminSecurity : {scope:adminId}
+    if(!data.users.some(user=>user.driver?.busOnly))return security
+    const staff=security.staff??[]
+    const byEmail=new Map(staff.map(m=>[normalizeEmail(m.email),m]))
+    const assigned=new Set(staff.map(m=>m.driverAccount))
+    let reviewBefore=0
+    if(!data.busAccessMigrated) {
+      const audit=data.audit??[]
+      for(const event of audit) {
+        if(event.action!=='revokeStaff')continue
+        const prior=audit.find(e=>e.action==='loginAdmin' && e.staffRef && e.staffRef===event.ref && e.at<=event.at)
+        if(!prior || prior.role==='busDriver')reviewBefore=Math.max(reviewBefore,event.at)
+      }
+      data.busAccessMigrated=true
+    }
+    for(const driver of data.users) {
+      if(!driver.driver?.busOnly || driver.busAccessHold || assigned.has(driver.id))continue
+      const email=normalizeEmail(driver.email)
+      if(!email || email===admin || !validRecord(driver.passwordHash))continue
+      if(reviewBefore && (driver.createdAt??0)<=reviewBefore) {
+        driver.busAccessHold='review'
+        continue
+      }
+      if(byEmail.has(email))continue
+      // Stable between reading the team and an owner action, even on the
+      // first visit before a successful conditional write saves the role.
+      const member={id:digest('bus-member:'+adminId+':'+driver.id),role:'busDriver',
+        driverAccount:driver.id,name:driver.driver.name,email,createdAt:driver.createdAt}
+      staff.push(member)
+      byEmail.set(email,member)
+      assigned.add(driver.id)
+      security.staff=staff
+      data.adminSecurity=security
+    }
+    return security
+  }
   function directory(data) {
     const time=now()
+    const team=prepareBusTeam(data)
+    const active=new Map((team.staff??[]).filter(m=>m.role==='busDriver')
+      .map(m=>[m.driverAccount,normalizeEmail(m.email)]))
     const accounts=['rider','driver'].flatMap(role=>records(data,role).map(user=>({
       id:fleetId(role,user),role,name:user.driver?.name ?? user.name ?? '',
       email:user.email,plate:user.driver?.plate,createdAt:user.createdAt,...(user.driver?.busOnly && {busOnly:true}),
+      ...(user.driver?.busOnly && {busBookingAccess:isSuspended(user,time)?'suspended':
+        user.busAccessHold??(active.get(user.id)===user.email?'active':'conflict')}),
       ...(user.driver?.busOnly && user.passwordRevision && {passwordRevision:user.passwordRevision}),
       ...accessStatus(user,time),
     })))
@@ -495,6 +540,7 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
       const access=session(data,'admin',body,now(),request)
       if (!access || access.staffRole) return expired()
       if (!writing) return directory(data)
+      prepareBusTeam(data)
       if (register) {
         const email=normalizeEmail(body.email)
         const gender=registrationGender(body.gender)
@@ -515,6 +561,10 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
         // Keep the proof separate from login credentials and the public vehicle profile.
         cnicHash??=await passwordRecord('cnic:'+cnic)
         const user=addDriver(data,{email,passwordHash,cnicHash,driver,gender},now())
+        if(driver.busOnly) {
+          data.busAccessMigrated=true
+          prepareBusTeam(data)
+        }
         audit(data,{action,accountId:fleetId('driver',user)},user.createdAt)
         if (await storage.write(data,version)) return directory(data)
         continue
@@ -553,26 +603,26 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
     }
     return fail('Account changed. Refresh before trying again.',409)
   }
-  // Verify the sharing device against this account snapshot for both the
-  // fleet owner and booked passengers. A revoked session or suspension
-  // removes GPS visibility even before the latest fix expires.
   function linkedDriver(data,member,time) {
     const driver=data.users.find(u=>u.id===member.driverAccount && normalizeEmail(u.email)===normalizeEmail(member.email))
-    if(driver && !isSuspended(driver,time))return driver
+    if(driver && !driver.busAccessHold && !isSuspended(driver,time))return driver
   }
   function teamView(data,security,time) {
     const bookingAccess={},busPasswordTargets={}
+    const users=new Map(data.users.map(u=>[u.id,u]))
     for(const member of security.staff??[]) {
       if(member.role!=='busDriver')continue
-      const account=data.users.find(u=>u.id===member.driverAccount)
-      if(account?.driver.busOnly && normalizeEmail(account.email)===normalizeEmail(member.email)) {
+      const account=users.get(member.driverAccount)
+      const linked=account && !account.busAccessHold && normalizeEmail(account.email)===normalizeEmail(member.email)
+      if(linked && account.driver.busOnly) {
         busPasswordTargets[member.id]={id:fleetId('driver',account),passwordRevision:account.passwordRevision??0}
       }
       bookingAccess[member.id]=isSuspended(account,time)?'suspended':
-        linkedDriver(data,member,time) && validRecord(account.passwordHash)?'active':'unlinked'
+        linked && validRecord(account.passwordHash)?'active':'unlinked'
     }
     return {staff:staffDirectory(security),...(Object.keys(bookingAccess).length && {bookingAccess,busPasswordTargets})}
   }
+  // Signing out or losing access hides GPS even before the latest fix expires.
   function busVisibility(data) {
     return (owner,session)=>{
       const driver=data.users.find(u=>u.owner===owner)
@@ -661,7 +711,7 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
       if(!login && (!auth || auth.staffRole))return expired()
       // Existing deployments have no settings. A deliberate rotation of
       // the environment verifier provisions a new administrator identity.
-      const security=data.adminSecurity?.scope===adminId ? data.adminSecurity : {scope:adminId}
+      const security=prepareBusTeam(data)
       const enabled=!!security.totp
       if(action==='adminTeam')return respond({enabled,...teamView(data,security,time)})
       if(readOnly)return respond({enabled})
@@ -697,6 +747,8 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
         if(matched && driverLogin) {
           // Do not reveal account status to anyone without valid credentials.
           if(isSuspended(driver,time))return respond({reason:'driverSuspended',error:'Driver account suspended.'},401)
+          if(driver.busAccessHold==='revoked')return respond({reason:'busRevoked',error:'Booking access revoked.'},401)
+          if(driver.busAccessHold==='review')return respond({reason:'busReview',error:'Owner review required.'},401)
           if(member?.role!=='busDriver' || linkedDriver(data,member,time)!==driver)
             return respond({reason:'bookingAccess',error:'Bus booking access is required.'},401)
         }
@@ -746,8 +798,9 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
           const driver=matches.length===1 && matches[0]
           if(!driver || isSuspended(driver,time) || !validRecord(driver.passwordHash))
             return fail('Choose an active registered driver.',409)
-          if(driver.email===admin || team.some(m=>m.email===driver.email || m.driverAccount===driver.id))
+          if(driver.email===admin || team.some(m=>normalizeEmail(m.email)===driver.email || m.driverAccount===driver.id))
             return fail('This driver already has admin panel access.',409)
+          delete driver.busAccessHold
           team.push({id:random(),role:'busDriver',driverAccount:driver.id,
             name:driver.driver.name,email:driver.email,createdAt:time})
         } else if(action==='createStaff') {
@@ -758,13 +811,17 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
           if(!validPassword(newPassword) || newPassword===password) {
             return fail('Choose a separate staff password of 6 to 128 characters.')
           }
-          if(email===admin || team.some(person=>person.email===email))return fail('This admin email is already in use.',409)
+          if(email===admin || team.some(person=>normalizeEmail(person.email)===email))return fail('This admin email is already in use.',409)
           replacement??=await passwordRecord(newPassword)
           team.push({id:random(),name,email,role:body.role,passwordHash:replacement,createdAt:time})
         } else {
           const index=team.findIndex(person=>person.id===body.id)
           if(index<0)return fail('This team member is no longer active.',409)
-          team.splice(index,1)
+          const [removed]=team.splice(index,1)
+          if(removed.role==='busDriver') {
+            const driver=data.users.find(u=>u.id===removed.driverAccount)
+            if(driver?.driver.busOnly)driver.busAccessHold='revoked'
+          }
           data.sessions=data.sessions.filter(s=>s.role!=='admin' || s.id!==body.id)
         }
         data.adminSecurity=security

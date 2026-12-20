@@ -12,6 +12,10 @@ import './accounts.css'
 const pageSize=12
 const expired='Your session ended. Sign in again.'
 const roleName=account=>account.busOnly?'Bus driver':account.role==='driver'?'Driver':'Rider'
+const bookingStates={
+  active:'Booking access active',suspended:'Booking access paused',revoked:'Booking access revoked',
+  review:'Booking access needs owner review',conflict:'Check the linked account in Admin team',
+}
 const accountRef=account=>account.busOnly?busDriverRef(account.id):ref(account.id)
 
 function Identity({account}) {
@@ -108,7 +112,7 @@ function AccessDialog({account,access,logout,close,updated}) {
   </Dialog>
 }
 
-export function Accounts({access,logout,refreshKey,initialRole='',categories,onDriverAdded,onWalletChange,busDirectory=false,onSchedule,onAssignBus}) {
+export function Accounts({access,logout,refreshKey,initialRole='',categories,onDriverAdded,onWalletChange,busDirectory=false,onSchedule,onAssignBus,onGrant}) {
   const [accounts,setAccounts]=useState([])
   const [selected,setSelected]=useState()
   const [recipient,setRecipient]=useState()
@@ -230,6 +234,9 @@ export function Accounts({access,logout,refreshKey,initialRole='',categories,onD
             <div className="access-state">
               <span className={'status '+(a.suspended?'s-rejected':'s-confirmed')}>{a.suspended?'Suspended':'Active'}</span>
               <small>{a.changedAt?(a.suspended?'Suspended ':a.autoRestored?'Auto-restored ':'Restored ')+stamp(a.changedAt):'Joined '+stamp(a.createdAt)}</small>
+              {a.busOnly&&a.busBookingAccess&&<small className={a.busBookingAccess==='active'?'booking-enabled':'access-until'}>
+                {bookingStates[a.busBookingAccess]}
+              </small>}
               {a.suspended&&<small className="access-until">{a.suspendedUntil?'Restores '+stamp(a.suspendedUntil):'Until manually restored'}</small>}
             </div>
             <div className="account-buttons">
@@ -239,6 +246,9 @@ export function Accounts({access,logout,refreshKey,initialRole='',categories,onD
                 <button type="button" className="secondary" disabled={!!error}
                   aria-label={'New departure for '+a.email} onClick={()=>onSchedule(a.id)}>New departure</button>
               </>}
+              {a.busOnly&&!a.suspended&&['review','revoked'].includes(a.busBookingAccess)&&
+                <button type="button" className="secondary" disabled={!!error||loading} aria-haspopup="dialog"
+                  aria-label={'Grant booking access to '+a.email} onClick={()=>onGrant(a)}>Grant booking access</button>}
               {a.busOnly&&<button className="secondary" type="button" aria-haspopup="dialog" disabled={!!error||loading}
                 aria-label={'Change password for '+a.email} onClick={()=>setPasswordTarget(a)}>Change password</button>}
               {a.role==='rider' && !a.suspended && <button type="button" className="primary" disabled={!!error}

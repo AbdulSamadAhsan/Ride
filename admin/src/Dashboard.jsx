@@ -251,7 +251,7 @@ export function Dashboard({access,initial,logout}) {
         </div>}
       </header>}
       {page==='Bus drivers'&&<div className="team-bus-link">
-        <div><strong>Bus driver role</strong><p>Give a driver access to their own bookings on this admin site.</p></div>
+        <div><strong>Bus driver role</strong><p>Dedicated bus drivers automatically get access to their assigned bookings. You can revoke or restore access here.</p></div>
         <button type="button" className="secondary" onClick={()=>setSelected({kind:'team',bus:true})}>
           <Users size={17} aria-hidden/>Manage booking access
         </button>
@@ -298,7 +298,7 @@ export function Dashboard({access,initial,logout}) {
         page==='Overview'?
         <Overview data={data} counts={counts} drivers={driverMap} navigate={navigate} select={setSelected} save={save} saving={saving}/>:
         accountPage?
-        <Accounts key={page} access={access} logout={logout} refreshKey={accountRefresh}
+        <Accounts key={page} onGrant={driver=>setSelected({kind:'team',bus:true,driver})} access={access} logout={logout} refreshKey={accountRefresh}
           initialRole={page==='Bus drivers'?'bus':route.filter} busDirectory={page==='Bus drivers'}
           onSchedule={driverId=>navigate('Bus routes',{driverId})} onAssignBus={driverId=>navigate('Buses',driverId)}
           categories={data.catalog.categories} onDriverAdded={refresh} onWalletChange={walletChanged}/>:
@@ -313,7 +313,7 @@ export function Dashboard({access,initial,logout}) {
           loading={['Driver reports','Passenger reports'].includes(page)&&loading} filter={route.filter} day={route.day} rider={route.rider} navigate={navigate}/>}
     </main>
     {selected&&(selected.kind==='team'?
-      <Team access={access} refreshAccounts={()=>setAccountRefresh(n=>n+1)} busesOnly={selected.bus} logout={logout} close={()=>setSelected(undefined)}/>:
+      <Team access={access} driver={selected.driver} refreshAccounts={()=>setAccountRefresh(n=>n+1)} busesOnly={selected.bus} logout={logout} close={()=>setSelected(undefined)}/>:
       selected.kind==='security'?
       <Security access={access} logout={logout} close={()=>setSelected(undefined)}/>:
       selected.kind==='duesLimit'?

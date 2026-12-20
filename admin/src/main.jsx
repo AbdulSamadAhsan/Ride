@@ -120,7 +120,7 @@ function SignIn({start,message}) {
             </div>
           </>}
           {error?<p id="signin-error" className="form-error" role="alert">{error}</p>:message&&<p className="timeout" role="status">{message}</p>}
-          {denied==='bookingAccess'&&<a className="driver-login-link" href="https://roam-city-rides.vercel.app/#bus-driver">
+          {['bookingAccess','busRevoked','busReview'].includes(denied)&&<a className="driver-login-link" href="https://roam-city-rides.vercel.app/#bus-driver">
             Open the regular driver panel <ArrowUpRight size={16}/>
           </a>}
           <button className="primary login-btn" type="submit" disabled={busy}>
@@ -129,7 +129,7 @@ function SignIn({start,message}) {
         </form>
         <details>
           <summary>Need help signing in? <ChevronDown size={16}/></summary>
-          <p>Bus drivers can use their driver email and password once the owner grants the Bus driver role in Admin team. Other staff should use their fleet credentials.</p>
+          <p>Dedicated bus drivers can sign in with their existing driver email and password. Other staff should use their fleet credentials.</p>
         </details>
       </section>
       <footer><LockKeyhole size={14}/>Restricted to authorized fleet staff</footer>
