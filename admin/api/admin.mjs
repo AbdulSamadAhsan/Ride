@@ -13,6 +13,7 @@ const bookingActions={
 }
 const operations={
   ...bookingActions,
+  deleteBus:['id','revision'],deleteBusTrip:['id','scope','expected'],
   reassignBusDriver:['id','revision','expectedStatus','stopIndex','expectedTicketCount','expectedBoardedCount','driverId'],
   reviewPassengerReport:['id','decision','resolution'],setGuestBlock:['id','blocked','reason'],
   adminBusPayroll:[],saveBusPay:['driverId','revision','period','salaryCents','commissionBps'],
@@ -149,7 +150,7 @@ export function adminGateway(send) {
       if (action==='adminRegisterDriver') return fail('Couldn’t confirm registration. Refresh Accounts and check the email before trying again.',503)
       if (action==='adminWallet') return fail('Couldn’t load this wallet. Try again.',503)
       if (action==='adminCreditWallet') return fail('Couldn’t confirm the credit. Retry this same request or check Wallet top-ups before starting another.',503)
-      if (action==='saveBus') return fail('Couldn’t confirm the bus update. Refresh Buses and check the plate before retrying.',503)
+      if (action==='saveBus' || action==='deleteBus') return fail('Couldn’t confirm the bus update. Refresh Buses and check the plate before retrying.',503)
       if (action==='saveCategory') return fail('Couldn’t confirm the update. Refresh the categories before trying again.',503)
       return fail(['adminOverview','loginAdmin','logoutAdmin'].includes(action)?'Unable to reach Roam. Try again.':'Unable to verify this decision. Refresh before retrying.',503)
     }

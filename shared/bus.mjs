@@ -2,6 +2,7 @@ import {randomBytes,randomInt} from 'node:crypto'
 import {applyBusCommission,changePayroll,driverPayroll,payrollActions,payrollView} from './bus-payroll.mjs'
 import {busRefund} from './top-ups.mjs'
 import {walletState} from './totals.mjs'
+import {busAssignments,matchesRemoval,removalBlock,removalTargets} from './bus-removal.mjs'
 import {departureIssue} from './bus-departure.mjs'
 import {seatFare,validSegments} from './bus-fares.mjs'
 import {freshFix,sharingLead} from './arrival.mjs'
@@ -16,7 +17,7 @@ import {pauseOffers} from './live-dispatch.mjs'
 import {reservedNext} from './next-ride.mjs'
 
 const minute=60000
-const admin=[...payrollActions,'adminLiveBuses','adminBusTrips','saveBus','saveBusTrip','cancelBusTrip','advanceBusTrip','reassignBusDriver']
+const admin=[...payrollActions,'adminLiveBuses','adminBusTrips','saveBus','deleteBus','deleteBusTrip','saveBusTrip','cancelBusTrip','advanceBusTrip','reassignBusDriver']
 const driver=['driverBusTrips','busLocation','startBusTrip','boardBus','nextBusStop','sellBusSeats','cancelBusBooking']
 const rider=['busTickets','bookBus','cancelBusTicket']
 const reads=['adminLiveBuses','adminBusPayroll','busSchedule','busTickets','driverBusTrips','adminBusTrips']
@@ -189,7 +190,7 @@ function overview(trips,buses,role,identity,time,snapshot,walletTickets) {
   if(role==='admin') {
     const active=new Set(identity.map(driver=>driver.id))
     const eligible=replacements(snapshot,trips,identity,time)
-    return {now:time,scheduleVersion:2,trips:trips.map(t=>({...manifest(t,true),
+    return {now:time,scheduleVersion:2,trips:trips.filter(t=>!t.deletedAt).map(t=>({...manifest(t,true),
       ...(published(t) && {eligibleDriverIds:eligible(t).map(d=>d.id)}),
       ...(overdue(t,time) && {overdue:true}),
       ...(missedRun(t,time) && !emptyRun(t) && {missedWithBookings:true}),
@@ -202,7 +203,7 @@ function overview(trips,buses,role,identity,time,snapshot,walletTickets) {
   }
   if(role==='driver') {
     const session=trackingSession(identity.sessionHash)
-    return {now:time,...driverPayroll(office,identity,time),trips:trips.filter(t=>t.status!=='draft' && t.driverHash===identity.owner)
+    return {now:time,...driverPayroll(office,identity,time),trips:trips.filter(t=>t.status!=='draft' && (!t.deletedAt || t.tickets.length || t.status==='completed') && t.driverHash===identity.owner)
       .map(t=>({...manifest(t,false,time,session,walletTickets),
         ...boardingInfo(trips,t,time)})).sort(order),
       buses:buses.filter(b=>b.driverHash===identity.owner).map(({plate,capacity})=>({plate,capacity}))}
@@ -220,6 +221,7 @@ function saveBus(buses,trips,input,drivers) {
   const index=buses.findIndex(b=>b.id===id)
   const old=buses[index]
   if((old?.revision??0)!==revision)return conflict('This bus changed. Refresh Buses before editing it.')
+  if(!old && trips.some(t=>t.busId===id))return conflict('Register this bus with a new reference.')
   const plate=clean(input.plate,20).toUpperCase()
   const number=plateId(plate)
   if(!plate || plate.length>20 || number.length<2 || !/^[\p{L}\p{N}]+$/u.test(number))
@@ -274,6 +276,7 @@ function saveOne(trips,buses,input,drivers,time) {
   if(!validId(input?.id) || !between(input.revision,0,Number.MAX_SAFE_INTEGER) ||
     !['draft','scheduled'].includes(input.status))return invalid('Check the departure details.')
   const old=trips.find(t=>t.id===input.id)
+  if(old?.deletedAt)return missing()
   if((old?.revision??0)!==input.revision)return conflict('Departure changed. Refresh the schedule and try again.')
   // Older open admin tabs do not know how to preserve these settings.
   if(input.scheduleVersion!==2 && ((old?.segmentCents && !input.segmentCents) || (old?.repeat && !input.repeat)))
@@ -517,6 +520,16 @@ function advance(trip,body,time,office) {
 
 function change(snapshot,trips,buses,body,role,identity,time,available) {
   const {action,id}=body
+  if(action==='deleteBus') {
+    if(!validId(id))return invalid('Check the bus reference.')
+    const index=buses.findIndex(bus=>bus.id===id)
+    const bus=buses[index]
+    if(!bus || bus.revision!==body.revision)return conflict('This bus changed. Refresh Buses before deleting it.')
+    if(busAssignments(trips,bus).length)
+      return conflict('This bus is still assigned. Check drafts and active departures in Bus routes.')
+    buses.splice(index,1)
+    return {changed:true}
+  }
   if(action==='saveBus')return saveBus(buses,trips,body.bus,identity)
   if(action==='saveBusTrip')return save(trips,buses,body.trip,identity,time)
   if(!validId(id))return invalid('Check the bus reference.')
@@ -532,7 +545,26 @@ function change(snapshot,trips,buses,body,role,identity,time,available) {
     return {error:'Ticket not found.',status:404}
   }
   const trip=trips.find(t=>t.id===id)
-  if(!trip || (role==='rider' && trip.status==='draft'))return missing()
+  if(!trip || trip.deletedAt || (role==='rider' && trip.status==='draft'))return missing()
+  if(action==='deleteBusTrip') {
+    const targets=removalTargets(trips,trip,body.scope)
+    if(!matchesRemoval(targets,body.expected))
+      return conflict('Departures or bookings changed. Review the dates again before deleting.')
+    for(const item of targets) {
+      const reason=removalBlock(item)
+      if(reason)return conflict(reason)
+    }
+    // Preserve the original tickets, receipts, payroll and incident references.
+    // The entire selection is retired in a single conditional queue write.
+    for(const item of targets) {
+      if(item.status==='scheduled')item.status='cancelled'
+      item.deletedAt=time
+      item.revision++
+      revokeLocation(item)
+      audit(snapshot.office,{action,id:item.id},time)
+    }
+    return {changed:true}
+  }
   if(action==='bookBus')return book(trip,body,identity,snapshot.office,time,available)
   if(role==='driver' && (trip.status==='draft' || trip.driverHash!==identity.owner))return missing()
   if(action==='sellBusSeats' || action==='cancelBusBooking') {
@@ -711,8 +743,8 @@ export async function handleBus({body,request,accounts,read,write,now,fail,reply
     if(result.changed) {
       const office=snapshot.office??={cases:[],payments:[]}
       office.busTrips=trips
-      if(action==='saveBus')office.buses=buses
-      if(role==='admin')audit(office,{action,id:payroll?body.driverId:action==='saveBus'?body.bus.id:body.trip?.id??body.id},time)
+      if(action==='saveBus' || action==='deleteBus')office.buses=buses
+      if(role==='admin' && action!=='deleteBusTrip')audit(office,{action,id:payroll?body.driverId:action==='saveBus'?body.bus.id:action==='saveBusTrip'?body.trip.id:body.id},time)
       const save=()=>write(snapshot.rides,snapshot.version,snapshot)
       const saved=claim && !result.error && accounts.protectBusPlate ? await accounts.protectBusPlate(claim,save) : await save()
       if(saved==='unavailable')return fail('This plate is already in use. Choose another bus plate.',409)

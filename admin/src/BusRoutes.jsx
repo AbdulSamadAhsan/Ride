@@ -4,6 +4,7 @@ import {
   Plus, RefreshCw, Search, SquareCheck, Trash2, UserRoundPlus, UserRoundCheck,
 } from 'lucide-react'
 import { pickupFields, pickupTimestamp } from '../../shared/pakistan-time.mjs'
+import { matchesRemoval, removalBlock, removalKeys, removalTargets } from '../../shared/bus-removal.mjs'
 import { departureIssue, tomorrowAt } from '../../shared/bus-departure.mjs'
 import { fareRange, seatFare } from '../../shared/bus-fares.mjs'
 import { AccessError, busTrips } from './client.js'
@@ -323,7 +324,7 @@ function Payment({ticket}) {
   </>
 }
 
-function Manifest({trip,now,edit,cancel,advance,reassign,close}) {
+function Manifest({trip,now,edit,cancel,advance,reassign,remove,close}) {
   const {name,city,status,stops,departsAt,driverName,plate,capacity,fareCents,tickets,collectedCents,stopIndex}=trip
   const ready=status==='boarding' && now>=stopTime(trip,stops[stopIndex])
   const activeTickets=tickets.filter(t=>t.status!=='cancelled'&&t.status!=='missed')
@@ -333,7 +334,10 @@ function Manifest({trip,now,edit,cancel,advance,reassign,close}) {
   return <Dialog title="Departure details" close={close}>
     <div className="bus-detail">
       <div className="bus-between"><h2>{name}</h2><Status value={status}/></div>
-      <p>{city} · {stamp(departsAt)}</p>
+      <div className="bus-between">
+        <p>{city} · {stamp(departsAt)}</p>
+        <button className="bus-delete-link" type="button" onClick={remove}><Trash2 size={16}/>Delete route</button>
+      </div>
       {trip.autoCancelledAt&&<div className="bus-alert">
         <strong>Closed automatically · {stamp(trip.autoCancelledAt)}</strong>
         <p>No passengers boarded. Roam cancelled the remaining tickets and released any wallet payments.</p>
@@ -458,6 +462,51 @@ function ReassignDriver({initial,current,drivers,checking,unavailable,busy,close
         <button type="submit" className="primary" disabled={!ready}>{busy?'Saving…':'Confirm reassignment'}</button>
       </div>
     </form>
+  </Dialog>
+}
+
+function DeleteRoute({initial,series,trips,current,checking,unavailable,busy,close,submit}) {
+  const [scope,setScope]=useState('one')
+  const [error,setError]=useState('')
+  const targets=scope==='series'?series:[initial]
+  const expected=removalKeys(targets)
+  const changed=!matchesRemoval(removalTargets(trips,current,scope),expected)
+  const blocked=targets.some(t=>removalBlock(t))
+  const disabled=changed||blocked||checking||busy||unavailable
+  async function remove() {
+    if(disabled)return
+    setError('')
+    try {
+      await submit({action:'deleteBusTrip',id:initial.id,scope,expected},
+        scope==='series'?targets.length+' scheduled departures deleted.':initial.name+' · '+stamp(initial.departsAt)+' deleted.')
+    } catch(e){setError(e.message)}
+  }
+  return <Dialog title="Delete route?" close={close} busy={busy}>
+    <div className="bus-confirm">
+      <strong>{initial.name} · {initial.city}</strong>
+      {series.length>1&&<fieldset className="bus-delete-scope" disabled={busy}>
+        <legend>Which departures?</legend>
+        {[['one','This departure only'],['series','All remaining scheduled departures ('+series.length+')']].map(([value,label])=>
+          <label key={value}><input name="deleteScope" type="radio" value={value} checked={scope===value}
+            onChange={()=>{setScope(value);setError('')}}/>{label}</label>)}
+      </fieldset>}
+      <ul className="bus-removal-list">{targets.map(t=><li key={t.id}>
+        <strong>{stamp(t.departsAt)}</strong> · {statuses[t.status]}
+        <br/>{t.name} · {t.stops[0].name} → {t.stops.at(-1).name}
+        {removalBlock(t)&&<p className="form-error">{removalBlock(t)}</p>}
+      </li>)}</ul>
+      {checking?<p role="status">Checking the latest departures…</p>:
+        changed||unavailable?<p role="alert" className="form-error">The schedule changed or could not be verified. Go back and review the latest departures.</p>:
+        blocked?<p role="alert">Resolve the marked departures first. No dates will be deleted.</p>:
+        <p>This removes {scope==='series'?'these dates':'this departure'} from Bus routes. Trip history, receipts and driver earnings stay on record. This action cannot be undone.</p>}
+      {error&&<p role="alert" className="form-error">{error}</p>}
+      <div className="bus-actions">
+        <button type="button" className="secondary" onClick={close} disabled={busy}>Go back</button>
+        <button type="button" className="bus-destructive" onClick={remove} disabled={!!disabled}>
+          {busy?'Deleting…':scope==='series'?'Delete '+targets.length+' departures':'Delete route'}
+        </button>
+      </div>
+    </div>
   </Dialog>
 }
 
@@ -615,7 +664,7 @@ export function BusRoutes({access,logout,initialDriverId,initialBusId,showDriver
   const current=modal?.trip&&feed.trips.find(t=>t.id===modal.trip.id)
   const close=()=>setModal(undefined)
   const confirm=kind=>{
-    setModal({kind,trip:current})
+    setModal({kind,trip:current,...(kind==='delete'&&{series:removalTargets(feed.trips,current,'series')})})
     void refresh()
   }
   const inspect=trip=>setModal({kind:'inspect',trip})
@@ -678,7 +727,9 @@ export function BusRoutes({access,logout,initialDriverId,initialBusId,showDriver
     </>}
     {feed&&modal?.kind==='edit'&&<Editor {...modal} register={register} feed={feed} busy={busy} close={close} submit={submit}/>}
     {modal?.kind==='inspect'&&current&&<Manifest trip={current} now={feed.now} close={close} edit={copy=>edit(current,copy)}
-      cancel={()=>confirm('cancel')} advance={()=>confirm('advance')} reassign={()=>confirm('reassign')}/>}
+      remove={()=>confirm('delete')} cancel={()=>confirm('cancel')} advance={()=>confirm('advance')} reassign={()=>confirm('reassign')}/>}
+    {modal?.kind==='delete'&&<DeleteRoute initial={modal.trip} series={modal.series} trips={feed.trips} current={current}
+      checking={loading} unavailable={error} busy={busy} close={()=>current?inspect(current):close()} submit={submit}/>}
     {modal?.kind==='reassign'&&<ReassignDriver initial={modal.trip} current={current} drivers={feed.drivers}
       checking={loading} unavailable={error} busy={busy} close={()=>current?inspect(current):close()} submit={submit}/>}
     {(modal?.kind==='cancel'||modal?.kind==='advance')&&<Confirm initial={modal.trip} current={current}

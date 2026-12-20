@@ -1,16 +1,52 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  BusFront, CircleAlert, Pencil, Plus, RefreshCw, Search, SquareCheck, UsersRound, X,
+  BusFront, CircleAlert, Pencil, Plus, RefreshCw, Search, SquareCheck, Trash2, UsersRound, X,
 } from 'lucide-react'
+import { Dialog } from './Dialog.jsx'
+import { busAssignments } from '../../shared/bus-removal.mjs'
 import { plateId } from '../../shared/garage.mjs'
 import { AccessError, busTrips } from './client.js'
-import { busDriverGroups, busDriverRef, matches, time } from './model.js'
+import { busDriverGroups, busDriverRef, matches, stamp, time } from './model.js'
 import './buses.css'
 
 const driverLabel=driver=>driver.name+' · '+busDriverRef(driver.id)
 const currentDriver=bus=>bus.driverId?
   (bus.driverName||'Bus driver')+' · '+busDriverRef(bus.driverId):'Unassigned'
 const seats=bus=>bus.capacity+(bus.capacity===1?' seat':' seats')
+
+function DeleteBus({bus,feed,busy,checking,unavailable,save,close}) {
+  const [error,setError]=useState('')
+  const stale=feed.buses.find(b=>b.id===bus.id)?.revision!==bus.revision
+  const linked=busAssignments(feed.trips,bus)
+  const blocked=busy||checking||unavailable||stale||linked.length>0
+  async function remove() {
+    if(blocked)return
+    setError('')
+    try {await save(bus,'delete')} catch(e){setError(e.message)}
+  }
+  return <Dialog title="Delete bus?" busy={busy} close={close}>
+    <div className="bus-confirm">
+      <strong>{bus.plate} · {seats(bus)}</strong>
+      {checking?<p role="status">Checking bus assignments…</p>:
+        unavailable||stale?<p role="alert" className="form-error">Refresh Buses and review the latest details before deleting.</p>:
+        linked.length>0?<>
+          <p>This bus is still in use. Update the following departures in Bus routes before deleting it.</p>
+          <ul className="bus-removal-list">{linked.map(t=><li key={t.id}>
+            <strong>{t.name}</strong> · {t.status}<br/>{stamp(t.departsAt)}
+          </li>)}</ul>
+          <a className="link" href="#bus-routes">Open Bus routes</a>
+        </>:<>
+          <p>This removes the bus from the fleet{bus.driverId?' and clears its assignment to '+currentDriver(bus):''}. The driver account, past trips and payments stay on record.</p>
+          <p>This action cannot be undone.</p>
+        </>}
+      {error&&<p role="alert" className="form-error">{error}</p>}
+      <div className="bus-actions">
+        <button type="button" className="secondary" disabled={busy} onClick={close}>Keep bus</button>
+        <button type="button" className="bus-destructive" disabled={!!blocked} onClick={remove}>{busy?'Deleting…':'Delete bus'}</button>
+      </div>
+    </div>
+  </Dialog>
+}
 
 function BusEditor({bus,assignment,driverId,feed,drivers,save,busy,close}) {
   const [form,setForm]=useState(()=>({
@@ -45,7 +81,7 @@ function BusEditor({bus,assignment,driverId,feed,drivers,save,busy,close}) {
     if(!Number.isInteger(capacity)||capacity<1||capacity>80)return setError('Enter a seat count from 1 to 80.')
     setError('')
     try {
-      await save({...form,plate,capacity},assignment)
+      await save({...form,plate,capacity},assignment?'assign':'edit')
     } catch(e){setError(e.message)}
   }
   return <section ref={panel} className="panel vehicle-editor" aria-labelledby="vehicle-title"
@@ -96,6 +132,7 @@ export function Buses({access,logout,onSchedule,showDrivers,initialDriverId}) {
   const [notice,setNotice]=useState('')
   const [query,setQuery]=useState('')
   const [editor,setEditor]=useState()
+  const [removing,setRemoving]=useState()
   const [target,setTarget]=useState(initialDriverId)
   const version=useRef(0)
   const writing=useRef(false)
@@ -131,7 +168,7 @@ export function Buses({access,logout,onSchedule,showDrivers,initialDriverId}) {
     const timer=setTimeout(()=>setNotice(''),6000)
     return ()=>clearTimeout(timer)
   },[notice])
-  async function save(bus,assignment) {
+  async function save(bus,operation) {
     if(writing.current)return
     writing.current=true
     const id=++version.current
@@ -139,13 +176,15 @@ export function Buses({access,logout,onSchedule,showDrivers,initialDriverId}) {
     setLoading(false)
     let retry=false
     try {
-      const next=await busTrips(access,{action:'saveBus',bus})
+      const deleting=operation==='delete'
+      const next=await busTrips(access,deleting?{action:'deleteBus',id:bus.id,revision:bus.revision}:{action:'saveBus',bus})
       if(id!==version.current)return
       const saved=next.buses.find(item=>item.id===bus.id)
-      if(!saved)throw new Error('Couldn’t confirm the update. Refresh the buses before retrying.')
+      if(deleting?!!saved:!saved)throw new Error('Couldn’t confirm the update. Refresh the buses before retrying.')
       setFeed(next)
-      setNotice(saved.plate+(!bus.revision?' registered.':!assignment?' updated.':
+      setNotice(deleting?bus.plate+' deleted.':saved.plate+(!bus.revision?' registered.':operation==='edit'?' updated.':
         saved.driverId?' assigned to '+currentDriver(saved)+'.':' is now unassigned.'))
+      setRemoving(undefined)
       setQuery('')
       setError('')
       setTarget('')
@@ -189,6 +228,8 @@ export function Buses({access,logout,onSchedule,showDrivers,initialDriverId}) {
     {error&&<div role="alert" className="flash warn"><CircleAlert size={17}/>{error}<button onClick={refresh}>Retry</button></div>}
     {notice&&<div role="status" className="flash"><SquareCheck size={17}/>{notice}</div>}
     {!feed&&!error&&<div className="panel empty" role="status">Loading buses…</div>}
+    {feed&&removing&&<DeleteBus bus={removing} feed={feed} busy={busy} checking={loading} unavailable={!!error}
+      save={save} close={()=>setRemoving(undefined)}/>}
     {feed&&editor&&<BusEditor {...editor} feed={feed} drivers={busDrivers} save={save} busy={busy}
       close={()=>{setEditor(undefined);window.scrollTo(0,0)}}/>}
     {feed&&!editor&&<>
@@ -232,6 +273,8 @@ export function Buses({access,logout,onSchedule,showDrivers,initialDriverId}) {
                 aria-label={(bus.driverId?'Change driver for ':'Assign driver to ')+bus.plate}>
                 {bus.driverId?'Change driver':'Assign driver'}
               </button>
+              <button type="button" className="secondary vehicle-delete" aria-label={'Delete bus '+bus.plate}
+                onClick={()=>{setRemoving(bus);void refresh()}}><Trash2 size={15}/>Delete bus</button>
               <button type="button" className="primary" aria-label={'New departure for '+bus.plate}
                 onClick={()=>onSchedule(bus.id)}>New departure</button>
             </div>

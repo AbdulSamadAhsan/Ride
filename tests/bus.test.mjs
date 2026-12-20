@@ -6,6 +6,7 @@ import {adminGateway} from '../admin/api/admin.mjs'
 import {makeDispatch} from '../api/dispatch.mjs'
 import {makeAccounts,memoryAccounts,passwordRecord} from '../shared/accounts.mjs'
 import {expireBuses,nextBusExpiry} from '../shared/bus.mjs'
+import {removalTargets,removalKeys} from '../shared/bus-removal.mjs'
 
 const token=()=>randomBytes(32).toString('hex')
 const minute=60_000
@@ -1615,4 +1616,111 @@ test('opened boarding still protects the bus past its scheduled final stop',asyn
   await f.next(earlier,0)
   await f.next(earlier,1)
   await f.begin(later)
+})
+
+const deletion=(trip,trips=[trip],scope='one')=>({
+  id:trip.id,scope,expected:removalKeys(removalTargets(trips,trip,scope)),
+})
+
+test('only the owner can delete a bus or departure, and removing a bus releases the plate and default assignment',async()=>{
+  const f=await fixture(),driver=await captain(f,'Sajid')
+  const bus=await saveBus(f,vehicle({driverId:driver.id}))
+  const draft=await f.save(route(driver.id,{...busFields(bus),status:'draft'}))
+  for(const key of [f.staffKey,driver.auth.key,f.riders[0].auth.riderKey]) {
+    await f.admin('deleteBus',{...bus,key},[401,403])
+    await f.admin('deleteBusTrip',{...deletion(draft),key},[401,403])
+  }
+  await f.admin('deleteBus',bus,409)
+  const list=await f.admin('deleteBusTrip',deletion(draft))
+  assert.deepEqual(list.trips,[])
+  await f.admin('saveBusTrip',{trip:{...draft,revision:draft.revision+1}},404)
+  assert.deepEqual((await f.drive(driver,'driverBusTrips')).trips,[])
+  const updated=await saveBus(f,{...bus,capacity:34})
+  await f.admin('deleteBus',bus,409)
+  const removed=await f.admin('deleteBus',updated)
+  assert.deepEqual(removed.buses,[])
+  assert.ok(removed.drivers.some(d=>d.id===driver.id))
+  assert.deepEqual((await f.drive(driver,'driverBusTrips')).buses,[])
+  await f.admin('saveBus',{bus:updated},409)
+  const replacement=await saveBus(f,vehicle({plate:'KHI 803'}))
+  assert.notEqual(replacement.id,bus.id)
+  const {activity}=await f.admin('adminOverview')
+  for(const action of ['deleteBus','deleteBusTrip'])assert.equal(activity.filter(e=>e.action===action).length,1)
+})
+
+test('cancel and refund before deleting a booked route, keeping rider and driver records',async()=>{
+  const f=await fixture(),[driver]=f.crew,[rider]=f.riders
+  const t=await f.publish({plate:'KHI 803'}),bus=await saveBus(f,vehicle())
+  await f.admin('deleteBus',bus,409)
+  await fund(f,rider,6200)
+  const reservation=await f.book(rider,t,payWallet(6200))
+  await f.admin('deleteBusTrip',deletion(t),409)
+  const [booked]=(await f.admin('adminBusTrips')).trips
+  await f.admin('deleteBusTrip',deletion(booked),409)
+  assert.equal(await balance(f,rider),0)
+  const [cancelled]=(await f.admin('cancelBusTrip',{id:t.id,revision:t.revision,expectedTicketCount:1})).trips
+  assert.equal(await balance(f,rider),6200)
+  await f.admin('deleteBusTrip',deletion(booked),409)
+  assert.deepEqual((await f.admin('deleteBusTrip',deletion(cancelled))).trips,[])
+  await f.admin('deleteBus',bus)
+  assert.equal((await f.tickets(rider))[0].id,reservation.id)
+  assert.equal((await f.tickets(rider))[0].status,'cancelled')
+  assert.equal((await f.drive(driver,'driverBusTrips')).trips[0].status,'cancelled')
+  assert.equal(await balance(f,rider),6200)
+  assert.equal((await busEntries(f,rider)).length,2)
+})
+
+test('boarding blocks deletion, and deleting a completed route preserves cash and passenger history',async()=>{
+  const f=await fixture(),[driver]=f.crew,[rider]=f.riders
+  const bus=await saveBus(f,vehicle()),trip=await f.publish(busFields(bus))
+  const t=await f.book(rider,trip)
+  const [open]=(await f.begin(trip)).trips
+  await f.admin('deleteBusTrip',deletion(open),409)
+  await f.admin('deleteBus',bus,409)
+  await f.board(t)
+  f.advance(20)
+  await f.next(trip,0)
+  f.advance(10)
+  await f.next(trip,1)
+  const [past]=(await f.admin('adminBusTrips')).trips
+  await f.admin('deleteBusTrip',deletion(past))
+  await f.admin('deleteBus',bus)
+  assert.equal((await f.drive(driver,'driverBusTrips')).trips[0].collectedCents,t.totalCents)
+  assert.equal((await f.tickets(rider))[0].status,'completed')
+  assert.deepEqual((await f.admin('adminBusTrips')).trips,[])
+})
+
+test('deletion of a recurring route is atomic, checks every date and never follows a name match',async()=>{
+  const f=await fixture()
+  const {trips}=await f.admin('saveBusTrip',{trip:route(f.crew[0].id,{repeat:{frequency:'daily',count:4}})})
+  const other=await f.publish({departsAt:start+5*86400000})
+  const old=deletion(trips[0],trips,'series')
+  await f.admin('deleteBusTrip',deletion(trips[1]))
+  await f.admin('deleteBusTrip',old,409)
+  await f.book(f.riders[0],trips[2])
+  const remaining=(await f.admin('adminBusTrips')).trips
+  assert.equal(remaining.length,4)
+  await f.admin('deleteBusTrip',deletion(trips[0],remaining,'series'),409)
+  assert.equal((await f.admin('adminBusTrips')).trips.length,4)
+  const cancelled=(await f.admin('cancelBusTrip',{id:trips[2].id,revision:trips[2].revision,expectedTicketCount:1})).trips
+  const selection=deletion(trips[0],cancelled,'series')
+  assert.equal(selection.expected.length,2)
+  f.lose(1)
+  const after=await f.admin('deleteBusTrip',selection)
+  assert.deepEqual(after.trips.map(t=>t.id),[trips[2].id,other.id])
+  assert.deepEqual((await f.schedule()).trips.map(t=>t.id),[other.id])
+  assert.deepEqual((await f.drive(f.crew[0],'driverBusTrips')).trips.map(t=>t.id),[trips[2].id,other.id])
+})
+
+test('simultaneous booking and route deletion never lose a confirmed reservation',async()=>{
+  const f=await fixture()
+  const t=await f.publish()
+  const [deletionResult,booking]=await Promise.all([
+    f.admin('deleteBusTrip',deletion(t),[200,409]),
+    f.book(f.riders[0],t,{},[200,404,409]),
+  ])
+  if(booking) {
+    assert.ok(deletionResult.error)
+    assert.equal((await f.tickets(f.riders[0]))[0].id,booking.id)
+  }else assert.deepEqual(deletionResult.trips,[])
 })

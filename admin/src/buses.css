@@ -56,3 +56,5 @@
   .vehicle-fields{grid-template-columns:minmax(0,1fr)}
   .bus-fleet .filters button{flex-basis:100%}
 }
+.vehicle-row .vehicle-delete{color:#a62b21}
+.vehicle-row .vehicle-delete:hover{background:#fff1ef;border-color:#e5b1ad}
