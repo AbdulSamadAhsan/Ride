@@ -1,8 +1,9 @@
 import {useEffect,useState} from 'react'
-import {ArrowUpRight,CheckCheck,Clock3,History,Inbox,LogOut,MapPin,Package,Phone,Search,Store,Wallet} from 'lucide-react'
+import {ArrowUpRight,CheckCheck,Clock3,History,Inbox,LogOut,MapPin,Package,Phone,Search,Wallet} from 'lucide-react'
 import {businessNames,deliveryKind} from '../shared/market-kinds.mjs'
 import {ListingShelf,Work} from './BusinessDesk.jsx'
 import {amount,FeedStatus,RefreshOrders,useOrders} from './OrderCards.jsx'
+import {MerchantApplication} from './MerchantApplication.jsx'
 import {RiderAccount} from './RiderAccount.jsx'
 import {dispatch,readToken} from './dispatch.js'
 import {businessOrders,searchOrders} from './merchant-orders.mjs'
@@ -18,7 +19,7 @@ function MerchantLogin() {
     </div>
     <section>
       <h2>Merchant dashboard</h2>
-      <p>Use the Roam account linked to your business. New merchants need admin approval.</p>
+      <p>Register or sign in with your Roam account. Submit your business for admin approval without an invitation.</p>
       <RiderAccount inline merchant profile={loadRider()} active={!!readToken()} viewRide={()=>location.assign('/')}/>
     </section>
   </main>
@@ -102,11 +103,8 @@ function Workspace({account}) {
     {feed.data?.pendingApproval&&<div className="svc-info" role="status"><strong>Waiting for admin approval</strong>
       Contact the fleet admin to confirm your identity. Your business will appear here after approval.
     </div>}
-    {store?<Business key={store.id} store={store} feed={feed}/>:
-      feed.data&&!feed.data.pendingApproval&&<div className="md-empty"><Store size={36}/>
-        <h2>No business linked yet</h2>
-        <p>Ask the fleet admin to link your business to the email shown above. If you use a different account for work, sign out and sign in with that email.</p>
-      </div>}
+    {feed.data&&<MerchantApplication feed={feed}/>}
+    {store&&<Business key={store.id} store={store} feed={feed}/>}
   </main>
 }
 

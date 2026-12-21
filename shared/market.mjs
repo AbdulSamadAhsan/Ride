@@ -1,3 +1,4 @@
+import {randomUUID} from 'node:crypto'
 import {calendarView,reserveCalendar,saveCalendarListing} from './calendar-bookings.mjs'
 import {calendarKinds,deliveryKind,marketKinds,trades} from './market-kinds.mjs'
 import {phoneInput} from './phone.mjs'
@@ -40,13 +41,72 @@ export function businessView(office,role,kind,identity,time) {
       products:customer?products.filter(p=>p.enabled && (!p.at||p.at>time)).map(p=>calendarKinds.includes(kind)?calendarView(office,s,p,time):({...p,revision:p.listing})):products}))
 }
 
+function businessDetails(b) {
+  const name=text(b.name,80),address=text(b.address,180,5),phone=phoneInput(text(b.phone,25))
+  const fee=deliveryKind(b.kind)?b.fee:0
+  if(!name||!address||!phone||!integer(fee,0,10000000))
+    return invalid('Enter the business name, address, contact number and delivery fee.')
+  const licence=text(b.licence,80)
+  if(b.kind==='medicine'&&!licence)return invalid('Enter the pharmacy licence reference.')
+  return {kind:b.kind,name,address,phone,fee,...(b.kind==='medicine'&&{licence})}
+}
+
+// Applications live outside the bookable catalogue. Only the owner can turn
+// a reviewed snapshot into a new business, never a grant on an existing one.
+export function merchantApplications(office,role,identity) {
+  return (office.merchantApplications??[])
+    .filter(a=>role==='admin' || (role==='merchant' && a.profile===identity.profile))
+    .map(({profile,...record})=>record)
+}
+function sameBusiness(a,b) {
+  return a.kind===b.kind && a.name.toLowerCase()===b.name.toLowerCase() && a.address.toLowerCase()===b.address.toLowerCase()
+}
+export function applyMerchant(office,b,identity,time) {
+  const list=office.merchantApplications??=[]
+  const old=list.find(a=>a.id===b.id)
+  if(!validId(b.id) || !identity.merchantEmail || (old?.revision??0)!==b.revision ||
+    (old && (old.profile!==identity.profile || old.status!=='rejected')))
+    return invalid('Application unavailable. Refresh and check your submissions.',409)
+  const details=businessDetails(b)
+  if(details.error)return details
+  if(list.some(a=>a.profile===identity.profile && a.status==='pending' && sameBusiness(a,details)) ||
+    businesses(office).some(s=>managedBy(s,identity) && sameBusiness(s,details)))
+    return invalid('You already have this business or a pending application for it.',409)
+  const application={id:b.id,revision:b.revision+1,...details,profile:identity.profile,email:identity.merchantEmail,
+    applicant:identity.name,submittedAt:time,status:'pending'}
+  if(old)list.splice(list.indexOf(old),1)
+  list.unshift(application)
+}
+export function reviewMerchantApplication(office,b,identity,time) {
+  const application=office.merchantApplications?.find(a=>a.id===b.id)
+  if(!application || application.status!=='pending' || application.revision!==b.revision)
+    return invalid('This application changed. Refresh before reviewing it.',409)
+  if(b.decision==='reject'){
+    const reason=text(b.reason,300,3)
+    if(!reason)return invalid('Enter a reason for the merchant.')
+    Object.assign(application,{status:'rejected',reason})
+  }else if(b.decision==='approve'){
+    if(b.verified!==true)return invalid('Verify the applicant and business details first.')
+    const candidate=identity.merchantCandidate(application.email)
+    if(candidate.status!=='registered'||candidate.profile!==application.profile)
+      return invalid('The applicant must have the same active Roam account. Check Accounts before approving.',409)
+    if(businesses(office).some(s=>sameBusiness(s,application)))
+      return invalid('A business with this name and address already exists. Review it before proceeding.',409)
+    const id=randomUUID().replaceAll('-','')
+    const result=saveBusiness(office,{...application,id,revision:0,enabled:true,verified:b.licenceVerified},identity)
+    if(result?.error)return result
+    Object.assign(application,{status:'approved',businessId:id})
+  }else return invalid('Choose approve or reject.')
+  application.reviewedAt=time
+  application.revision++
+}
+
 export function saveBusiness(office,b,identity) {
   const old=businessFor(office,b.id)
   if(!validId(b.id) || !marketKinds.includes(b.kind) || (old && old.kind!==b.kind) || (old?.revision??0)!==b.revision)return stale()
-  const name=text(b.name,80),address=text(b.address,180,5),phone=phoneInput(text(b.phone,25))
-  const fee=deliveryKind(b.kind)?b.fee:0
-  if(!name||!address||!phone||!integer(fee,0,10000000)||typeof b.enabled!=='boolean'||typeof b.email!=='string')
-    return invalid('Enter the business name, address, contact number and delivery fee.')
+  const details=businessDetails(b)
+  if(details.error)return details
+  if(typeof b.enabled!=='boolean'||typeof b.email!=='string')return invalid('Choose the business status and manager.')
   const email=b.email.trim().toLowerCase()
   if(b.invite!==undefined && typeof b.invite!=='boolean')return invalid('Choose a valid manager option.')
   if(b.invite&&!email)return invalid('Enter the merchant’s registration email.')
@@ -57,11 +117,8 @@ export function saveBusiness(office,b,identity) {
   if(email&&!b.invite&&!candidate?.profile)
     return invalid('This email has no rider account yet. Choose New merchant to save now and approve access after registration.')
   const manager=b.invite?null:candidate?.profile??null
-  const licence=text(b.licence,80)
-  if(b.kind==='medicine' && (!licence || b.verified!==true))
-    return invalid('Verify the pharmacy licence before saving this business.')
-  const store={id:b.id,kind:b.kind,name,address,phone,email,manager,enabled:b.enabled,fee,revision:b.revision+1,
-    ...(b.kind==='medicine' && {licence}),products:old?.products??[]}
+  if(b.kind==='medicine' && b.verified!==true)return invalid('Verify the pharmacy licence before saving this business.')
+  const store={id:b.id,...details,email,manager,enabled:b.enabled,revision:b.revision+1,products:old?.products??[]}
   if(old)Object.assign(old,store)
   else (office.businesses??=[]).unshift(store)
 }

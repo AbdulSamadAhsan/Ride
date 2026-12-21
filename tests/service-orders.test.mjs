@@ -624,3 +624,61 @@ test('hotel capacity accounts for concurrent holds and pending cancellation, all
   await customer('orderService',{...fixed,id:id(),checkIn:'2026-12-19',checkOut:'2026-12-21'})
   await merchant('merchantItem',edit)
 })
+
+test('self-registration is private until owner approval and cannot overwrite or grant another account a business',async()=>{
+  const {api,admin,customer,rider}=await fixture('food')
+  const other=await rider('Zoya')
+  const desk={kind:'merchant'}
+  const form={id:id(),revision:0,...contact,name:'Garden Kitchen',fee:7500,email:'zoya@example.test',enabled:true,status:'approved'}
+  const {applications:[record],stores}=await customer('applyMerchant',form)
+  assert.equal(record.email,'sana@example.test')
+  assert.equal(record.status,'pending')
+  assert.equal(stores.length,0)
+  assert.doesNotMatch(JSON.stringify(record),/"profile"/)
+  assert.equal((await other('merchantServices',desk)).applications.length,0)
+  await customer('applyMerchant',{...form,id:id()},409)
+  await customer('merchantItem',{businessId:form.id},403)
+  const catalog=()=>post(api,{action:'serviceCatalog',kind:'food'})
+  assert.deepEqual((await catalog()).stores,[])
+  assert.equal((await catalog()).applications,undefined)
+  const review={...desk,id:form.id,revision:1,decision:'approve',verified:true}
+  await customer('reviewMerchantApplication',review,401)
+  await admin('reviewMerchantApplication',{...review,verified:false},400)
+  assert.equal((await admin('adminMerchantApplications',desk)).applications.length,1)
+  assert.equal((await admin('adminOverview')).pendingMerchants,1)
+  const results=await Promise.all([1,2].map(()=>admin('reviewMerchantApplication',review,[200,409])))
+  assert.equal(results.filter(r=>r.applications).length,1)
+  const approved=await customer('merchantServices',desk)
+  assert.equal(approved.stores.length,1)
+  assert.equal(approved.stores[0].id,approved.applications[0].businessId)
+  assert.equal(approved.stores[0].fee,7500)
+  assert.equal((await other('merchantServices',desk)).stores.length,0)
+  assert.equal((await catalog()).stores.length,1)
+  assert.doesNotMatch(JSON.stringify(await catalog()),/sana|example.test|applicant|profile|manager/i)
+  await customer('applyMerchant',{...form,revision:2},409)
+  assert.equal((await admin('adminOverview')).pendingMerchants,undefined)
+})
+
+test('rejected merchants can correct and resubmit, and pharmacy approval requires licence review',async()=>{
+  const {admin,customer,rider}=await fixture('medicine')
+  const other=await rider('Saira')
+  const form={id:id(),revision:0,...contact,name:'Health Pharmacy',fee:0}
+  await customer('applyMerchant',form,400)
+  const fields={...form,licence:'R-415'}
+  await customer('applyMerchant',fields)
+  const review={kind:'merchant',id:form.id,revision:1,decision:'reject'}
+  await admin('reviewMerchantApplication',review,400)
+  await admin('reviewMerchantApplication',{...review,reason:'Correct the address'})
+  const result=await customer('merchantServices',{kind:'merchant'})
+  assert.equal(result.applications[0].reason,'Correct the address')
+  assert.equal(result.stores.length,0)
+  await other('applyMerchant',{...fields,revision:2},409)
+  await customer('applyMerchant',{...fields,revision:2,address:'North Street, Karachi'})
+  const approve={...review,decision:'approve',verified:true,licenceVerified:true}
+  await admin('reviewMerchantApplication',approve,409)
+  await admin('reviewMerchantApplication',{...approve,revision:3,licenceVerified:false},400)
+  await admin('reviewMerchantApplication',{...approve,revision:3})
+  const {stores:[store]}=await admin('adminServices')
+  assert.equal(store.licence,'R-415')
+  assert.equal(store.address,'North Street, Karachi')
+})

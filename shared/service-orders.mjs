@@ -1,7 +1,7 @@
 // Service requests share the conditional dispatch write with ride and bus
 // assignments. Only owner-controlled prices and stock are authoritative.
 import {completeAfter,deliveryKind,marketKinds,reservationKind} from './market-kinds.mjs'
-import {approveMerchant,businesses,businessFor,businessView,managedBy,marketOrder,saveBusiness,saveListing,releaseMarketStock,confirmBooking} from './market.mjs'
+import {applyMerchant,merchantApplications,reviewMerchantApplication,approveMerchant,businesses,businessFor,businessView,managedBy,marketOrder,saveBusiness,saveListing,releaseMarketStock,confirmBooking} from './market.mjs'
 import {audit} from './audit.mjs'
 import {phoneInput} from './phone.mjs'
 import {riderBookingError,changingDriver} from './fleet-guard.mjs'
@@ -10,10 +10,10 @@ import {duesPaused} from './dues.mjs'
 import {isDriverBlocked} from './driver-safety.mjs'
 import {onBusDuty} from './live-dispatch.mjs'
 
-const merchants=['merchantServices','merchantStep','merchantItem']
-const admin=['approveMerchant','saveBusiness','saveMarketItem','adminServices','saveGroceryShop','saveGroceryProduct','manageService']
+const merchants=['applyMerchant','merchantServices','merchantStep','merchantItem']
+const admin=['adminMerchantApplications','reviewMerchantApplication','approveMerchant','saveBusiness','saveMarketItem','adminServices','saveGroceryShop','saveGroceryProduct','manageService']
 const driver=['driverDeliveries','deliveryStep']
-const reads=['merchantServices','serviceCatalog','riderServices','adminServices','driverDeliveries']
+const reads=['adminMerchantApplications','merchantServices','serviceCatalog','riderServices','adminServices','driverDeliveries']
 export const serviceActions=[...merchants,...admin,...driver,'serviceCatalog','riderServices','orderService','riderServiceStep']
 const kinds=['grocery','ambulance',...marketKinds]
 const terminal=o=>['cancelled','declined','completed','delivered','returned'].includes(o.status)
@@ -69,6 +69,7 @@ function catalog(office) {
 }
 function view(snapshot,role,identity,time,kind,drivers) {
   const office=snapshot.office??{}
+  if(role==='admin'&&kind==='merchant')return {applications:merchantApplications(office,role,identity),now:time}
   const market=marketKinds.includes(kind)||role==='merchant'
   const stores=market && role!=='driver' ? businessView(office,role,kind,identity,time) : []
   if(role==='public')return market?{stores,now:time}:catalog(office)
@@ -107,6 +108,7 @@ function view(snapshot,role,identity,time,kind,drivers) {
     orders.push(data)
   }
   if(market && role!=='driver')return {stores,orders,now:time,
+    ...(role==='merchant' && {applications:merchantApplications(office,role,identity)}),
     ...(role==='merchant' && identity.merchantEmail && businesses(office).some(s=>!s.manager && s.email===identity.merchantEmail) && {pendingApproval:true})}
   if(kind!=='grocery' || role==='driver')return {orders,now:time}
   return {orders,now:time,...(role==='admin'?{shop:shop(office),products:items(office)}:catalog(office))}
@@ -325,10 +327,10 @@ export async function handleServices({body:b,request,accounts,read,write,now,fai
   const {action,kind}=b
   const role=admin.includes(action)?'admin':merchants.includes(action)?'merchant':driver.includes(action)?'driver':action==='serviceCatalog'?'public':'rider'
   const writing=!reads.includes(action)
-  if((action==='merchantServices'?kind!=='merchant':!kinds.includes(kind)) ||
+  if((['merchantServices','adminMerchantApplications','reviewMerchantApplication'].includes(action)?kind!=='merchant':!kinds.includes(kind)) ||
     (role==='driver'&&!deliveryKind(kind)) || (role==='public'&&kind==='ambulance') ||
     (action.startsWith('saveGrocery') && kind!=='grocery') ||
-    (['merchantItem','merchantStep','saveMarketItem','saveBusiness','approveMerchant'].includes(action)&&!marketKinds.includes(kind)))
+    (['applyMerchant','merchantItem','merchantStep','saveMarketItem','saveBusiness','approveMerchant'].includes(action)&&!marketKinds.includes(kind)))
     return fail('Choose a valid service.',400)
   for(let attempt=0;attempt<6;attempt++) {
     let identity,drivers=[]
@@ -362,7 +364,9 @@ export async function handleServices({body:b,request,accounts,read,write,now,fai
       if(!current)return fail('This driver is unavailable.',409)
       identity={...identity,driver:current}
     }
-    const result=action==='approveMerchant'?approveMerchant(office,b,identity):
+    const result=action==='applyMerchant'?applyMerchant(office,b,identity,time):
+      action==='reviewMerchantApplication'?reviewMerchantApplication(office,b,identity,time):
+      action==='approveMerchant'?approveMerchant(office,b,identity):
       action==='saveBusiness'?saveBusiness(office,b,identity):
       ['saveMarketItem','merchantItem'].includes(action)?saveListing(office,b,identity,role==='merchant',time):
       action==='saveGroceryShop'?saveShop(office,b):
@@ -370,7 +374,7 @@ export async function handleServices({body:b,request,accounts,read,write,now,fai
       action==='orderService'?order(office,b,identity,time):update(snapshot,role,identity,drivers,b,time)
     if(result?.error)return fail(result.error,result.status)
     if(result?.duplicate)return reply(output())
-    if(role==='admin'||role==='merchant')audit(office,{action,id:b.id},time,role==='merchant'?{staffRole:'merchant'}:undefined)
+    if(role==='admin'||role==='merchant')audit(office,{action,id:b.id,...(action==='reviewMerchantApplication'&&{decision:b.decision})},time,role==='merchant'?{staffRole:'merchant'}:undefined)
     if(await write(snapshot.rides,snapshot.version,snapshot))return reply(output())
   }
   return fail('Requests changed. Refresh and try again.',409)

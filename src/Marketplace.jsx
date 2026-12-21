@@ -161,7 +161,7 @@ export function Marketplace({kind,account,close,signIn,register,history}) {
       {merchant?!account?<>
         <div className="svc-info">
           <strong>New to Roam?</strong>
-          <p>Register using the email your fleet admin entered for your business. The admin must approve access before you can manage orders.</p>
+          <p>Open the full merchant dashboard to register your own business. If an admin invited you, register with the email on your invitation.</p>
           <button className="svc-btn" onClick={register}>Register as merchant</button>
         </div>
         <p>Already have a Roam rider account? Use the same email and password.</p>

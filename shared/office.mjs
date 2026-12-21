@@ -136,7 +136,8 @@ export async function handleOffice({body,owner,profile,driver,staffRole,read,wri
     const snapshot=await read(false,{action})
     const time=now()
     const {bulletin}=readBulletin(snapshot.office,'all',time)
-    return reply({...adminOverview(snapshot,time),...adminPassengerReports(snapshot.office),...recentActivity(snapshot.office,accountActivity),...(bulletin && {bulletin}),...(pendingDocuments>0 && {pendingDocuments})})
+    const pendingMerchants=snapshot.office?.merchantApplications?.filter(a=>a.status==='pending').length
+    return reply({...adminOverview(snapshot,time),...(pendingMerchants && {pendingMerchants}),...adminPassengerReports(snapshot.office),...recentActivity(snapshot.office,accountActivity),...(bulletin && {bulletin}),...(pendingDocuments>0 && {pendingDocuments})})
   }
   if (action==='reviewCashTopUp') return reviewCashTopUp(body,read,write,now)
   const groupAction=groupActions.includes(action)

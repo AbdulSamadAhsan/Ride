@@ -86,3 +86,6 @@
   .md-metrics strong{font-size:19px}
   .md-work>.svc-btn{justify-self:stretch}
 }
+.md-space .md-application{width:min(100%,630px);justify-self:center;padding:clamp(16px,3vw,30px);gap:16px}
+.md-application h2{font-size:24px}
+.md-application p:not(.svc-error){color:#53615e}

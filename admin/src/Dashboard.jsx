@@ -1,12 +1,13 @@
+import {MerchantReviews} from './MerchantReviews.jsx'
 import {marketKinds,serviceNames} from '../../shared/market-kinds.mjs'
 import {ServiceDesk} from './ServiceDesk.jsx'
 import LiveBuses from './LiveBuses.jsx'
 import BusPayroll from './BusPayroll.jsx'
 import DriverRewards from './DriverRewards.jsx'
 import Incidents from './Incidents.jsx'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Stethoscope,House,Scissors,Car,Utensils,Cross,Hotel,Plane,Wrench,Ambulance, ShoppingBasket, ArrowUpRight, UserRoundX, MapPinned, BadgeDollarSign, Award, Siren, Bus, BusFront, CircleAlert, ContactRound, CreditCard, FileQuestion, Flag, IdCard, LayoutDashboard, LogOut, Menu, PackageSearch,
+  Store,Stethoscope,House,Scissors,Car,Utensils,Cross,Hotel,Plane,Wrench,Ambulance, ShoppingBasket, ArrowUpRight, UserRoundX, MapPinned, BadgeDollarSign, Award, Siren, Bus, BusFront, CircleAlert, ContactRound, CreditCard, FileQuestion, Flag, IdCard, LayoutDashboard, LogOut, Menu, PackageSearch,
   RefreshCw, Route, ShieldCheck, SquareCheck, Tags, Users, CarFront, Wallet, X, ChartColumn, Radio, Trophy,
 } from 'lucide-react'
 import { Brand } from './Brand.jsx'
@@ -35,9 +36,9 @@ import { Accounts } from './Accounts.jsx'
 import { DriverDocuments, DriverReview } from './DriverReview.jsx'
 
 const markets=Object.fromEntries(marketKinds.map(k=>[serviceNames[k],k]))
-const icons=[LayoutDashboard,ChartColumn,Radio,Route,ShoppingBasket,Ambulance,Utensils,Cross,Hotel,Plane,Wrench,Stethoscope,House,Scissors,Car,BusFront,MapPinned,Bus,ContactRound,BadgeDollarSign,CarFront,Trophy,Award,Users,ShieldCheck,Tags,CreditCard,Wallet,IdCard,Flag,UserRoundX,Siren,FileQuestion,PackageSearch]
-const usesOwnFeed=page=>!!markets[page]||['Groceries','Ambulance','Live rides','Bus routes','Live buses','Buses','Bus payroll','Driver rewards','Accident reports'].includes(page)
-const pageLinks={...Object.fromEntries(marketKinds.map(k=>['#'+k,serviceNames[k]])),'#ride-categories':'Ride categories','#groceries':'Groceries','#ambulance':'Ambulance','#passenger-reports':'Passenger reports','#bus-payroll':'Bus payroll','#driver-rewards':'Driver rewards','#accident-reports':'Accident reports',
+const icons=[LayoutDashboard,ChartColumn,Radio,Route,Store,ShoppingBasket,Ambulance,Utensils,Cross,Hotel,Plane,Wrench,Stethoscope,House,Scissors,Car,BusFront,MapPinned,Bus,ContactRound,BadgeDollarSign,CarFront,Trophy,Award,Users,ShieldCheck,Tags,CreditCard,Wallet,IdCard,Flag,UserRoundX,Siren,FileQuestion,PackageSearch]
+const usesOwnFeed=page=>!!markets[page]||['Merchant applications','Groceries','Ambulance','Live rides','Bus routes','Live buses','Buses','Bus payroll','Driver rewards','Accident reports'].includes(page)
+const pageLinks={'#merchant-applications':'Merchant applications',...Object.fromEntries(marketKinds.map(k=>['#'+k,serviceNames[k]])),'#ride-categories':'Ride categories','#groceries':'Groceries','#ambulance':'Ambulance','#passenger-reports':'Passenger reports','#bus-payroll':'Bus payroll','#driver-rewards':'Driver rewards','#accident-reports':'Accident reports',
   '#live-buses':'Live buses','#buses':'Buses','#bus-drivers':'Bus drivers','#bus-routes':'Bus routes','#drivers':'Drivers'}
 const info={
   'Bus drivers':'Register dedicated drivers, manage account access and schedule a departure.',
@@ -60,6 +61,7 @@ const info={
 export function Dashboard({access,initial,logout}) {
   const [data,setData]=useState(initial)
   const [receivedAt,setReceivedAt]=useState(Date.now)
+  const updateMerchants=useCallback(pendingMerchants=>setData(d=>({...d,pendingMerchants})),[])
   const [route,setRoute]=useState(()=>({page:pageLinks[location.hash]??'Overview'}))
   const [selected,setSelected]=useState()
   const [error,setError]=useState('')
@@ -99,6 +101,7 @@ export function Dashboard({access,initial,logout}) {
   const counts={
     Payments:[data.payments,data.payouts,data.driverPasses].reduce((n,list)=>n+(list?.filter(p=>p.status==='pending').length??0),0),
     'Wallet top-ups':data.topUps?.filter(p=>p.status==='pending').length,
+    'Merchant applications':data.pendingMerchants??0,
     'Driver documents':data.pendingDocuments??0,
     'Passenger reports':data.passengerReports?.filter(r=>r.status==='pending').length??0,
     'Driver reports':data.driverReports?.filter(r=>r.status==='pending').length??0,
@@ -277,7 +280,8 @@ export function Dashboard({access,initial,logout}) {
         <TopUpDestinations accounts={data.topUpAccounts} busy={saving}
           edit={()=>setSelected({kind:'accounts',accounts:data.topUpAccounts??{revision:0}})}/>
       </>}
-      {markets[page]||page==='Groceries'||page==='Ambulance'?
+      {page==='Merchant applications'?<MerchantReviews access={access} logout={logout} onCount={updateMerchants}/>:
+        markets[page]||page==='Groceries'||page==='Ambulance'?
         <ServiceDesk key={page} kind={markets[page]??(page==='Groceries'?'grocery':'ambulance')} access={access} logout={logout}/>:
         page==='Live rides'?
         <LiveRides key={route.filter} access={access} initialId={route.filter} logout={logout}/>:

@@ -28,6 +28,8 @@ const bookingActions={
 const operations={
   ...bookingActions,
   adminServices:['kind'],
+  adminMerchantApplications:['kind'],
+  reviewMerchantApplication:['kind','id','revision','decision','reason','verified','licenceVerified'],
   approveMerchant:['kind','id','revision','candidateId','verified'],
   saveBusiness:['kind','id','revision','name','address','phone','email','invite','fee','enabled','licence','verified'],
   saveMarketItem:['kind','businessId','id','revision','name','unit','category','price','stock','enabled','prescription','origin','destination','at',
