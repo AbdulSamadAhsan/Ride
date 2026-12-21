@@ -8,7 +8,7 @@ import { GenderSelect } from './GenderSelect.jsx'
 import { Modal } from './Shared.jsx'
 import { currentRider, hasGuestHistory, registerRider, signInRider, signOutRider } from './rider-session.js'
 
-export function RiderAccount({merchant=false,inline=false,initialMode,profile,active,close,edit,viewRide}) {
+export function RiderAccount({initialMode,profile,active,close,edit,viewRide}) {
   const account=currentRider()
   const [register,setRegister]=useState(initialMode==='register')
   const [hasHistory]=useState(()=>!account && hasGuestHistory())
@@ -53,7 +53,7 @@ export function RiderAccount({merchant=false,inline=false,initialMode,profile,ac
     finally {setBusy(false)}
   }
 
-  const content=<>
+  return <Modal title="Rider account" close={()=>{if (!busy) close()}}>
     {account ? <div className="ra-details">
       <div className="ra-identity">
         <Avatar name={profile.name} photo={profile.photo} size={48}/>
@@ -67,14 +67,13 @@ export function RiderAccount({merchant=false,inline=false,initialMode,profile,ac
     </div> : active ? <div className="ra-details">
       <p>You have an active guest ride. Once it ends, you can sign in or register and link your guest history.</p>
       <button className="primary" onClick={viewRide}>View active ride <ArrowRight size={18}/></button>
-      {!inline&&<button className="ra-plain" onClick={edit}>Edit guest profile</button>}
+      <button className="ra-plain" onClick={edit}>Edit guest profile</button>
     </div> : <>
-      <div className="ra-modes" role="group" aria-label={merchant?"Merchant account options":"Rider account options"}>
+      <div className="ra-modes" role="group" aria-label="Rider account options">
         <button type="button" aria-pressed={!register} aria-label="Sign in with an existing account" disabled={busy} onClick={()=>mode(false)}>{tr('Sign in')}</button>
         <button type="button" aria-pressed={register} disabled={busy} onClick={()=>mode(true)}>{tr('Register')}</button>
       </div>
       <form className="ra-form" aria-busy={busy} onSubmit={submit} onChange={()=>setError('')}>
-        {merchant&&!inline&&<p>Use the email on file with the fleet admin. The same Roam account works for rides and merchant access.</p>}
         <p>{tr('You’ll stay signed in on this browser. Sign out if you’re using a shared device.')}</p>
         <label>{tr('Email address')}
           <span className="ra-field"><Mail size={18} aria-hidden/>
@@ -114,8 +113,7 @@ export function RiderAccount({merchant=false,inline=false,initialMode,profile,ac
           {!busy && <ArrowRight size={18} aria-hidden/>}
         </button>
       </form>
-      {!inline&&<button type="button" className="ra-plain" disabled={busy} onClick={close}>Continue as guest</button>}
+      <button type="button" className="ra-plain" disabled={busy} onClick={close}>Continue as guest</button>
     </>}
-  </>
-  return inline?content:<Modal title={merchant?(register?'Merchant registration':'Merchant sign in'):'Rider account'} close={()=>{if (!busy) close()}}>{content}</Modal>
+  </Modal>
 }

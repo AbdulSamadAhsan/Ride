@@ -18,6 +18,7 @@ function holds(record,key,time) {
 }
 export const changingDriver=(snapshot,owner,time)=>holds(snapshot.office,owner,time)
 export const riderReservation=profile=>'rider:'+profile
+export const changingMerchant=(snapshot,profile,time)=>holds(snapshot.office,'merchant:'+profile,time)
 export const changingRider=(snapshot,profile,time)=>holds(snapshot.office,riderReservation(profile),time)
 export const claimingPlate=(data,plate,time)=>holds(data,plateId(plate),time)
 

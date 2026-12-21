@@ -20,7 +20,7 @@ export class DispatchError extends Error {
   }
 }
 
-const riderActions=new Set(['applyMerchant','merchantServices','merchantItem','merchantStep','riderServices','orderService','riderServiceStep','nearbyDrivers','busSchedule','busTickets','bookBus','cancelBusTicket','findPools','takeCounter','declineCounter','reviewSplit','paySplit','quoteRoute','requestRoute','withdrawRoute','repeatBookings','cancelRepeat','cashTopUpStatus','requestTopUp','requestCashTopUp','create','status','cancel','cancelQuote','wallet','riderHistory','rate',
+const riderActions=new Set(['riderServices','orderService','riderServiceStep','nearbyDrivers','busSchedule','busTickets','bookBus','cancelBusTicket','findPools','takeCounter','declineCounter','reviewSplit','paySplit','quoteRoute','requestRoute','withdrawRoute','repeatBookings','cancelRepeat','cashTopUpStatus','requestTopUp','requestCashTopUp','create','status','cancel','cancelQuote','wallet','riderHistory','rate',
   'riderGroups','createGroup','joinGroup','leaveGroup','rotateGroupInvite','removeGroupMember','allocateGroupFunds',
   'messageRider','callRider','contactRider','shareTrip','endOtp','decideMeter','alertsRider','reportRide','resolveItem',
   'buyRiderPass','driverSafety','reportDriver','setDriverBlock','setDriverFavourite'])

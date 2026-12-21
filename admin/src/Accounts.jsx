@@ -11,7 +11,7 @@ import './accounts.css'
 
 const pageSize=12
 const expired='Your session ended. Sign in again.'
-const roleName=account=>account.busOnly?'Bus driver':account.role==='driver'?'Driver':'Rider'
+const roleName=account=>account.role==='merchant'?'Merchant':account.busOnly?'Bus driver':account.role==='driver'?'Driver':'Rider'
 const bookingStates={
   active:'Booking access active',suspended:'Booking access paused',revoked:'Booking access revoked',
   review:'Booking access needs owner review',conflict:'Check the linked account in Admin team',
@@ -69,7 +69,8 @@ function AccessDialog({account,access,logout,close,updated}) {
       </div>
       {suspend?<>
         {account.busOnly?<p>Suspension blocks access to bus departures, including boarding in progress. Use Bus routes to manage an affected trip.</p>:
-        <p>This {roleName(account).toLowerCase()} can still finish an existing trip. Suspension blocks other sign-ins,
+        account.role==='merchant'?<p>This merchant will lose access to business management. Existing listings and orders stay available to the fleet admin.</p>:
+          <p>This {roleName(account).toLowerCase()} can still finish an existing trip. Suspension blocks other sign-ins,
           profile changes and {account.role==='driver'?'new ride requests':'new bookings and wallet top-ups'}.</p>}
         <label>Suspension duration
           <select disabled={busy} value={duration} onChange={e=>{setDuration(e.target.value);setError('')}}>
@@ -99,7 +100,7 @@ function AccessDialog({account,access,logout,close,updated}) {
       </>:<>
         {account.suspendedUntil&&<p>Access will return automatically on {stamp(account.suspendedUntil)}. You can restore it now.</p>}
         {account.reason&&<p><b>Suspension reason</b><br/><bdi>{account.reason}</bdi></p>}
-        <p>This {roleName(account).toLowerCase()} can sign in again and {account.busOnly?'manage assigned departures':account.role==='driver'?'accept new rides':'book new rides'}.</p>
+        <p>This {roleName(account).toLowerCase()} can sign in again and {account.role==='merchant'?'manage approved businesses':account.busOnly?'manage assigned departures':account.role==='driver'?'accept new rides':'book new rides'}.</p>
       </>}
       {error&&<p className="form-error" role="alert">{error}</p>}
       <div className="access-actions">
@@ -211,7 +212,7 @@ export function Accounts({access,logout,refreshKey,initialRole='',categories,onD
         <label className="search"><Search size={18}/><input aria-label="Search accounts" type="search" value={query}
           placeholder={busDirectory?'Name, email or ID':'Name, email, plate or ID'} onChange={e=>{setQuery(e.target.value);setOffset(0)}}/></label>
         {!busDirectory&&<select aria-label="Account role" value={role} onChange={e=>{setRole(e.target.value);setOffset(0)}}>
-          <option value="">All roles</option><option value="rider">Riders</option><option value="driver">Drivers</option>
+          <option value="">All roles</option><option value="rider">Riders</option><option value="merchant">Merchants</option><option value="driver">Drivers</option>
           <option value="bus">Bus drivers</option>
         </select>}
         <select aria-label="Account status" value={status} onChange={e=>{setStatus(e.target.value);setOffset(0)}}>

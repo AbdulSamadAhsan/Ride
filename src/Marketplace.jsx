@@ -7,7 +7,6 @@ import {dispatch,newToken} from './dispatch.js'
 import {Modal} from './Shared.jsx'
 import {History,Shop} from './RoamServices.jsx'
 import {FeedStatus,RefreshOrders,useOrders,amount,stamp} from './OrderCards.jsx'
-import {BusinessDesk} from './BusinessDesk.jsx'
 
 const freshId=()=>newToken().slice(0,32)
 const priceLabel={hotel:'room per night',flight:'passenger',home:'visit'}
@@ -148,26 +147,14 @@ function Browse({kind,feed,guest,signIn,sent}) {
   </>
 }
 
-export function Marketplace({kind,account,close,signIn,register,history}) {
-  const merchant=kind==='merchant'
-  const [past,show]=useState(!!history&&!merchant)
+export function Marketplace({kind,account,close,signIn,history}) {
+  const [past,show]=useState(!!history)
   const top=useRef(null)
-  const feed=useOrders(body=>merchant&&!account?Promise.resolve({}):dispatch({kind,...body}),
-    merchant?'merchantServices':account?'riderServices':'serviceCatalog',!!account&&(past||merchant))
+  const feed=useOrders(body=>dispatch({kind,...body}),
+    account?'riderServices':'serviceCatalog',!!account&&past)
   const historyName=deliveryKind(kind)?'My orders':'My bookings'
   return <Modal title={serviceNames[kind]} close={close}>
     <section className="svc marketplace" ref={top}>
-      {merchant&&<a href="/merchant" target="_blank" rel="noopener">Open full merchant dashboard ↗</a>}
-      {merchant?!account?<>
-        <div className="svc-info">
-          <strong>New to Roam?</strong>
-          <p>Open the full merchant dashboard to register your own business. If an admin invited you, register with the email on your invitation.</p>
-          <button className="svc-btn" onClick={register}>Register as merchant</button>
-        </div>
-        <p>Already have a Roam rider account? Use the same email and password.</p>
-        <button className="svc-alt" onClick={signIn}>Merchant sign in</button>
-      </>:
-        <BusinessDesk feed={feed} merchant/>:<>
         <div className="svc-row">
           <div className="svc-tabs">{['Browse',historyName].map((label,i)=><button key={label} disabled={feed.busy} aria-pressed={past===!!i} onClick={()=>{feed.clear();show(!!i)}}>{label}</button>)}</div>
           <RefreshOrders feed={feed}/>
@@ -175,7 +162,6 @@ export function Marketplace({kind,account,close,signIn,register,history}) {
         <FeedStatus feed={feed}/>
         {past?!account?<button className="svc-btn" onClick={signIn}>Sign in to see your requests</button>:<History kind={kind} feed={feed}/>:
           feed.data&&<Browse kind={kind} feed={feed} guest={!account} signIn={signIn} sent={()=>{show(true);top.current?.closest('dialog')?.scrollTo(0,0)}}/>}
-      </>}
     </section>
   </Modal>
 }

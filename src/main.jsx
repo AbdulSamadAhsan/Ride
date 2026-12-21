@@ -86,7 +86,7 @@ function App({busReturn,serviceReturn}) {
   const [service,setService]=useState(()=>{
     if(account&&serviceReturn.current)return serviceReturn.current
     const kind=location.hash.slice(1)
-    return [...marketKinds,'merchant'].includes(kind)?{kind}:null
+    return marketKinds.includes(kind)?{kind}:null
   })
   const ServicePanel=service&&['grocery','ambulance'].includes(service.kind)?RiderServices:Marketplace
   useEffect(()=>{serviceReturn.current=null},[serviceReturn])
@@ -674,13 +674,12 @@ function App({busReturn,serviceReturn}) {
       </RideLibrary>
     </Modal>}
     {service&&<ServicePanel key={service.kind} {...service} account={account} close={()=>setService(null)}
-      register={()=>{serviceReturn.current=service;openAccount('register')}}
       signIn={()=>{serviceReturn.current=service;openAccount('signin')}}/>}
     {bus && <Modal title="Roam Bus" close={()=>setBus(null)}>
       <BusBooking account={account} initialTickets={bus==='tickets'} resumeSignin={bus==='resume'}
         signIn={()=>{busReturn.current=true;openAccount('signin')}}/>
     </Modal>}
-    {accountMode && <RiderAccount merchant={serviceReturn.current?.kind==='merchant'} initialMode={accountMode} profile={rider} active={request.active} close={()=>{busReturn.current=false;serviceReturn.current=null;setAccountMode(null)}} edit={editProfile}
+    {accountMode && <RiderAccount initialMode={accountMode} profile={rider} active={request.active} close={()=>{busReturn.current=false;serviceReturn.current=null;setAccountMode(null)}} edit={editProfile}
       viewRide={()=>{setAccountMode(null);enterRide()}}/>}
     {editingProfile && <ProfileEditor value={rider} loginEmail={account?.email} close={()=>setEditingProfile(false)}
       save={async next=>{
@@ -722,7 +721,7 @@ function Route() {
   if (hash.startsWith('#incoming=')) return <IncomingCall key={hash} hash={hash}/>
   if (hash.startsWith('#trip=')) return <FollowTrip key={hash} token={hash.slice(6)}/>
   if (hash==='#office') return <Office/>
-  if (/^\/merchant\/?$/.test(location.pathname)) return <RememberedAccounts><MerchantDashboard key={session}/></RememberedAccounts>
+  if (/^\/merchant\/?$/.test(location.pathname)||hash==='#merchant') return <MerchantDashboard/>
   return <RememberedAccounts><App key={session} busReturn={busReturn} serviceReturn={serviceReturn}/></RememberedAccounts>
 }
 

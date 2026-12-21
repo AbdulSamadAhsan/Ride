@@ -17,7 +17,8 @@ async function post(fn,body,expected=200) {
 }
 async function fixture(kind='grocery',clock=now,accountClock=clock) {
   const password=id(),email='admin@example.test'
-  const accounts=makeAccounts({now:accountClock,storage:memoryAccounts(),adminEmail:email,adminPassword:await passwordRecord(password)})
+  const storage=memoryAccounts()
+  const accounts=makeAccounts({now:accountClock,storage,adminEmail:email,adminPassword:await passwordRecord(password)})
   let state={version:0,rides:[],archives:[]}
   const api=makeDispatch({accounts,now:clock,read:async()=>structuredClone(state),write:async(rides,version,snapshot)=>{
     if(version!==state.version)return false
@@ -30,9 +31,13 @@ async function fixture(kind='grocery',clock=now,accountClock=clock) {
     const {token,key}=await post(api,{action:'registerRider',name,email:name+'@example.test',password})
     return (action,fields={},status)=>post(api,{action,kind,riderId:token,riderKey:key,...fields},status)
   }
+  const registerMerchant=async name=>{
+    const {token,key}=await post(api,{action:'registerMerchant',name,email:name+'@example.test',password:'merchant'+password})
+    return (action,fields={},status)=>post(api,{action,kind,merchantId:token,merchantKey:key,...fields},status)
+  }
   const admin=(action,fields={},status)=>post(gateway,{action,key,kind,...fields},status)
   const customer=await rider('Sana')
-  return {api,customer,admin,rider,state:()=>state}
+  return {api,customer,admin,rider,registerMerchant,storage,password,state:()=>state}
 }
 const contact={address:'Saddar, Karachi',phone:'03001234567'}
 test('catalog controls stock atomically, protects orders and restores stock once',async()=>{
@@ -223,14 +228,14 @@ test('concurrent acceptances keep both jobs and returning a delivery leaves the 
 
 async function market(kind,clock,accountClock) {
   const f=await fixture(kind,clock,accountClock)
-  const merchant=await f.rider('Nida')
+  const merchant=await f.registerMerchant('Nida')
   const store={id:id(),revision:0,enabled:true,...contact,name:'City centre',email:'nida@example.test',fee:5000,licence:'ABC-5',verified:true}
   await f.admin('saveBusiness',{...store,email:'unknown@example.test'},400)
   await f.admin('saveBusiness',store)
   const item={businessId:store.id,id:id(),name:'Option A',unit:'Standard',category:kind==='home'?'Plumbing':'Main',stock:2,
     price:10000,enabled:true,revision:0,prescription:true,origin:'Karachi',destination:'Lahore',at:now()+86400000}
   const order={id:id(),businessId:store.id,shopRevision:1,...contact}
-  await f.customer('merchantItem',item,403)
+  await f.customer('merchantItem',item,401)
   await merchant('merchantItem',item)
   return {...f,merchant,store,item,order}
 }
@@ -246,7 +251,7 @@ test('restaurant access is scoped and revocable, meal preparation precedes drive
   assert.equal((await merchant('merchantServices',{kind:'merchant'})).orders.length,1)
   await customer('orderService',{...body,id:id()},409)
   const op={id:order.id,revision:1,step:'prepare'}
-  await customer('merchantStep',op,403)
+  await customer('merchantStep',op,401)
   await admin('manageService',{...op,step:'assign'},409)
   await merchant('merchantStep',op)
   await customer('riderServiceStep',{...op,revision:2,step:'cancel'},409)
@@ -346,7 +351,7 @@ for(const kind of ['hotel','flight','home'])test(kind+' fixed offers, inventory,
 })
 
 test('a new merchant can register after business creation but only owner approval grants order access',async()=>{
-  const {api,customer,admin,rider,state}=await fixture('food')
+  const {api,customer,admin,registerMerchant,state}=await fixture('food')
   const store={id:id(),revision:0,enabled:true,...contact,name:'River Kitchen',email:'  NEWMANAGER@example.test ',fee:5000,invite:true}
   for(const email of ['','wrong','admin@example.test'])await admin('saveBusiness',{...store,email},400)
   const saved=await admin('saveBusiness',store)
@@ -358,13 +363,13 @@ test('a new merchant can register after business creation but only owner approva
   await admin('saveMarketItem',listing)
   await customer('orderService',{...contact,id:id(),businessId:store.id,shopRevision:1,
     items:[{id:listing.id,quantity:1,revision:1}],total:15000})
-  const merchant=await rider('newmanager')
+  const merchant=await registerMerchant('newmanager')
   const desk=()=>merchant('merchantServices',{kind:'merchant'})
   const waiting=await desk()
   assert.equal(waiting.pendingApproval,true)
   assert.deepEqual(waiting.stores,[])
   assert.deepEqual(waiting.orders,[])
-  assert.equal((await customer('merchantServices',{kind:'merchant'})).pendingApproval,undefined)
+  await customer('merchantServices',{kind:'merchant'},401)
   await merchant('merchantItem',{...listing,revision:2},403)
   const {pendingManager}= (await admin('adminServices')).stores[0]
   assert.equal(pendingManager.status,'registered')
@@ -386,8 +391,8 @@ test('a new merchant can register after business creation but only owner approva
 })
 
 test('changing or cancelling a pending registration invalidates an earlier approval',async()=>{
-  const {admin,rider}=await fixture('hotel')
-  const person=await rider('first')
+  const {admin,registerMerchant}=await fixture('hotel')
+  const person=await registerMerchant('first')
   const store={id:id(),revision:0,enabled:true,...contact,name:'City Hotel',email:'first@example.test',invite:true}
   const saved=await admin('saveBusiness',store)
   const request={id:store.id,revision:1,candidateId:saved.stores[0].pendingManager.id,verified:true}
@@ -403,7 +408,7 @@ test('changing or cancelling a pending registration invalidates an earlier appro
 async function calendarSetup(kind) {
   let time=now()
   const f=await fixture(kind,()=>time)
-  const merchant=await f.rider('Manager')
+  const merchant=await f.registerMerchant('Manager')
   const businessId=id()
   await f.admin('saveBusiness',{...contact,id:businessId,name:'Provider',enabled:true,revision:0,email:'manager@example.test'})
   const item={businessId,id:id(),name:'Test service',unit:'Test details',resource:'Team 1',category:'Standard',enabled:true,
@@ -626,8 +631,8 @@ test('hotel capacity accounts for concurrent holds and pending cancellation, all
 })
 
 test('self-registration is private until owner approval and cannot overwrite or grant another account a business',async()=>{
-  const {api,admin,customer,rider}=await fixture('food')
-  const other=await rider('Zoya')
+  const {api,admin,registerMerchant}=await fixture('food')
+  const customer=await registerMerchant('Sana'),other=await registerMerchant('Zoya')
   const desk={kind:'merchant'}
   const form={id:id(),revision:0,...contact,name:'Garden Kitchen',fee:7500,email:'zoya@example.test',enabled:true,status:'approved'}
   const {applications:[record],stores}=await customer('applyMerchant',form)
@@ -660,8 +665,8 @@ test('self-registration is private until owner approval and cannot overwrite or 
 })
 
 test('rejected merchants can correct and resubmit, and pharmacy approval requires licence review',async()=>{
-  const {admin,customer,rider}=await fixture('medicine')
-  const other=await rider('Saira')
+  const {admin,registerMerchant}=await fixture('medicine')
+  const customer=await registerMerchant('Sana'),other=await registerMerchant('Saira')
   const form={id:id(),revision:0,...contact,name:'Health Pharmacy',fee:0}
   await customer('applyMerchant',form,400)
   const fields={...form,licence:'R-415'}
@@ -681,4 +686,65 @@ test('rejected merchants can correct and resubmit, and pharmacy approval require
   const {stores:[store]}=await admin('adminServices')
   assert.equal(store.licence,'R-415')
   assert.equal(store.address,'North Street, Karachi')
+})
+
+test('rider and merchant accounts with one email have independent credentials, sessions and suspensions',async()=>{
+  const {api,admin,customer,password}=await fixture('food')
+  const email='sana@example.test',businessPassword=id()
+  const rider=await post(api,{action:'loginRider',email,password})
+  const store={id:id(),revision:0,enabled:true,...contact,name:'New cafe',email,fee:0}
+  await admin('saveBusiness',store,400)
+  const merchant=await post(api,{action:'registerMerchant',email,password:businessPassword})
+  const desk={action:'merchantServices',kind:'merchant',merchantId:merchant.token,merchantKey:merchant.key}
+  const ride={action:'riderServices',kind:'food',riderId:rider.token,riderKey:rider.key}
+  assert.notEqual(merchant.token,rider.token)
+  await post(api,{action:'loginMerchant',email,password},401)
+  await post(api,{action:'loginRider',email,password:businessPassword},401)
+  await post(api,{...desk,merchantId:rider.token,merchantKey:rider.key},401)
+  await post(api,{...ride,riderId:merchant.token,riderKey:merchant.key},401)
+  const {accounts}=await admin('adminAccounts')
+  assert.equal(accounts.length,2)
+  const manager=accounts.find(a=>a.role==='merchant')
+  const person=accounts.find(a=>a.role==='rider')
+  assert.notEqual(person.id,manager.id)
+  await admin('saveBusiness',store)
+  await admin('setSuspension',{role:'merchant',accountId:manager.id,suspended:true,reason:'Business review'})
+  await post(api,desk,403)
+  await post(api,ride)
+  await admin('setSuspension',{role:'merchant',accountId:manager.id,suspended:false})
+  await admin('setSuspension',{role:'rider',accountId:person.id,suspended:true,reason:'Rider review'})
+  assert.equal((await post(api,desk)).stores.length,1)
+  await post(api,{action:'logoutMerchant',key:merchant.key,token:merchant.token})
+  await post(api,desk,401)
+  await admin('setSuspension',{role:'rider',accountId:person.id,suspended:false})
+  await customer('riderServices')
+})
+
+test('a legacy manager confirms the existing login once, preserving grants, applications and history',async()=>{
+  const {api,admin,customer,storage,state,password}=await fixture('food')
+  const {data}=await storage.read(false)
+  const {profile,email}=data.riders[0]
+  const store={id:id(),revision:0,enabled:true,...contact,name:'Legacy cafe',email,fee:0,invite:true}
+  await admin('saveBusiness',store)
+  const office=state().office
+  office.businesses[0].manager=profile
+  office.merchantApplications=[{id:id(),revision:1,kind:'food',profile,email,status:'pending'}]
+  office.serviceOrders=[{id:id(),kind:'food',businessId:store.id,status:'delivered',total:10000}]
+  const before=structuredClone(office)
+  const credentials={email,password,newPassword:id()}
+  await customer('merchantServices',{kind:'merchant'},401)
+  await post(api,{action:'registerMerchant',email,password:id()},409)
+  await post(api,{action:'activateMerchant',...credentials,password:id()},401)
+  await post(api,{action:'activateMerchant',...credentials,newPassword:password},400)
+  const m=await post(api,{action:'activateMerchant',...credentials})
+  const desk=await post(api,{action:'merchantServices',kind:'merchant',merchantId:m.token,merchantKey:m.key})
+  assert.equal(desk.orders[0].id,office.serviceOrders[0].id)
+  assert.equal(desk.stores[0].id,store.id)
+  assert.equal(desk.applications[0].id,office.merchantApplications[0].id)
+  assert.deepEqual(state().office,before)
+  await post(api,{action:'activateMerchant',...credentials},409)
+  await post(api,{action:'loginMerchant',email,password},401)
+  await post(api,{action:'loginMerchant',email,password:credentials.newPassword})
+  await post(api,{action:'loginRider',email,password})
+  await customer('riderServices')
 })

@@ -99,7 +99,7 @@ export function blobAccounts(io={get,head,put}) {
       const data=await new Response(result.stream).json()
       // Older files contain driver records under users and no rider records.
       if (data.riders===undefined) data.riders=[]
-      if (![data.users,data.riders,data.sessions,data.failures].every(Array.isArray)) throw new Error('Invalid accounts')
+      if (![data.users,data.riders,data.merchants??[],data.sessions,data.failures].every(Array.isArray)) throw new Error('Invalid accounts')
       return {data,version}
     },
     async write(data,version) {
@@ -133,11 +133,12 @@ export function memoryAccounts() {
 
 const roles={
   registerDriver:'driver',loginDriver:'driver',resumeDriver:'driver',updateDriver:'driver',logoutDriver:'driver',
+  activateMerchant:'merchant',registerMerchant:'merchant',loginMerchant:'merchant',resumeMerchant:'merchant',logoutMerchant:'merchant',
   registerRider:'rider',loginRider:'rider',resumeRider:'rider',updateRider:'rider',logoutRider:'rider',
   loginAdmin:'admin',resumeAdmin:'admin',logoutAdmin:'admin',
 }
 export const accountActions=[...Object.keys(roles),...securityActions,...garageActions]
-const prefixes={admin:'as_',driver:'ds_',rider:'rs_'}
+const prefixes={admin:'as_',driver:'ds_',rider:'rs_',merchant:'ms_'}
 // Older releases accept digest(key) as a bearer credential. A remembered
 // handle must never match that lookup, even if an older release is still live.
 const rememberedHash=key=>digest('remembered:'+key)
@@ -149,7 +150,7 @@ function validSessionKey(role,key) {
   return Object.hasOwn(prefixes,role) && typeof key==='string' && key.startsWith(prefixes[role]) && identifier(key.slice(3))
 }
 function records(data,role) {
-  return role==='rider' ? data.riders : data.users
+  return role==='merchant' ? data.merchants??[] : role==='rider' ? data.riders : data.users
 }
 // A remembered session needs both the app's handle and a separate secret that
 // is sent exclusively as an HttpOnly cookie. Each role has its own cookie.
@@ -236,7 +237,7 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
   // The dashboard uses the same public IDs as the trip overview. It never
   // needs an account token, cookie, password hash or wallet owner key.
   function fleetId(role,user) {
-    const subject=role==='rider' ? user.profile : user.owner
+    const subject=role==='driver' ? user.owner : user.profile
     return digest('roam:admin:'+role+':'+subject).slice(0,16)
   }
   // Internal dispatch lookup only. The owner hash is a server-side matching
@@ -442,7 +443,7 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
     const team=prepareBusTeam(data)
     const active=new Map((team.staff??[]).filter(m=>m.role==='busDriver')
       .map(m=>[m.driverAccount,normalizeEmail(m.email)]))
-    const accounts=['rider','driver'].flatMap(role=>records(data,role).map(user=>({
+    const accounts=['rider','driver','merchant'].flatMap(role=>records(data,role).map(user=>({
       id:fleetId(role,user),role,name:user.driver?.name ?? user.name ?? '',
       email:user.email,plate:user.driver?.plate,createdAt:user.createdAt,...(user.driver?.busOnly && {busOnly:true}),
       ...(user.driver?.busOnly && {busBookingAccess:isSuspended(user,time)?'suspended':
@@ -576,8 +577,8 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
         if (await storage.write(data,version)) return directory(data)
         continue
       }
-      if (!['rider','driver'].includes(role) || typeof suspended!=='boolean' ||
-          typeof accountId!=='string' || !/^[a-f0-9]{16}$/.test(accountId)) return fail('Choose a registered customer or driver.')
+      if (!['rider','driver','merchant'].includes(role) || typeof suspended!=='boolean' ||
+          typeof accountId!=='string' || !/^[a-f0-9]{16}$/.test(accountId)) return fail('Choose a registered customer, driver or merchant.')
       if (suspended && (typeof reason!=='string' || reason.trim().length<3 || reason.length>200 || /[\x00-\x1f\x7f-\x9f]/.test(reason))) {
         return fail('Enter a suspension reason of 3 to 200 characters.')
       }
@@ -603,7 +604,7 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
       else delete user.suspensionReason
       audit(data,body,user.suspensionChangedAt)
       const save=()=>storage.write(data,version)
-      const reservation=role==='driver'?user.owner:riderReservation(user.profile)
+      const reservation=role==='merchant'?'merchant:'+user.profile:role==='driver'?user.owner:riderReservation(user.profile)
       const saved=suspended && protect ? await protect(reservation,false,save) : await save()
       if(saved==='unavailable')return fail('The account is changing. Refresh and try again.',409)
       if(saved)return directory(data)
@@ -656,18 +657,18 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
         const email=normalizeEmail(value)
         if(!email)return {status:'invalid'}
         if(email===admin)return {status:'reserved'}
-        const member=data.riders.find(u=>u.email===email)
+        const member=records(data,'merchant').find(u=>u.email===email)
         if(!member)return {status:'waiting'}
         if(isSuspended(member,now()))return {status:'suspended'}
-        return {status:'registered',id:fleetId('rider',member),name:member.name,profile:member.profile}
+        return {status:'registered',id:fleetId('merchant',member),name:member.name,profile:member.profile}
       }}
     }
     if(role==='admin' && body.action==='adminLiveBuses')return {canTrackBus:busVisibility(data)}
     if(role==='admin' && body.action==='adminOverview')return {pendingDocuments:pendingDocuments(data),accountActivity:data.audit}
     const restriction=isSuspended(auth.user,now()) ? {suspended:true} : {}
+    if(role==='merchant')return {...restriction,profile:auth.user.profile,name:auth.user.name,merchantEmail:auth.user.email}
     if(role==='rider') {
       const rider={...restriction,owner:auth.user.owner,profile:auth.user.profile,name:auth.user.name}
-      if(['applyMerchant','merchantServices','merchantStep','merchantItem'].includes(body.action))rider.merchantEmail=auth.user.email
       if(body.action==='busTickets' && !rider.suspended)rider.canTrackBus=busVisibility(data)
       if(body.action==='status')rider.offerDrivers=()=>dispatchDirectory(data,now())
       return rider
@@ -688,7 +689,7 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
     const result={key,now:time,expiresAt:record.until}
     if(role==='admin' && user)return respond({...result,staffRole:user.role,name:user.name})
     if (record.cookieHash || record.browserOwner) result.persistent=true
-    if (role==='rider') return respond({...result,token:user.id,email:user.email,name:user.name,activeToken})
+    if (role==='rider'||role==='merchant') return respond({...result,token:user.id,email:user.email,name:user.name,activeToken})
     return respond({...result,...(user&&{token:user.id,driver:user.driver,email:user.email})})
   }
   function issue(data,role,user,time,activeToken,remember,request,adminHandle) {
@@ -884,12 +885,13 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
     }
     return fail('Account changed. Refresh and try again.',409)
   }
-  async function handle(body,ip,hasTrip,findRide,request,catalog=defaultCatalog,busPlateTaken,protect) {
+  async function handle(body,ip,hasTrip,findRide,request,catalog=defaultCatalog,busPlateTaken,protect,hasMerchantHistory) {
     const {action,password,legacyToken}=body
     if (!accountActions.includes(action)) return fail('Invalid account action.')
     if (action==='loginAdmin'||securityActions.includes(action)) return adminAccess(body,ip,request)
     if (garageActions.includes(action)) return garage(body,request,hasTrip,catalog,busPlateTaken,protect)
     const role=roles[action]
+    const activating=action==='activateMerchant'
     const signup=action.startsWith('register'),update=action.startsWith('update')
     const logout=action.startsWith('logout'),resume=action.startsWith('resume')
     const remember=body.remember===true && role!=='admin'
@@ -901,10 +903,12 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
       if (!withinLimit(ip)) return limited()
       if (!email || !validPassword(password)) return signup ? fail('Enter a valid email and a password of 6 to 128 characters.') : invalid()
     }
+    if(activating && (!validPassword(body.newPassword)||body.newPassword===password))
+      return fail('Choose a different merchant password of 6 to 128 characters.')
     if (role==='driver' && (signup||update) && !driver) return fail('Check your name, vehicle, plate and ride type.')
-    if (role==='rider' && (signup||update) && name===null) return fail('Use a first name of up to 40 characters.')
+    if ((role==='rider'||role==='merchant') && (signup||update) && name===null) return fail('Use a first name of up to 40 characters.')
     if (gender===null) return fail('Choose a gender or leave it blank.')
-    if (signup && legacyToken!==undefined && !identifier(legacyToken)) return fail('Invalid previous profile.')
+    if (signup && legacyToken!==undefined && (role==='merchant'||!identifier(legacyToken))) return fail('Invalid previous profile.')
     const legacyOwner=signup && legacyToken ? digest(role+':'+legacyToken) : undefined
     const cnic=signup && role==='driver' ? normalizeCNIC(body.cnic) : undefined
     if (cnic==='') return fail('Enter your 13-digit CNIC number.')
@@ -973,6 +977,35 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
           auth.user.driver=driver
           result=respond({driver})
         }
+      } else if(role==='merchant' && (signup||activating)) {
+        const merchants=data.merchants??=[]
+        if(email===admin || merchants.some(u=>u.email===email))
+          return fail('Merchant registration unavailable for this email. Sign in if already registered.',409)
+        const rider=data.riders.find(u=>u.email===email)
+        // Never claim an existing grant by registering the same email. Only
+        // an authenticated legacy manager can retain its internal reference.
+        if(rider&&!hasMerchantHistory)return fail('Unable to check previous merchant access.',503)
+        const linked=rider && await hasMerchantHistory(rider.profile)
+        if(linked && signup)return fail('Use the existing merchant setup option to choose your merchant password.',409)
+        if(activating) {
+          const blocked=rider && data.failures.find(f=>f.id===rider.id)
+          if(blocked?.attempts>=8)return limited()
+          const verified=await verify(password,linked?rider.passwordHash:undefined)
+          if(!linked||!verified) {
+            if(!linked)return invalid()
+            if(blocked)blocked.attempts++
+            else data.failures.push({id:rider.id,attempts:1,until:time+5*minute})
+            if(!await storage.write(data,version))continue
+            return invalid()
+          }
+          if(isSuspended(rider,time))return suspendedAccount()
+          data.failures=data.failures.filter(f=>f.id!==rider.id)
+        }
+        passwordHash??=await passwordRecord(activating?body.newPassword:password)
+        const user={id:random(),profile:activating?rider.profile:random(),email,name:activating?rider.name:name,
+          passwordHash,createdAt:time}
+        merchants.push(user)
+        result=issue(data,role,user,time,undefined,remember,request)
       } else if(signup && role==='rider') {
         // Claim the same history and wallet in place, never copy a balance.
         const profile=legacyToken ? digest('history:'+legacyToken) : random()

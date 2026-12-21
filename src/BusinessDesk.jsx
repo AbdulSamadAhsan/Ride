@@ -1,5 +1,5 @@
 import {businessOrders} from './merchant-orders.mjs'
-import {useState} from 'react'
+import {useEffect,useState} from 'react'
 import {Plus,Store} from 'lucide-react'
 import {CalendarFields,calendarFields,ListingDetails} from './CalendarListings.jsx'
 import {calendarKinds,completeAfter,businessNames,trades,deliveryKind,reservationKind,serviceNames} from '../shared/market-kinds.mjs'
@@ -39,7 +39,7 @@ function PendingManager({store,feed}) {
       <label className="svc-check"><input type="checkbox" name="verified" required/>I verified this merchant and their account.</label>
       <button className="svc-btn" disabled={feed.busy}>Approve merchant access</button>
     </form>:status==='waiting'?<>
-      <p>Share this link with the merchant. Ask them to choose Register as merchant using the email above. No email is sent automatically.</p>
+      <p>Share this link with the merchant. Ask them to choose Register using the email above. No email is sent automatically.</p>
       <a href={merchantUrl} target="_blank" rel="noopener noreferrer">{merchantUrl}</a>
       <div className="svc-actions">
         <button type="button" className="svc-alt" onClick={async()=>{
@@ -76,14 +76,14 @@ function BusinessEditor({kind,record,feed,close}) {
       <select name="management" value={mode} onChange={e=>{setMode(e.target.value);feed.clear()}}>
         <option value="admin">Admin only</option>
         <option value="invite">New merchant</option>
-        <option value="link">Existing rider account</option>
+        <option value="link">Existing merchant account</option>
       </select>
     </label>
     {mode==='admin'?<small>You can assign a merchant later under Business.</small>:<>
-      <label>{mode==='invite'?'New merchant email':'Manager’s Roam rider email'}
+      <label>{mode==='invite'?'New merchant email':'Merchant account email'}
         <input name="email" type="email" autoComplete="off" autoCapitalize="none" maxLength={254} defaultValue={record.email} required/>
       </label>
-      <small>{mode==='invite'?'Save now, then share the registration link. Approve the merchant here after they register.':'Verify account ownership first. Saving gives this rider access to listings, orders and history.'}</small>
+      <small>{mode==='invite'?'Save now, then share the registration link. Approve the merchant here after they register.':'Verify account ownership first. Saving gives this merchant access to listings, orders and history.'}</small>
     </>}
     {mode!=='link' && record.email&&!record.pendingManager&&<p className="svc-error">Saving will revoke the current manager’s access.</p>}
     {kind==='medicine'&&<>
@@ -252,6 +252,9 @@ export function BusinessDesk({kind,feed,merchant=false}) {
   const [editing,edit]=useState(null)
   const {stores=[],orders=[]}=feed.data??{}
   const store=selected?stores.find(s=>s.id===selected):stores[0]
+  // An approval can prepend a new business during a background refresh.
+  // Keep the operator on the business they are currently reviewing.
+  useEffect(()=>{if(!selected&&store)select(store.id)},[selected,store?.id])
   const {active:current,history,total}=businessOrders(orders,store?.id)
   const menu=store?.kind==='food'?'Menu':'Listings'
   const change=t=>{feed.clear();edit(null);setTab(t)}
@@ -264,7 +267,7 @@ export function BusinessDesk({kind,feed,merchant=false}) {
     <FeedStatus feed={feed}/>
     {selected&&!store&&stores.length>0&&<button className="svc-alt" onClick={()=>{select('');change('Active')}}>View available businesses</button>}
     {merchant&&feed.data?.pendingApproval&&<p className="svc-info" role="status"><strong>Waiting for admin approval</strong>Your Roam account is registered. Contact the fleet admin to confirm your identity. The business will appear here after approval.</p>}
-    {feed.data&&!store&&!newBusiness&&!feed.data.pendingApproval&&<p className="svc-info">{merchant?'Your Roam account is ready. Ask the fleet admin to link your account email to your business.':'Add a business to start. You can manage it yourself or give access to a registered rider account.'}</p>}
+    {feed.data&&!store&&!newBusiness&&!feed.data.pendingApproval&&<p className="svc-info">{merchant?'Your Roam account is ready. Ask the fleet admin to link your account email to your business.':'Add a business to start. You can manage it yourself or give access to a registered merchant account.'}</p>}
     {newBusiness?<BusinessEditor kind={kind} record={editing} feed={feed} close={()=>{select('');edit(null);setTab('Active')}}/>:store&&<>
       <label>Business<select value={store.id} disabled={feed.busy} onChange={e=>{change('Active');select(e.target.value)}}>
         {stores.map(s=><option key={s.id} value={s.id}>{s.name} · {businessNames[s.kind]} · {s.enabled?'Open':'Closed'}</option>)}

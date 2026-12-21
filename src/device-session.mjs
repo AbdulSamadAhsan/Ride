@@ -2,7 +2,7 @@
 // secret half stays in a host-only HttpOnly cookie. Never persist bearer keys.
 export const deviceKey=role=>'roam.'+role+'.device.1'
 const valid=(role,token,key)=>typeof token==='string' && /^[a-f0-9]{64}$/.test(token)
-  && typeof key==='string' && (role==='driver'?/^ds_[a-f0-9]{64}$/:/^rs_[a-f0-9]{64}$/).test(key)
+  && typeof key==='string' && (role==='merchant'?/^ms_[a-f0-9]{64}$/:role==='driver'?/^ds_[a-f0-9]{64}$/:/^rs_[a-f0-9]{64}$/).test(key)
 
 export function deviceSession(role) {
   try {

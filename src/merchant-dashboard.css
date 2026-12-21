@@ -89,3 +89,5 @@
 .md-space .md-application{width:min(100%,630px);justify-self:center;padding:clamp(16px,3vw,30px);gap:16px}
 .md-application h2{font-size:24px}
 .md-application p:not(.svc-error){color:#53615e}
+.md-login .pw-control input{height:50px;padding:0 48px 0 14px;background:var(--surface);border:0;border-radius:12px;font:inherit;font-size:16px}
+.md-login .ra-plain{font-size:14px;color:#14614e}

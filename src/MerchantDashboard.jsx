@@ -4,11 +4,8 @@ import {businessNames,deliveryKind} from '../shared/market-kinds.mjs'
 import {ListingShelf,Work} from './BusinessDesk.jsx'
 import {amount,FeedStatus,RefreshOrders,useOrders} from './OrderCards.jsx'
 import {MerchantApplication} from './MerchantApplication.jsx'
-import {RiderAccount} from './RiderAccount.jsx'
-import {dispatch,readToken} from './dispatch.js'
+import {MerchantAccount,merchantRequest,signOutMerchant,useMerchantSession} from './MerchantAccount.jsx'
 import {businessOrders,searchOrders} from './merchant-orders.mjs'
-import {loadRider} from './profiles.js'
-import {currentRider,signOutRider} from './rider-session.js'
 import './merchant-dashboard.css'
 
 function MerchantLogin() {
@@ -18,9 +15,7 @@ function MerchantLogin() {
       <img src="/merchant-store.svg" width="600" height="360" alt=""/>
     </div>
     <section>
-      <h2>Merchant dashboard</h2>
-      <p>Register or sign in with your Roam account. Submit your business for admin approval without an invitation.</p>
-      <RiderAccount inline merchant profile={loadRider()} active={!!readToken()} viewRide={()=>location.assign('/')}/>
+      <MerchantAccount/>
     </section>
   </main>
 }
@@ -47,7 +42,7 @@ function Business({store,feed}) {
   return <>
     <div className="md-business">
       <div className="svc-row">
-        <h2 dir="auto">{store.name}</h2>
+        <h2 dir="auto" aria-description={store.kind==='food'?'Restaurant dashboard':undefined}>{store.name}</h2>
         <span className="md-open" data-open={store.enabled}>{store.enabled?'Open':'Closed'}</span>
       </div>
       <div className="md-contact">
@@ -86,9 +81,10 @@ function Business({store,feed}) {
 
 function Workspace({account}) {
   const [selected,select]=useState('')
-  const feed=useOrders(body=>dispatch({kind:'merchant',...body}),'merchantServices')
+  const feed=useOrders(body=>merchantRequest(account,body),'merchantServices')
   const stores=feed.data?.stores??[]
   const store=stores.find(s=>s.id===selected)??stores[0]
+  useEffect(()=>{if(store&&store.id!==selected)select(store.id)},[selected,store?.id])
   return <main className="md-space svc">
     <div className="md-heading">
       <div><h1>Merchant dashboard</h1><p>{account.email}</p></div>
@@ -109,13 +105,13 @@ function Workspace({account}) {
 }
 
 export function MerchantDashboard() {
-  const account=currentRider()
+  const {account,loading,error:sessionError,retry,refresh}=useMerchantSession()
   const [busy,setBusy]=useState(false)
   const [error,fail]=useState('')
   useEffect(()=>{document.title='Merchant dashboard · Roam Pakistan'},[])
   async function logout() {
     setBusy(true)
-    try {await signOutRider()}
+    try {await signOutMerchant(account)}
     catch(e){fail(e.message)}
     finally{setBusy(false)}
   }
@@ -124,9 +120,12 @@ export function MerchantDashboard() {
       <a className="logo" href="/" aria-label="Roam home"><img src="/roam.svg" alt=""/>Roam</a>
       <span>Merchant</span>
       <a href="/">Open Roam <ArrowUpRight size={17}/></a>
-      {account&&<button onClick={logout} disabled={busy} aria-label="Sign out of Roam"><LogOut size={17}/>Sign out</button>}
+      {account&&<button onClick={logout} disabled={busy} aria-label="Sign out of merchant account"><LogOut size={17}/>Sign out</button>}
     </div></header>
     {error&&<p role="alert" className="error">{error}</p>}
-    {account?<Workspace account={account}/>:<MerchantLogin/>}
+    {sessionError&&<p role="alert" className="error">{sessionError}</p>}
+    {loading?<p className="account-restore" role="status">Loading merchant account…</p>:retry?
+      <div className="account-restore"><button className="primary" onClick={refresh}>Try again</button></div>:
+      account?<Workspace key={account.key} account={account}/>:<MerchantLogin/>}
   </div>
 }

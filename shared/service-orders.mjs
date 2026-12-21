@@ -4,7 +4,7 @@ import {completeAfter,deliveryKind,marketKinds,reservationKind} from './market-k
 import {applyMerchant,merchantApplications,reviewMerchantApplication,approveMerchant,businesses,businessFor,businessView,managedBy,marketOrder,saveBusiness,saveListing,releaseMarketStock,confirmBooking} from './market.mjs'
 import {audit} from './audit.mjs'
 import {phoneInput} from './phone.mjs'
-import {riderBookingError,changingDriver} from './fleet-guard.mjs'
+import {riderBookingError,changingMerchant,changingDriver} from './fleet-guard.mjs'
 import {isLiveRide} from './customer.mjs'
 import {duesPaused} from './dues.mjs'
 import {isDriverBlocked} from './driver-safety.mjs'
@@ -335,9 +335,10 @@ export async function handleServices({body:b,request,accounts,read,write,now,fai
   for(let attempt=0;attempt<6;attempt++) {
     let identity,drivers=[]
     if(role!=='public') {
-      const auth=role==='rider'||role==='merchant'?{action,token:b.riderId,key:b.riderKey}:b
+      const auth=role==='merchant'?{action,token:b.merchantId,key:b.merchantKey}:
+        role==='rider'?{action,token:b.riderId,key:b.riderKey}:b
       if(!auth.key || (role!=='admin' && !auth.token))return fail('Sign in to continue.',401)
-      identity=await accounts.authorize(role==='merchant'?'rider':role,auth,request)
+      identity=await accounts.authorize(role,auth,request)
       if(identity instanceof Response)return identity
       if(!identity || identity.staffRole || (['rider','merchant'].includes(role) && !identity.profile) ||
         (role==='driver' && (!identity.driver || identity.driver.busOnly)))return fail('Access denied.',403)
@@ -352,7 +353,14 @@ export async function handleServices({body:b,request,accounts,read,write,now,fai
     }
     const output=()=>view(snapshot,role,identity,time,kind,drivers)
     if(!writing)return reply(output())
-    if(role==='merchant' || role==='rider' && (action==='orderService'||b.step!=='cancel')) {
+    if(role==='merchant') {
+      if(changingMerchant(snapshot,identity.profile,time))return fail('Merchant access is changing. Refresh and try again.',409)
+      const latest=await accounts.authorize('merchant',{action,token:b.merchantId,key:b.merchantKey},request)
+      if(latest instanceof Response)return latest
+      if(!latest?.profile||latest.profile!==identity.profile)return fail('Sign in as a merchant.',401)
+      if(latest.suspended)return fail('This account is suspended.',403)
+    }
+    if(role==='rider' && (action==='orderService'||b.step!=='cancel')) {
       const error=await riderBookingError({snapshot,identity,body:b,request,accounts,time,fail})
       if(error)return error
     }

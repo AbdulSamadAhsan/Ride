@@ -114,9 +114,12 @@ export function saveBusiness(office,b,identity) {
   if(candidate?.status==='invalid')return invalid('Enter a valid merchant email address.')
   if(candidate?.status==='reserved')return invalid('This email belongs to the fleet owner. Choose Admin only or use another email for the merchant.')
   if(candidate?.status==='suspended')return invalid('This account is suspended. Restore it under Accounts or choose Admin only.')
-  if(email&&!b.invite&&!candidate?.profile)
-    return invalid('This email has no rider account yet. Choose New merchant to save now and approve access after registration.')
-  const manager=b.invite?null:candidate?.profile??null
+  // An admin editing a legacy store can keep the current assignment
+  // during setup. A different email always needs a merchant account.
+  const existing=old?.email===email && email && old.manager
+  if(email&&!b.invite&&!candidate?.profile&&!existing)
+    return invalid('This email has no merchant account yet. Choose New merchant to save now and approve access after registration.')
+  const manager=b.invite||!email?null:candidate?.profile??existing??null
   if(b.kind==='medicine' && b.verified!==true)return invalid('Verify the pharmacy licence before saving this business.')
   const store={id:b.id,...details,email,manager,enabled:b.enabled,revision:b.revision+1,products:old?.products??[]}
   if(old)Object.assign(old,store)

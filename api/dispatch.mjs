@@ -987,7 +987,11 @@ export function makeDispatch({read:load, write:save, bindDues, enqueue, accounts
           const {rides}=await read(false,{action:'list'})
           return rides.find(r=>isLiveRide(r,now())
             && (r.historyOwner ? r.historyOwner===profile : r.owner===owner))
-        },request,catalog,reservedBusPlate,protect)
+        },request,catalog,reservedBusPlate,protect,async profile=>{
+          const {office}=await read(false,{action:'list'})
+          return !!(office?.businesses?.some(s=>s.manager===profile) ||
+            office?.merchantApplications?.some(a=>a.profile===profile))
+        })
         // A refused resume discards the local handle. Its old shift must
         // not become assignable again when the suspension expires.
         if(action==='resumeDriver' && result.status===403) {
