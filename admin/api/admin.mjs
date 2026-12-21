@@ -75,6 +75,7 @@ export function adminGateway(send) {
     const {action,id,decision,resolution,replyAt,otp,email,password}=body
     const handle=action!=='loginAdmin' && tabHandle(body.key)?body.key:undefined
     const tabLogin=action==='loginAdmin' && body.tabSession===true
+    const loginHandle=tabLogin?'ah_'+crypto.randomUUID().replaceAll('-',''):undefined
     const site=request.headers.get('sec-fetch-site')
     if((tabLogin||handle) && site && site!=='same-origin')return fail('Use Roam Admin.',403)
     const key=handle?tabKey(request,handle):body.key
@@ -83,9 +84,10 @@ export function adminGateway(send) {
       if (typeof email!=='string'||!email.trim()||email.length>254||
           typeof password!=='string'||!password||password.length>128) return fail('Enter your admin email and password.',400)
       payload={action,email:email.trim(),password,code:body.code,...(body.busDriver===true && {busDriver:true})}
+      if(tabLogin && body.rememberOwner===true)payload.adminHandle=loginHandle
     } else {
       if (typeof key!=='string'||!key.trim()||key.length>256) return fail('Sign in to Roam Admin.',401)
-      payload={action,key}
+      payload={action,key,...(handle && {adminHandle:handle})}
       if (Object.hasOwn(bookingActions,action)) {
         if(!/^as_[a-f0-9]{64}$/.test(key))return fail('Sign in to Roam Admin.',401)
         Object.assign(payload,{id,revision:body.revision,walletTickets:true})
@@ -177,9 +179,15 @@ export function adminGateway(send) {
         if(auth.requiresCode===true)return Response.json({requiresCode:true},{headers})
         if(!/^as_[a-f0-9]{64}$/.test(auth.key) || !Number.isSafeInteger(auth.expiresAt) ||
           !Number.isSafeInteger(auth.now) || auth.expiresAt<=auth.now)throw new Error()
-        const id='ah_'+crypto.randomUUID().replaceAll('-','')
-        const cookie=tabCookie(id,auth.key,Math.ceil((auth.expiresAt-auth.now)/1000))
-        return Response.json({...auth,key:id},{headers:{...headers,'Set-Cookie':cookie}})
+        const cookie=tabCookie(loginHandle,auth.key,Math.ceil((auth.expiresAt-auth.now)/1000))
+        return Response.json({...auth,key:loginHandle},{headers:{...headers,'Set-Cookie':cookie}})
+      }
+      if(handle && action==='resumeAdmin' && result.ok) {
+        const auth=await result.json()
+        if(!auth.persistent || auth.staffRole)return Response.json(auth,{headers})
+        const seconds=Math.ceil((auth.expiresAt-auth.now)/1000)
+        if(!Number.isSafeInteger(seconds)||seconds<=0)throw new Error()
+        return Response.json(auth,{headers:{...headers,'Set-Cookie':tabCookie(handle,key,seconds)}})
       }
       const clear=handle && (action==='logoutAdmin' || result.status===401 ||
         (result.ok && ['changeAdminPassword','confirmAdminTotp','disableAdminTotp'].includes(action)))

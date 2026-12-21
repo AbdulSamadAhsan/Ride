@@ -119,7 +119,7 @@ export async function securitySettings(key,action='adminSecurity',fields={}) {
 
 export async function loginAdmin(email,password,code,busDriver=false) {
   const started=Date.now()
-  const auth=await request({action:'loginAdmin',email,password,code,tabSession:navigator.cookieEnabled!==false,...(busDriver&&{busDriver:true})})
+  const auth=await request({action:'loginAdmin',email,password,code,tabSession:navigator.cookieEnabled!==false,rememberOwner:!busDriver,...(busDriver&&{busDriver:true})})
   if(auth?.requiresCode===true)return {requiresCode:true}
   return sessionInfo(auth,started)
 }
@@ -136,7 +136,8 @@ function sessionInfo(auth,started) {
     throw new Error('Couldn’t start your session. Sign in again.')
   }
   if(auth.staffRole!==undefined && !['verification','support','finance','busDriver'].includes(auth.staffRole))throw new Error('Unknown admin role.')
-  return {key:auth.key,until:started+(auth.expiresAt-auth.now),...(auth.staffRole && {staffRole:auth.staffRole,name:auth.name})}
+  return {key:auth.key,until:started+(auth.expiresAt-auth.now),
+    persistent:auth.persistent===true && !auth.staffRole && tabHandle(auth.key),...(auth.staffRole && {staffRole:auth.staffRole,name:auth.name})}
 }
 
 export async function manageTeam(key,action='adminTeam',fields={}) {

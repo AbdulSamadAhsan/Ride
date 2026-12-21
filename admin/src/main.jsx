@@ -7,7 +7,7 @@ import { MapArt } from './MapArt.jsx'
 import { StaffDashboard } from './Team.jsx'
 import { Dashboard } from './Dashboard.jsx'
 import { Brand } from './Brand.jsx'
-import { clearTab, inactive, readTab, saveTab } from './tab-session.js'
+import { clearTab, inactive, ownerKey, readTab, saveTab } from './tab-session.js'
 import { AccessError, loginAdmin, logoutAdmin, overview, resumeAdmin, staffQueue } from './client.js'
 import './base.css'
 import './dashboard.css'
@@ -126,6 +126,7 @@ function SignIn({start,message}) {
             {busy?<><LoaderCircle className="spin" size={19}/> Signing in…</>:<>Sign in <ArrowRight size={20}/></>}
           </button>
         </form>
+        {!busDriver&&<p className="owner-note">Fleet owners stay signed in on this browser. Sign out before leaving a shared device.</p>}
         <details>
           <summary>Need help signing in? <ChevronDown size={16}/></summary>
           <p>Dedicated bus drivers can sign in with their existing driver email and password. Other staff should use their fleet credentials.</p>
@@ -147,16 +148,16 @@ function App() {
   function start(auth) {
     const last=Date.now()
     current.current=auth.key
-    saveTab(auth.key,last)
+    saveTab(auth.key,last,auth.persistent)
     setMessage('')
     setError('')
-    setPending({key:auth.key,last,auth})
+    setPending({key:auth.key,last,persistent:auth.persistent,auth})
   }
   function logout(reason='',alreadyRevoked=false) {
     const key=session?.key??pending?.key
     if(!key || key!==current.current)return
     current.current=undefined
-    clearTab()
+    clearTab(key)
     setSession(undefined)
     setPending(undefined)
     setError('')
@@ -168,13 +169,13 @@ function App() {
     if(!pending)return
     let cancelled=false
     async function restore() {
-      if(inactive(pending.last))return logout(expired)
+      if(!pending.persistent && inactive(pending.last))return logout(expired)
       try {
         const auth=pending.auth??await resumeAdmin(pending.key)
         if(cancelled)return
         const data=auth.staffRole?await staffQueue(auth.key,auth.staffRole):await overview(auth.key)
         if(cancelled)return
-        if(inactive(pending.last)||Date.now()>=auth.until)return logout(expired)
+        if((!auth.persistent && (!pending.last || inactive(pending.last))) || Date.now()>=auth.until)return logout(expired)
         last.current=pending.last
         setSession({...auth,data})
         setPending(undefined)
@@ -214,7 +215,44 @@ function App() {
   },[])
 
   useEffect(()=>{
+    const saved=session??pending
+    if(!saved?.persistent)return
+    function changed(event) {
+      if(event.storageArea===localStorage && (event.key===ownerKey || event.key===null) &&
+        localStorage.getItem(ownerKey)!==saved.key)logout('Signed out in another tab.',true)
+    }
+    window.addEventListener('storage',changed)
+    return ()=>window.removeEventListener('storage',changed)
+  },[session,pending])
+
+  useEffect(()=>{
     if(!session)return
+    if(session.persistent) {
+      // A long-running tab renews the cookie even without navigation.
+      // A connection failure is retried and never treated as a logout.
+      let stopped=false,busy=false,checked=Date.now()
+      async function renew() {
+        if(document.hidden || busy || Date.now()-checked<24*60*60_000)return
+        busy=true
+        try {
+          const result=await resumeAdmin(session.key)
+          if(stopped)return
+          if(!result.persistent)return logout(expired)
+          checked=Date.now()
+        } catch(e) {
+          if(!stopped && e instanceof AccessError)logout(e.message)
+        } finally {busy=false}
+      }
+      const timer=window.setInterval(renew,60*60_000)
+      document.addEventListener('visibilitychange',renew)
+      window.addEventListener('online',renew)
+      return ()=>{
+        stopped=true
+        clearInterval(timer)
+        document.removeEventListener('visibilitychange',renew)
+        window.removeEventListener('online',renew)
+      }
+    }
     const check=()=>{
       if(Date.now()<session.until&&!inactive(last.current))return true
       logout(expired)

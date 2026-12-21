@@ -107,3 +107,4 @@ svg{flex-shrink:0;vertical-align:middle}
 .admin-restore .brand{position:static;color:var(--ink)}
 .admin-restore p{display:flex;align-items:center;gap:10px;max-width:28em;color:var(--muted)}
 .admin-restore .brand span{background:var(--paper);color:var(--ink);border-color:var(--line)}
+.login-box .owner-note{font-size:13px;line-height:1.5;margin:12px 0}

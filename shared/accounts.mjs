@@ -141,6 +141,10 @@ const prefixes={admin:'as_',driver:'ds_',rider:'rs_'}
 // Older releases accept digest(key) as a bearer credential. A remembered
 // handle must never match that lookup, even if an older release is still live.
 const rememberedHash=key=>digest('remembered:'+key)
+// The admin gateway holds the dispatch key in an HttpOnly cookie. Bind
+// persistent owner sessions to the separate handle kept by that browser.
+const ownerBrowserHash=(key,handle)=>typeof handle==='string' && /^ah_[a-f0-9]{32}$/.test(handle)
+  ? digest('owner-browser:'+handle+':'+key) : undefined
 function validSessionKey(role,key) {
   return Object.hasOwn(prefixes,role) && typeof key==='string' && key.startsWith(prefixes[role]) && identifier(key.slice(3))
 }
@@ -198,12 +202,15 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
     const {key,token}=body
     if(!validSessionKey(role,key)) return
     const hash=digest(key),persistentHash=role==='admin'?undefined:rememberedHash(key)
+    const browserHash=role==='admin' && ownerBrowserHash(key,body.adminHandle)
     const found=data.sessions.find(s=>s.role===role && s.until>time &&
-      (Object.hasOwn(s,'cookieHash') ? persistentHash && s.hash===persistentHash : s.hash===hash))
+      (s.browserOwner ? browserHash && s.hash===browserHash :
+        Object.hasOwn(s,'cookieHash') ? persistentHash && s.hash===persistentHash : s.hash===hash))
     if(!found) return
     if(role==='admin') {
       if(!admin || !validRecord(adminPassword))return
-      if(found.id===ownerSessionId(data))return {hash,until:found.until}
+      if(found.id===ownerSessionId(data))return {hash:found.hash,until:found.until,record:found}
+      if(found.browserOwner)return
       if(data.adminSecurity?.scope!==adminId)return
       const member=data.adminSecurity.staff?.find(m=>m.id===found.id)
       if(!member || !Object.hasOwn(staffActions,member.role))return
@@ -680,17 +687,22 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
   function details(role,user,key,time,record,activeToken) {
     const result={key,now:time,expiresAt:record.until}
     if(role==='admin' && user)return respond({...result,staffRole:user.role,name:user.name})
-    if (record.cookieHash) result.persistent=true
+    if (record.cookieHash || record.browserOwner) result.persistent=true
     if (role==='rider') return respond({...result,token:user.id,email:user.email,name:user.name,activeToken})
     return respond({...result,...(user&&{token:user.id,driver:user.driver,email:user.email})})
   }
-  function issue(data,role,user,time,activeToken,remember,request) {
+  function issue(data,role,user,time,activeToken,remember,request,adminHandle) {
     const id=user?.id ?? ownerSessionId(data)
     const key=prefixes[role]+random()
     const persistent=remember && role!=='admin'
     const record={hash:persistent?rememberedHash(key):digest(key),role,id,until:time+(role==='admin'?8:24)*hour}
+    const browserHash=role==='admin' && !user && ownerBrowserHash(key,adminHandle)
     let secret
-    if (persistent) {
+    if(browserHash) {
+      record.browserOwner=true
+      record.hash=browserHash
+      record.until=time+rememberedLifetime
+    } else if (persistent) {
       // Replace this browser's previous sign-in only after authenticating the
       // new one. Other devices and the other role keep independent sessions.
       const previous=cookieSecret(role,request)
@@ -702,7 +714,7 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
       record.cookieHash=digest(secret)
       record.until=time+rememberedLifetime
     } else {
-      const old=data.sessions.filter(s=>s.id===id && s.role===role && !s.cookieHash)
+      const old=data.sessions.filter(s=>s.id===id && s.role===role && !s.cookieHash && !s.browserOwner)
       if (old.length>=8) data.sessions=data.sessions.filter(s=>s!==old[0])
     }
     data.sessions.push(record)
@@ -781,7 +793,7 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
           enabled ? 'Check the current password and enter a fresh authenticator code.' : 'Check the current password.')
       } else if(login) {
         data.failures=data.failures.filter(f=>f.id!==subject)
-        result=issue(data,'admin',member,time)
+        result=issue(data,'admin',member,time,undefined,false,request,body.adminHandle)
       } else if(action==='changeBusDriverPassword') {
         // Only dedicated bus accounts are fleet-managed. A booking grant alone
         // must never let the owner change a self-registered ride driver's login.
@@ -909,10 +921,18 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
       if(resume||logout||update) {
         const auth=session(data,role,body,time,request)
         if(!auth) return expired()
-        // A reload only checks the existing session. Never issue a new key,
-        // renew the deadline or accept a role supplied by the browser.
-        if(action==='resumeAdmin')return respond({now:time,expiresAt:auth.until,
-          ...(auth.staffRole && {staffRole:auth.staffRole,name:auth.name})})
+        if(action==='resumeAdmin') {
+          if(!auth.record?.browserOwner)return respond({now:time,expiresAt:auth.until,
+            ...(auth.staffRole && {staffRole:auth.staffRole,name:auth.name})})
+          // Renew only an already-verified owner. Retry on a concurrent
+          // logout or security change instead of restoring an old session.
+          if(auth.until<=time+rememberedLifetime-hour) {
+            if(!writable)continue
+            auth.record.until=time+rememberedLifetime
+            if(!await storage.write(data,version))continue
+          }
+          return respond({now:time,expiresAt:auth.record.until,persistent:true})
+        }
         if (update && auth.user.driver?.busOnly) return fail('Your bus is assigned on each departure.',403)
         if (update && isSuspended(auth.user,time)) return suspendedAccount()
         if(resume) {
