@@ -17,7 +17,7 @@ export function ServiceLinks({open}) {
     <button type="button" onClick={()=>open('hotel')} aria-haspopup="dialog"><Hotel size={19}/>Hotels</button>
     <button type="button" onClick={()=>open('flight')} aria-haspopup="dialog"><Plane size={19}/>Flights</button>
     <button type="button" onClick={()=>open('home')} aria-haspopup="dialog"><Wrench size={19}/>Home repair</button>
-    <button type="button" onClick={()=>open('merchant')} aria-haspopup="dialog"><Store size={19}/>Merchants</button>
+    <a href="/merchant" target="_blank" rel="noopener" aria-label="Merchant dashboard (opens in a new tab)"><Store size={19}/>Merchants</a>
     <button type="button" onClick={()=>open('doctor')} aria-haspopup="dialog"><Stethoscope size={19}/>Doctors</button>
     <button type="button" onClick={()=>open('property')} aria-haspopup="dialog"><House size={19}/>Properties</button>
     <button type="button" onClick={()=>open('salon')} aria-haspopup="dialog"><Scissors size={19}/>Salons</button>

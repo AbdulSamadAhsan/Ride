@@ -1,3 +1,4 @@
+import {finished} from './merchant-orders.mjs'
 import {useEffect,useRef,useState} from 'react'
 import {Clock3,Phone,RefreshCw,MapPin,Navigation} from 'lucide-react'
 import {calendarKinds,rentalModes,serviceNames,reservationKind,bookingDate} from '../shared/market-kinds.mjs'
@@ -5,7 +6,7 @@ import './order-cards.css'
 
 export const amount=cents=>'Rs '+(cents/100).toLocaleString('en-PK',{minimumFractionDigits:cents%100?2:0})
 export const stamp=n=>new Intl.DateTimeFormat('en-PK',{timeZone:'Asia/Karachi',day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit',hour12:true}).format(n)+' PKT'
-export const finished=o=>['delivered','completed','cancelled','declined','returned'].includes(o.status)
+export {finished}
 const status={returned:'Returned to store',requested:'Awaiting quote',quoted:'Review quote',ready:'Awaiting driver',assigned:'Driver assigned',
   collecting:'Collecting groceries',delivering:'Out for delivery',delivered:'Delivered',declined:'Declined',cancelled:'Cancelled',
   confirmed:'Transport confirmed',transporting:'In transit',completed:'Completed'}
@@ -17,7 +18,7 @@ export function useOrders(send,readAction,watch=true) {
   const [error,setError]=useState('')
   const [busy,setBusy]=useState(false)
   const [notice,setNotice]=useState('')
-  const lock=useRef(false),sequence=useRef(0)
+  const lock=useRef(false),sequence=useRef(0),readFailed=useRef(false)
   const current=useRef(send)
   current.current=send
   async function run(body,success='') {
@@ -30,9 +31,16 @@ export function useOrders(send,readAction,watch=true) {
       if(n!==sequence.current)return false
       setData(result)
       if(writing||success){setError('');setNotice(success)}
+      else if(readFailed.current)setError('')
+      readFailed.current=false
       return true
     } catch(e) {
-      if(n===sequence.current)setError(e.message)
+      if(n===sequence.current){
+        const denied=readAction==='merchantServices'&&[401,403].includes(e.status)
+        if(denied)setData(null)
+        readFailed.current=!writing||denied
+        setError(e.message)
+      }
       return false
     } finally {
       if(writing){lock.current=false;setBusy(false)}

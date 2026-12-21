@@ -157,6 +157,7 @@ export function Marketplace({kind,account,close,signIn,register,history}) {
   const historyName=deliveryKind(kind)?'My orders':'My bookings'
   return <Modal title={serviceNames[kind]} close={close}>
     <section className="svc marketplace" ref={top}>
+      {merchant&&<a href="/merchant" target="_blank" rel="noopener">Open full merchant dashboard ↗</a>}
       {merchant?!account?<>
         <div className="svc-info">
           <strong>New to Roam?</strong>

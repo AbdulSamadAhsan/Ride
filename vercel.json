@@ -1,4 +1,5 @@
 {
+  "rewrites": [{ "source": "/merchant", "destination": "/index.html" }],
   "functions": {
     "api/dispatch-wake.mjs": {
       "experimentalTriggers": [

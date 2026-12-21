@@ -21,6 +21,7 @@ import { FollowTrip } from './FollowTrip.jsx'
 import { Office } from './Office.jsx'
 import { Emergency } from './Emergency.jsx'
 import { canShareTrip, ShareTripButton } from './TripSafety.jsx'
+import { MerchantDashboard } from './MerchantDashboard.jsx'
 import { Marketplace } from './Marketplace.jsx'
 import {marketKinds} from '../shared/market-kinds.mjs'
 import { RiderServices,ServiceLinks } from './RoamServices.jsx'
@@ -721,6 +722,7 @@ function Route() {
   if (hash.startsWith('#incoming=')) return <IncomingCall key={hash} hash={hash}/>
   if (hash.startsWith('#trip=')) return <FollowTrip key={hash} token={hash.slice(6)}/>
   if (hash==='#office') return <Office/>
+  if (/^\/merchant\/?$/.test(location.pathname)) return <RememberedAccounts><MerchantDashboard key={session}/></RememberedAccounts>
   return <RememberedAccounts><App key={session} busReturn={busReturn} serviceReturn={serviceReturn}/></RememberedAccounts>
 }
 

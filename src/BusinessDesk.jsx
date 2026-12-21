@@ -1,3 +1,4 @@
+import {businessOrders} from './merchant-orders.mjs'
 import {useState} from 'react'
 import {Plus,Store} from 'lucide-react'
 import {CalendarFields,calendarFields,ListingDetails} from './CalendarListings.jsx'
@@ -20,7 +21,7 @@ function EditorActions({feed,close,label}) {
   </>
 }
 
-const merchantUrl='https://roam-city-rides.vercel.app/#merchant'
+const merchantUrl='https://roam-city-rides.vercel.app/merchant'
 function PendingManager({store,feed}) {
   const [copied,setCopied]=useState(false)
   const {status,id,name}=store.pendingManager
@@ -171,7 +172,7 @@ export function DeliveryRecovery({o,move,busy}) {
   </section>
 }
 
-function Work({o,feed,merchant}) {
+export function Work({o,feed,merchant}) {
   const move=(step,fields={})=>feed.run({action:merchant?'merchantStep':'manageService',kind:o.kind,
     id:o.id,revision:o.revision,step,...fields},'Request updated.')
   const submit=step=>e=>{
@@ -231,15 +232,27 @@ function Work({o,feed,merchant}) {
   </OrderCard>
 }
 
+export function ListingShelf({store,editing,edit,feed,merchant}) {
+  return <>
+    {!editing&&<button className="svc-btn" onClick={()=>edit(fresh())}><Plus size={16}/>Add {listingName[store.kind]}</button>}
+    {editing&&<ListingEditor key={store.id+editing.id} store={store} record={editing} merchant={merchant} feed={feed} close={()=>edit(null)}/>}
+    <div className="svc-grid">{store.products.map(p=><article key={p.id} className="svc-card">
+      <small>{p.category} · {p.enabled?'Listed':'Hidden'}{p.prescription?' · Prescription required':''}</small>
+      <h3>{p.name}</h3><span>{p.unit}</span>
+      {p.at&&<p>{p.origin} → {p.destination} · {stamp(p.at)}</p>}
+      {calendarKinds.includes(store.kind)?<ListingDetails kind={store.kind} p={p}/>:<div className="svc-row"><b>{amount(p.price)}</b>{stockName[store.kind]} · {p.stock}</div>}
+      <button className="svc-alt" onClick={()=>{feed.clear();edit(p)}}>Edit listing</button>
+    </article>)}</div>
+  </>
+}
+
 export function BusinessDesk({kind,feed,merchant=false}) {
   const [selected,select]=useState('')
   const [tab,setTab]=useState('Active')
   const [editing,edit]=useState(null)
   const {stores=[],orders=[]}=feed.data??{}
   const store=selected?stores.find(s=>s.id===selected):stores[0]
-  const list=orders.filter(o=>o.businessId===store?.id)
-  const current=list.filter(o=>!finished(o))
-  const history=list.filter(finished)
+  const {active:current,history,total}=businessOrders(orders,store?.id)
   const menu=store?.kind==='food'?'Menu':'Listings'
   const change=t=>{feed.clear();edit(null);setTab(t)}
   const create=()=>{change('Business');edit(fresh())}
@@ -260,23 +273,13 @@ export function BusinessDesk({kind,feed,merchant=false}) {
         <strong>{store.name} · {store.enabled?'Open':'Closed'}</strong>
         <span>{store.address} · {store.phone}</span>
         {!merchant&&<small>{store.pendingManager?'Merchant access pending':store.email?'Manager · '+store.email:'Managed by admin'}</small>}
-        <div className="svc-row"><span>{current.length} active · {history.length} past</span>{store.kind!=='property'&&<b>{amount(history.filter(o=>['delivered','completed'].includes(o.status)).reduce((a,o)=>a+o.total,0))} fulfilled</b>}</div>
+        <div className="svc-row"><span>{current.length} active · {history.length} past</span>{store.kind!=='property'&&<b>{amount(total)} fulfilled</b>}</div>
       </div>
       {!merchant&&store.pendingManager&&tab==='Active'&&<PendingManager key={store.id+':'+store.revision+':'+store.pendingManager.id} store={store} feed={feed}/>}
       <div className="svc-tabs">{['Active','History',menu,...(!merchant?['Business']:[])].map(t=>
         <button key={t} disabled={feed.busy} aria-pressed={tab===t} onClick={()=>change(t)}>{t}</button>)}</div>
       {tab==='Business'?<BusinessEditor key={store.id+store.revision} kind={kind} record={store} feed={feed} close={()=>{edit(null);setTab('Active')}}/>:
-        ['Menu','Listings'].includes(tab)?<>
-          {!editing&&<button className="svc-btn" onClick={()=>edit(fresh())}><Plus size={16}/>Add {listingName[store.kind]}</button>}
-          {editing&&<ListingEditor key={store.id+editing.id} store={store} record={editing} merchant={merchant} feed={feed} close={()=>edit(null)}/>}
-          <div className="svc-grid">{store.products.map(p=><article key={p.id} className="svc-card">
-            <small>{p.category} · {p.enabled?'Listed':'Hidden'}{p.prescription?' · Prescription required':''}</small>
-            <h3>{p.name}</h3><span>{p.unit}</span>
-            {p.at&&<p>{p.origin} → {p.destination} · {stamp(p.at)}</p>}
-            {calendarKinds.includes(store.kind)?<ListingDetails kind={store.kind} p={p}/>:<div className="svc-row"><b>{amount(p.price)}</b>{stockName[store.kind]} · {p.stock}</div>}
-            <button className="svc-alt" onClick={()=>{feed.clear();edit(p)}}>Edit listing</button>
-          </article>)}</div>
-        </>:<>
+        ['Menu','Listings'].includes(tab)?<ListingShelf store={store} editing={editing} edit={edit} feed={feed} merchant={merchant}/>:<>
           {!(tab==='Active'?current:history).length&&<p className="svc-card">No {tab==='Active'?'active':'past'} requests for this business.</p>}
           <div className="svc-grid">{(tab==='Active'?current:history).map(o=><Work key={o.id+':'+o.revision} o={o} feed={feed} merchant={merchant}/>)}</div>
         </>}
