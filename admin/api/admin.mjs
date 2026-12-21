@@ -3,6 +3,20 @@
 const url = 'https://roam-city-rides.vercel.app/api/dispatch'
 const headers = {'Content-Type':'application/json','Cache-Control':'private, no-store'}
 const fail=(error,status)=>Response.json({error},{status,headers})
+// Keep the dispatch credential out of JavaScript and browser storage.
+// Each tab's random handle selects its own host-only cookie so signing in
+// as a second user cannot change the identity of an already-open tab.
+const tabHandle=value=>typeof value==='string' && /^ah_[a-f0-9]{32}$/.test(value)
+const cookieName=handle=>'__Host-roam-'+handle
+const tabCookie=(handle,key,seconds)=>
+  cookieName(handle)+'='+key+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age='+seconds
+function tabKey(request,handle) {
+  const prefix=cookieName(handle)+'='
+  const pair=request.headers.get('cookie')?.split(/;\s*/).find(c=>c.startsWith(prefix))
+  const key=pair?.slice(prefix.length)
+  if(/^as_[a-f0-9]{64}$/.test(key))return key
+}
+
 const busActions=['adminLiveBuses','adminBusTrips','saveBus','saveBusTrip','cancelBusTrip','advanceBusTrip']
 const bookingActions={
   driverBusTrips:['includePayHistory'],startBusTrip:[],
@@ -57,8 +71,13 @@ export function adminGateway(send) {
       body=JSON.parse(text)
       if (text.length>5500 && body?.action!=='saveCategory') return fail('Request is too large.',413)
     } catch {return fail('Invalid request.',400)}
-    if (![...Object.keys(operations),...busActions,...securityActions,'loginAdmin','logoutAdmin','adminOverview','adminLiveRides','adminAssignDriver','adminWithdrawOffer','adminDocuments','viewDocument','reviewDocument','reviewDriverReport','reviewCase','adminRefundRide','reviewPayment','reviewDriverPass','reviewPayout','adminEndOtp','adminFinish','saveRules','saveCategoryPrograms','saveCategory','reviewTopUp','reviewCashTopUp','saveTopUpAccounts','adminAccounts','adminRegisterDriver','setSuspension','adminWallet','adminCreditWallet','publishBulletin','clearBulletin'].includes(body?.action)) return fail('Invalid action.',400)
-    const {action,key,id,decision,resolution,replyAt,otp,email,password}=body
+    if (![...Object.keys(operations),...busActions,...securityActions,'loginAdmin','resumeAdmin','logoutAdmin','adminOverview','adminLiveRides','adminAssignDriver','adminWithdrawOffer','adminDocuments','viewDocument','reviewDocument','reviewDriverReport','reviewCase','adminRefundRide','reviewPayment','reviewDriverPass','reviewPayout','adminEndOtp','adminFinish','saveRules','saveCategoryPrograms','saveCategory','reviewTopUp','reviewCashTopUp','saveTopUpAccounts','adminAccounts','adminRegisterDriver','setSuspension','adminWallet','adminCreditWallet','publishBulletin','clearBulletin'].includes(body?.action)) return fail('Invalid action.',400)
+    const {action,id,decision,resolution,replyAt,otp,email,password}=body
+    const handle=action!=='loginAdmin' && tabHandle(body.key)?body.key:undefined
+    const tabLogin=action==='loginAdmin' && body.tabSession===true
+    const site=request.headers.get('sec-fetch-site')
+    if((tabLogin||handle) && site && site!=='same-origin')return fail('Use Roam Admin.',403)
+    const key=handle?tabKey(request,handle):body.key
     let payload
     if (action==='loginAdmin') {
       if (typeof email!=='string'||!email.trim()||email.length>254||
@@ -153,7 +172,19 @@ export function adminGateway(send) {
       })
       if (!result.headers.get('content-type')?.includes('application/json')) throw new Error()
       if (result.status>=500) throw new Error()
-      return new Response(result.body,{status:result.status,headers})
+      if(tabLogin && result.ok) {
+        const auth=await result.json()
+        if(auth.requiresCode===true)return Response.json({requiresCode:true},{headers})
+        if(!/^as_[a-f0-9]{64}$/.test(auth.key) || !Number.isSafeInteger(auth.expiresAt) ||
+          !Number.isSafeInteger(auth.now) || auth.expiresAt<=auth.now)throw new Error()
+        const id='ah_'+crypto.randomUUID().replaceAll('-','')
+        const cookie=tabCookie(id,auth.key,Math.ceil((auth.expiresAt-auth.now)/1000))
+        return Response.json({...auth,key:id},{headers:{...headers,'Set-Cookie':cookie}})
+      }
+      const clear=handle && (action==='logoutAdmin' || result.status===401 ||
+        (result.ok && ['changeAdminPassword','confirmAdminTotp','disableAdminTotp'].includes(action)))
+      return new Response(result.body,{status:result.status,
+        headers:clear?{...headers,'Set-Cookie':tabCookie(handle,'',0)}:headers})
     } catch {
       if (securityActions.includes(action)) return fail('Couldn’t confirm security settings. Check your account before retrying.',503)
       if (action==='adminLiveBuses')return fail('Couldn’t load live buses. Try again.',503)
@@ -164,7 +195,7 @@ export function adminGateway(send) {
       if (action==='adminCreditWallet') return fail('Couldn’t confirm the credit. Retry this same request or check Wallet top-ups before starting another.',503)
       if (action==='saveBus' || action==='deleteBus') return fail('Couldn’t confirm the bus update. Refresh Buses and check the plate before retrying.',503)
       if (action==='saveCategory') return fail('Couldn’t confirm the update. Refresh the categories before trying again.',503)
-      return fail(['adminOverview','loginAdmin','logoutAdmin'].includes(action)?'Unable to reach Roam. Try again.':'Unable to verify this decision. Refresh before retrying.',503)
+      return fail(['adminOverview','loginAdmin','resumeAdmin','logoutAdmin'].includes(action)?'Unable to reach Roam. Try again.':'Unable to verify this decision. Refresh before retrying.',503)
     }
   }
 }

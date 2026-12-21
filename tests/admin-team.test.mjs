@@ -71,6 +71,10 @@ test('owner controls named staff creation, permissions are server-side and revoc
   for(const role of roleNames) {
     nextMinute()
     const member=await add(role)
+    const resumed=await send({action:'resumeAdmin',key:member.key,staffRole:'owner'})
+    assert.equal(resumed.staffRole,role)
+    assert.equal(resumed.name,member.name)
+    assert.equal(resumed.key,undefined)
     for(const action of ['adminOverview','adminAccounts','adminRegisterDriver','adminWallet','adminCreditWallet','adminEndOtp','adminFinish',
       'setSuspension','saveCategory','saveRules','saveCategoryPrograms','adminRefundRide','reviewPayout','reviewCase','saveTopUpAccounts','publishBulletin',
       'adminSecurity','adminTeam','changeAdminPassword','createStaff','revokeStaff','startAdminTotp','disableAdminTotp']) {
@@ -79,6 +83,7 @@ test('owner controls named staff creation, permissions are server-side and revoc
     await send({action:'office',key:member.key},[401,403],true)
     const another=await send(login(role))
     await send({action:'revokeStaff',key,id:member.id,password:owner.password})
+    await send({action:'resumeAdmin',key:member.key},401)
     for(const session of [member,another])await send({action:role==='verification'?'adminDocuments':'staffQueue',key:session.key},[401,403])
     await send(login(role),401)
   }

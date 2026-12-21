@@ -1,3 +1,4 @@
+import { tabHandle } from './tab-session.js'
 import { defaultCatalog } from '../../shared/catalog.mjs'
 export class AccessError extends Error {}
 
@@ -5,7 +6,7 @@ async function request(body) {
   let response, data
   try {
     response=await fetch('/api/admin',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),keepalive:body.action==='logoutAdmin',
-      credentials:'omit',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(25000)})
+      credentials:'same-origin',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(25000)})
     data=await response.json()
   } catch {
     if (body.action==='changeBusDriverPassword')
@@ -13,7 +14,7 @@ async function request(body) {
     if (['adminSecurity','startAdminTotp','confirmAdminTotp','disableAdminTotp','changeAdminPassword'].includes(body.action)) {
       throw new Error('Couldn’t confirm security settings. Check your account before retrying.')
     }
-    throw new Error(['adminOverview','adminLiveRides','adminLiveBuses','adminBusTrips','adminAccounts','adminWallet','loginAdmin','adminDocuments','viewDocument'].includes(body.action)?'Couldn’t reach Roam. Check your connection and try again.':'Couldn’t confirm the update. Refresh before trying again.')
+    throw new Error(['adminOverview','adminLiveRides','adminLiveBuses','adminBusTrips','adminAccounts','adminWallet','loginAdmin','resumeAdmin','adminDocuments','viewDocument'].includes(body.action)?'Couldn’t reach Roam. Check your connection and try again.':'Couldn’t confirm the update. Refresh before trying again.')
   }
   if (response.status===403||response.status===401) {
     if (body.action==='loginAdmin') {
@@ -118,9 +119,19 @@ export async function securitySettings(key,action='adminSecurity',fields={}) {
 
 export async function loginAdmin(email,password,code,busDriver=false) {
   const started=Date.now()
-  const auth=await request({action:'loginAdmin',email,password,code,...(busDriver&&{busDriver:true})})
+  const auth=await request({action:'loginAdmin',email,password,code,tabSession:navigator.cookieEnabled!==false,...(busDriver&&{busDriver:true})})
   if(auth?.requiresCode===true)return {requiresCode:true}
-  if(typeof auth?.key!=='string'||!/^as_[a-f0-9]{64}$/.test(auth.key)||
+  return sessionInfo(auth,started)
+}
+
+export async function resumeAdmin(key) {
+  const started=Date.now()
+  const result=await request({action:'resumeAdmin',key})
+  return sessionInfo({...result,key},started)
+}
+
+function sessionInfo(auth,started) {
+  if(typeof auth?.key!=='string'||(!tabHandle(auth.key)&&!/^as_[a-f0-9]{64}$/.test(auth.key))||
      !Number.isSafeInteger(auth.now)||!Number.isSafeInteger(auth.expiresAt)||auth.expiresAt<=auth.now) {
     throw new Error('Couldn’t start your session. Sign in again.')
   }

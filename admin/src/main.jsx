@@ -7,7 +7,8 @@ import { MapArt } from './MapArt.jsx'
 import { StaffDashboard } from './Team.jsx'
 import { Dashboard } from './Dashboard.jsx'
 import { Brand } from './Brand.jsx'
-import { loginAdmin, logoutAdmin, overview, staffQueue } from './client.js'
+import { clearTab, inactive, readTab, saveTab } from './tab-session.js'
+import { AccessError, loginAdmin, logoutAdmin, overview, resumeAdmin, staffQueue } from './client.js'
 import './base.css'
 import './dashboard.css'
 
@@ -67,9 +68,7 @@ function SignIn({start,message}) {
       }
       if(password.current)password.current.value=''
       if (version!==sequence.current) return logoutAdmin(auth.key)
-      const data=auth.staffRole?await staffQueue(auth.key,auth.staffRole):await overview(auth.key)
-      if (version!==sequence.current) return logoutAdmin(auth.key)
-      start({...auth,data})
+      start(auth)
     } catch(e) {
       if(auth) logoutAdmin(auth.key)
       if(version!==sequence.current) return
@@ -137,43 +136,118 @@ function SignIn({start,message}) {
   </main>
 }
 function App() {
+  const [pending,setPending]=useState(readTab)
   const [session,setSession]=useState()
   const [message,setMessage]=useState('')
-  const revoked=useRef(false)
-  const logout=(reason='',alreadyRevoked=false)=>{
-    revoked.current=alreadyRevoked
-    setSession(undefined)
-    setMessage(reason)
+  const [error,setError]=useState('')
+  const last=useRef(0)
+  const current=useRef(pending?.key)
+  const expired='Session expired. Sign in again to continue.'
+
+  function start(auth) {
+    const last=Date.now()
+    current.current=auth.key
+    saveTab(auth.key,last)
+    setMessage('')
+    setError('')
+    setPending({key:auth.key,last,auth})
   }
+  function logout(reason='',alreadyRevoked=false) {
+    const key=session?.key??pending?.key
+    if(!key || key!==current.current)return
+    current.current=undefined
+    clearTab()
+    setSession(undefined)
+    setPending(undefined)
+    setError('')
+    setMessage(reason)
+    if(!alreadyRevoked)logoutAdmin(key)
+  }
+
   useEffect(()=>{
-    if(!session) return
-    const limit=20*60_000
-    let last=Date.now()
+    if(!pending)return
+    let cancelled=false
+    async function restore() {
+      if(inactive(pending.last))return logout(expired)
+      try {
+        const auth=pending.auth??await resumeAdmin(pending.key)
+        if(cancelled)return
+        const data=auth.staffRole?await staffQueue(auth.key,auth.staffRole):await overview(auth.key)
+        if(cancelled)return
+        if(inactive(pending.last)||Date.now()>=auth.until)return logout(expired)
+        last.current=pending.last
+        setSession({...auth,data})
+        setPending(undefined)
+      } catch(e) {
+        if(cancelled)return
+        if(e instanceof AccessError)return logout(e.message)
+        setError(e.message)
+      }
+    }
+    void restore()
+    return ()=>{cancelled=true}
+  },[pending])
+
+  useEffect(()=>{
+    // Never cache a visible dashboard in browser history. Returning from
+    // that cache needs the same server check as a fresh page load.
+    function hide() {
+      current.current=undefined
+      flushSync(()=>{
+        setSession(undefined)
+        setPending(undefined)
+        setError('')
+      })
+    }
+    function show(event) {
+      if(!event.persisted)return
+      const saved=readTab()
+      current.current=saved?.key
+      setPending(saved)
+    }
+    window.addEventListener('pagehide',hide)
+    window.addEventListener('pageshow',show)
+    return ()=>{
+      window.removeEventListener('pagehide',hide)
+      window.removeEventListener('pageshow',show)
+    }
+  },[])
+
+  useEffect(()=>{
+    if(!session)return
     const check=()=>{
-      if(Date.now()<session.until&&Date.now()-last<limit) return true
-      logout('Session expired. Sign in again to continue.')
+      if(Date.now()<session.until&&!inactive(last.current))return true
+      logout(expired)
       return false
     }
-    const active=()=>{if(check()) last=Date.now()}
-    const leave=()=>flushSync(()=>logout())
+    const active=()=>{
+      if(!check())return
+      last.current=Date.now()
+      saveTab(session.key,last.current)
+    }
     const expires=window.setTimeout(check,Math.max(0,session.until-Date.now()))
     const timer=window.setInterval(check,10000)
     window.addEventListener('pointerdown',active,true)
     window.addEventListener('keydown',active,true)
     document.addEventListener('visibilitychange',check)
-    window.addEventListener('pagehide',leave)
     return ()=>{
-      if(!revoked.current)logoutAdmin(session.key)
-      revoked.current=false
       clearTimeout(expires)
       clearInterval(timer)
       window.removeEventListener('pointerdown',active,true)
       window.removeEventListener('keydown',active,true)
       document.removeEventListener('visibilitychange',check)
-      window.removeEventListener('pagehide',leave)
     }
   },[session])
-  if (!session) return <SignIn start={setSession} message={message}/>
+
+  if(pending)return <main className="admin-restore">
+    <Brand/>
+    {error?<>
+      <p role="alert">{error}</p>
+      <button className="primary" onClick={()=>{setError('');setPending({...pending})}}>Try again</button>
+      <button className="secondary" onClick={()=>logout()}>Sign out</button>
+    </>:<p role="status"><LoaderCircle className="spin" size={18}/> Loading your dashboard…</p>}
+  </main>
+  if (!session) return <SignIn start={start} message={message}/>
   if (session.staffRole==='busDriver') return <Suspense fallback={<p role="status">Loading bus bookings…</p>}>
     <BusWorkspace session={session} logout={logout}/>
   </Suspense>

@@ -23,7 +23,8 @@ async function localOffice(server) {
     const chunks=[]
     for await(const chunk of req) chunks.push(chunk)
     const reply=await handle(new Request('http://localhost/api/admin',{
-      method:req.method,headers:{'content-type':req.headers['content-type']??''},
+      method:req.method,headers:{'content-type':req.headers['content-type']??'',
+        cookie:req.headers.cookie??'','sec-fetch-site':req.headers['sec-fetch-site']??''},
       body:req.method==='POST'?Buffer.concat(chunks):undefined,
     }))
     res.writeHead(reply.status,Object.fromEntries(reply.headers))

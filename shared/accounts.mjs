@@ -134,7 +134,7 @@ export function memoryAccounts() {
 const roles={
   registerDriver:'driver',loginDriver:'driver',resumeDriver:'driver',updateDriver:'driver',logoutDriver:'driver',
   registerRider:'rider',loginRider:'rider',resumeRider:'rider',updateRider:'rider',logoutRider:'rider',
-  loginAdmin:'admin',logoutAdmin:'admin',
+  loginAdmin:'admin',resumeAdmin:'admin',logoutAdmin:'admin',
 }
 export const accountActions=[...Object.keys(roles),...securityActions,...garageActions]
 const prefixes={admin:'as_',driver:'ds_',rider:'rs_'}
@@ -203,17 +203,17 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
     if(!found) return
     if(role==='admin') {
       if(!admin || !validRecord(adminPassword))return
-      if(found.id===ownerSessionId(data))return {hash}
+      if(found.id===ownerSessionId(data))return {hash,until:found.until}
       if(data.adminSecurity?.scope!==adminId)return
       const member=data.adminSecurity.staff?.find(m=>m.id===found.id)
       if(!member || !Object.hasOwn(staffActions,member.role))return
-      if(body.action==='logoutAdmin' || staffActions[member.role].includes(body.action)) {
+      if(body.action==='logoutAdmin' || body.action==='resumeAdmin' || staffActions[member.role].includes(body.action)) {
         if(member.role==='busDriver' && body.action!=='logoutAdmin') {
           const driver=linkedDriver(data,member,time)
           if(!driver)return
-          return {hash,staffRole:member.role,staffId:member.id,busDriver:driver}
+          return {hash,until:found.until,name:member.name,staffRole:member.role,staffId:member.id,busDriver:driver}
         }
-        return {hash,staffRole:member.role,staffId:member.id}
+        return {hash,until:found.until,name:member.name,staffRole:member.role,staffId:member.id}
       }
       return
     }
@@ -909,6 +909,10 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
       if(resume||logout||update) {
         const auth=session(data,role,body,time,request)
         if(!auth) return expired()
+        // A reload only checks the existing session. Never issue a new key,
+        // renew the deadline or accept a role supplied by the browser.
+        if(action==='resumeAdmin')return respond({now:time,expiresAt:auth.until,
+          ...(auth.staffRole && {staffRole:auth.staffRole,name:auth.name})})
         if (update && auth.user.driver?.busOnly) return fail('Your bus is assigned on each departure.',403)
         if (update && isSuspended(auth.user,time)) return suspendedAccount()
         if(resume) {
