@@ -108,3 +108,21 @@
 .account-restore{min-height:100dvh;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:16px;padding:24px}
 .account-restore p{color:var(--muted);max-width:360px;text-align:center}
 .account-restore .primary{margin:0;max-width:240px}
+
+/* Leave room for both dashboard links alongside the booking controls. */
+@media(min-width:1200px){
+  #ride .header-row{width:min(96%,1436px);gap:clamp(12px,calc(6vw - 72px),22px)}
+  #ride .header-row nav{gap:clamp(12px,calc(6vw - 60px),32px)}
+}
+@media(min-width:1200px) and (max-width:1450px){
+  #ride .header-row nav{font-size:14px}
+  #ride .role-switch a{padding-inline:11px;font-size:14px}
+  #ride .account{gap:8px}
+  #ride .header-row .help,#ride .header-row .my-rides,#ride .ra-register{padding-inline:12px;font-size:14px}
+}
+@media(min-width:1200px) and (max-width:1279px){
+  #ride .logo{font-size:29px}
+  #ride .logo img{width:30px}
+  #ride .role-switch a{padding-inline:8px}
+  #ride .header-row .my-rides svg{display:none}
+}

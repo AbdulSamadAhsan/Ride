@@ -144,9 +144,9 @@ footer button:hover{color:#72611e}
 .safety-link svg:last-child{margin-left:auto}
 footer{background:var(--ink);color:white}
 footer .wrap{gap:30px;padding-block:34px;flex-wrap:wrap}
-.admin-panel-link{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
-footer .admin-panel-link{font-size:14px;font-weight:600}
-footer .admin-panel-link:hover{text-decoration:underline;text-underline-offset:4px}
+.dashboard-link{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+footer .dashboard-link{font-size:14px;font-weight:600}
+footer .dashboard-link:hover{text-decoration:underline;text-underline-offset:4px}
 footer .logo{font-size:26px}
 footer .logo img{width:28px}
 footer button{font-weight:600;font-size:14px}

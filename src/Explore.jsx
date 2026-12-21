@@ -11,10 +11,15 @@ const steps = [
   { Icon: CheckCircle2, title: 'Find a driver', text: 'Confirm your ride to send a request. When a driver accepts, check their name, vehicle and number plate.' },
 ]
 
-export function AdminPanelLink({onClick}) {
-  return <a className="admin-panel-link" href="https://roam-fleet-admin.vercel.app/" target="_blank" rel="noopener noreferrer" onClick={onClick}>
-    {tr('Admin panel')}<ArrowUpRight size={16} aria-hidden="true"/>
-  </a>
+export function DashboardLinks({onClick}) {
+  return <>
+    <a className="dashboard-link merchant-dashboard-link" href="/merchant" target="_blank" rel="noopener noreferrer" onClick={onClick}>
+      {tr('Merchant dashboard')}<ArrowUpRight size={16} aria-hidden="true"/>
+    </a>
+    <a className="dashboard-link admin-panel-link" href="https://roam-fleet-admin.vercel.app/" target="_blank" rel="noopener noreferrer" onClick={onClick}>
+      {tr('Admin panel')}<ArrowUpRight size={16} aria-hidden="true"/>
+    </a>
+  </>
 }
 
 export function Explore({ choose, help, safety, airport, browsing }) {
@@ -84,7 +89,7 @@ export function Explore({ choose, help, safety, airport, browsing }) {
         <Logo/>
         <span className="credits">Search by <a href="https://photon.komoot.io" target="_blank" rel="noreferrer">Photon</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a></span>
         {!browsing && <a href="#driver" className="driver-link">Driver dashboard</a>}
-        <AdminPanelLink/>
+        <DashboardLinks/>
         <button onClick={help}>Help &amp; privacy</button>
       </div>
     </footer>

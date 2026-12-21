@@ -12,7 +12,7 @@ import { Bulletin } from './Bulletin.jsx'
 import { SwapStops } from './SwapStops.jsx'
 import { swapDestination, swapStops } from './stop-order.mjs'
 import { AddressShortcuts, useAddresses } from './SavedAddresses.jsx'
-import { AdminPanelLink, Explore, Safety } from './Explore.jsx'
+import { DashboardLinks, Explore, Safety } from './Explore.jsx'
 import { Logo, Modal, CarDetail, Help, HelpButton, TimePicker } from './Shared.jsx'
 import { MyRides, Prices } from './Trip.jsx'
 import { Driver, useDriver } from './Driver.jsx'
@@ -498,7 +498,7 @@ function App({busReturn,serviceReturn}) {
             requestAnimationFrame(() => document.getElementById('how')?.scrollIntoView())
           }}>{tr('How it works')}</a>
           <button onClick={safety}>{tr('Safety')}</button>
-          <AdminPanelLink onClick={()=>setMenu(false)}/>
+          <DashboardLinks onClick={()=>setMenu(false)}/>
         </nav>
         <div className="account">
           <HelpButton onClick={help}/>
