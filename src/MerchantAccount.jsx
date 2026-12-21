@@ -103,7 +103,7 @@ export function MerchantAccount() {
   return <>
     <h2>{activate?'Existing merchant setup':register?'Register as merchant':'Merchant sign in'}</h2>
     <p>{activate?'Previously managed a business with a rider login? Confirm it once and set a new merchant password. Your rider password stays the same.':
-      register?'Create a separate merchant account. Your business needs admin approval before opening.':
+      register?'Use a different email from your rider account. Your business needs admin approval before opening.':
         'Use your merchant account to manage your business. Rider sign-in is separate.'}</p>
     <div className="ra-modes" role="group" aria-label="Merchant account options">
       <button disabled={busy} aria-pressed={mode==='login'} onClick={()=>change('login')}>Sign in</button>

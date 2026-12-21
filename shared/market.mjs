@@ -117,6 +117,8 @@ export function saveBusiness(office,b,identity) {
   // An admin editing a legacy store can keep the current assignment
   // during setup. A different email always needs a merchant account.
   const existing=old?.email===email && email && old.manager
+  if(candidate?.status==='rider' && (!existing||b.invite))
+    return invalid('Use a separate merchant email. Existing managers can complete setup in the merchant dashboard.')
   if(email&&!b.invite&&!candidate?.profile&&!existing)
     return invalid('This email has no merchant account yet. Choose New merchant to save now and approve access after registration.')
   const manager=b.invite||!email?null:candidate?.profile??existing??null

@@ -658,7 +658,7 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
         if(!email)return {status:'invalid'}
         if(email===admin)return {status:'reserved'}
         const member=records(data,'merchant').find(u=>u.email===email)
-        if(!member)return {status:'waiting'}
+        if(!member)return {status:data.riders.some(r=>r.email===email)?'rider':'waiting'}
         if(isSuspended(member,now()))return {status:'suspended'}
         return {status:'registered',id:fleetId('merchant',member),name:member.name,profile:member.profile}
       }}
@@ -984,9 +984,9 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
         const rider=data.riders.find(u=>u.email===email)
         // Never claim an existing grant by registering the same email. Only
         // an authenticated legacy manager can retain its internal reference.
+        if(rider && signup)return fail('This email belongs to a rider. Use a different email, or choose existing merchant setup if you previously managed a business.',409)
         if(rider&&!hasMerchantHistory)return fail('Unable to check previous merchant access.',503)
         const linked=rider && await hasMerchantHistory(rider.profile)
-        if(linked && signup)return fail('Use the existing merchant setup option to choose your merchant password.',409)
         if(activating) {
           const blocked=rider && data.failures.find(f=>f.id===rider.id)
           if(blocked?.attempts>=8)return limited()
@@ -1007,6 +1007,8 @@ export function makeAccounts({storage,adminEmail,adminPassword,now=Date.now,arch
         merchants.push(user)
         result=issue(data,role,user,time,undefined,remember,request)
       } else if(signup && role==='rider') {
+        if(records(data,'merchant').some(u=>u.email===email))
+          return fail('This email belongs to a merchant. Use a different email for your rider account.',409)
         // Claim the same history and wallet in place, never copy a balance.
         const profile=legacyToken ? digest('history:'+legacyToken) : random()
         const owner=legacyOwner || random()

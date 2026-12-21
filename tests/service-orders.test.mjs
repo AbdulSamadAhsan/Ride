@@ -632,11 +632,11 @@ test('hotel capacity accounts for concurrent holds and pending cancellation, all
 
 test('self-registration is private until owner approval and cannot overwrite or grant another account a business',async()=>{
   const {api,admin,registerMerchant}=await fixture('food')
-  const customer=await registerMerchant('Sana'),other=await registerMerchant('Zoya')
+  const customer=await registerMerchant('Shop'),other=await registerMerchant('Zoya')
   const desk={kind:'merchant'}
   const form={id:id(),revision:0,...contact,name:'Garden Kitchen',fee:7500,email:'zoya@example.test',enabled:true,status:'approved'}
   const {applications:[record],stores}=await customer('applyMerchant',form)
-  assert.equal(record.email,'sana@example.test')
+  assert.equal(record.email,'shop@example.test')
   assert.equal(record.status,'pending')
   assert.equal(stores.length,0)
   assert.doesNotMatch(JSON.stringify(record),/"profile"/)
@@ -659,14 +659,14 @@ test('self-registration is private until owner approval and cannot overwrite or 
   assert.equal(approved.stores[0].fee,7500)
   assert.equal((await other('merchantServices',desk)).stores.length,0)
   assert.equal((await catalog()).stores.length,1)
-  assert.doesNotMatch(JSON.stringify(await catalog()),/sana|example.test|applicant|profile|manager/i)
+  assert.doesNotMatch(JSON.stringify(await catalog()),/example.test|applicant|profile|manager/i)
   await customer('applyMerchant',{...form,revision:2},409)
   assert.equal((await admin('adminOverview')).pendingMerchants,undefined)
 })
 
 test('rejected merchants can correct and resubmit, and pharmacy approval requires licence review',async()=>{
   const {admin,registerMerchant}=await fixture('medicine')
-  const customer=await registerMerchant('Sana'),other=await registerMerchant('Saira')
+  const customer=await registerMerchant('Shop'),other=await registerMerchant('Saira')
   const form={id:id(),revision:0,...contact,name:'Health Pharmacy',fee:0}
   await customer('applyMerchant',form,400)
   const fields={...form,licence:'R-415'}
@@ -688,18 +688,21 @@ test('rejected merchants can correct and resubmit, and pharmacy approval require
   assert.equal(store.address,'North Street, Karachi')
 })
 
-test('rider and merchant accounts with one email have independent credentials, sessions and suspensions',async()=>{
+test('riders and merchants require distinct emails with independent credentials, sessions and suspensions',async()=>{
   const {api,admin,customer,password}=await fixture('food')
-  const email='sana@example.test',businessPassword=id()
-  const rider=await post(api,{action:'loginRider',email,password})
+  const email='merchant@example.test',businessPassword=id()
+  const rider=await post(api,{action:'loginRider',email:'sana@example.test',password})
+  await post(api,{action:'registerMerchant',email:' Sana@EXAMPLE.test ',password:businessPassword},409)
+  await post(api,{action:'activateMerchant',email:'sana@example.test',password,newPassword:businessPassword},401)
   const store={id:id(),revision:0,enabled:true,...contact,name:'New cafe',email,fee:0}
   await admin('saveBusiness',store,400)
   const merchant=await post(api,{action:'registerMerchant',email,password:businessPassword})
+  await post(api,{action:'registerRider',email:' MERCHANT@example.test ',password},409)
   const desk={action:'merchantServices',kind:'merchant',merchantId:merchant.token,merchantKey:merchant.key}
   const ride={action:'riderServices',kind:'food',riderId:rider.token,riderKey:rider.key}
   assert.notEqual(merchant.token,rider.token)
   await post(api,{action:'loginMerchant',email,password},401)
-  await post(api,{action:'loginRider',email,password:businessPassword},401)
+  await post(api,{action:'loginRider',email:'sana@example.test',password:businessPassword},401)
   await post(api,{...desk,merchantId:rider.token,merchantKey:rider.key},401)
   await post(api,{...ride,riderId:merchant.token,riderKey:merchant.key},401)
   const {accounts}=await admin('adminAccounts')
@@ -725,9 +728,11 @@ test('a legacy manager confirms the existing login once, preserving grants, appl
   const {data}=await storage.read(false)
   const {profile,email}=data.riders[0]
   const store={id:id(),revision:0,enabled:true,...contact,name:'Legacy cafe',email,fee:0,invite:true}
-  await admin('saveBusiness',store)
+  await admin('saveBusiness',store,400)
+  // Model the stored assignment from before the separate merchant role.
+  state().office={cases:[],payments:[],businesses:[{...store,kind:'food',invite:false,revision:1,manager:profile,products:[]}]}
+  await admin('saveBusiness',{...store,invite:false,revision:1})
   const office=state().office
-  office.businesses[0].manager=profile
   office.merchantApplications=[{id:id(),revision:1,kind:'food',profile,email,status:'pending'}]
   office.serviceOrders=[{id:id(),kind:'food',businessId:store.id,status:'delivered',total:10000}]
   const before=structuredClone(office)

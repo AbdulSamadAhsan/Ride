@@ -49,7 +49,8 @@ function PendingManager({store,feed}) {
         <button type="button" className="svc-btn" disabled={feed.busy} onClick={feed.refresh}>Check registration</button>
       </div>
       {copied==='manual'&&<small>Select the link above to copy it.</small>}
-    </>:<p>Check the account under Accounts or change the merchant email under Business.</p>}
+    </>:status==='rider'?<p>This is a rider email. Update the invitation under Business with a separate merchant email.</p>:
+      <p>Check the account under Accounts or change the merchant email under Business.</p>}
     <small>Only the admin can manage this business until approval. Choose Admin only under Business to cancel this request.</small>
   </section>
 }

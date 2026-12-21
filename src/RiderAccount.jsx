@@ -75,6 +75,7 @@ export function RiderAccount({initialMode,profile,active,close,edit,viewRide}) {
       </div>
       <form className="ra-form" aria-busy={busy} onSubmit={submit} onChange={()=>setError('')}>
         <p>{tr('You’ll stay signed in on this browser. Sign out if you’re using a shared device.')}</p>
+        {register&&<p>Use a different email from your merchant account.</p>}
         <label>{tr('Email address')}
           <span className="ra-field"><Mail size={18} aria-hidden/>
             <input name="email" type="email" required readOnly={busy} maxLength={254} autoComplete="username"
